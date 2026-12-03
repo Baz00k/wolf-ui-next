@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value, json};
+use typify::typespace::TypespaceTrait;
 use typify::{TypeSpace, TypeSpaceSettings};
 
 const GENERATED_HEADER: &str = "\
@@ -67,12 +68,13 @@ fn generate_types(schema_path: &Path) -> Result<String> {
     let root = serde_json::from_value(normalized)?;
 
     let mut settings = TypeSpaceSettings::default();
-    settings.with_derive("PartialEq".to_string());
+    settings
+        .map_typespace_settings(|settings| settings.with_required_trait(TypespaceTrait::PartialEq));
 
     let mut type_space = TypeSpace::new(&settings);
     type_space.add_root_schema(root)?;
 
-    let formatted = format_generated(&type_space.to_stream().to_string())?;
+    let formatted = format_generated(&type_space.to_stream()?.to_string())?;
     Ok(format!("{GENERATED_HEADER}{formatted}"))
 }
 
