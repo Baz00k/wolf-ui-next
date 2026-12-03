@@ -4,29 +4,13 @@ mod api;
 mod components;
 mod domain;
 mod input;
+mod route;
 mod views;
 
 use api::ApiContext;
 use components::StartupAutoUpdate;
 use components::primitives::ToastViewport;
-use views::{AppLayout, ProfileApps, Profiles, Settings, SettingsImageUpdates, SettingsLayout};
-
-#[derive(Debug, Clone, Routable, PartialEq)]
-enum Route {
-    #[layout(AppLayout)]
-    #[route("/")]
-    Profiles {},
-
-    #[route("/profiles/:profile_id/apps")]
-    ProfileApps { profile_id: String },
-
-    #[layout(SettingsLayout)]
-    #[route("/settings")]
-    Settings {},
-
-    #[route("/settings/image-updates")]
-    SettingsImageUpdates {},
-}
+use route::Route;
 
 const STYLES_CSS: Asset = asset!("/assets/dist/styles.css");
 const SCROLL_ANIMATION_JS: Asset = asset!("/assets/scroll-animation.js");
