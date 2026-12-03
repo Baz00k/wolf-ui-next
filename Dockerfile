@@ -4,36 +4,64 @@ ARG BASE_APP_IMAGE=ghcr.io/games-on-whales/base-app:edge
 # Keep the Dioxus CLI version in sync with mise.toml.
 ARG DIOXUS_CLI_VERSION=0.7.10
 
-FROM rust:trixie AS chef
+# Build on the runtime image so linked library versions match at runtime.
+FROM ${BASE_APP_IMAGE} AS chef
 
 ARG DIOXUS_CLI_VERSION
 
-ENV DEBIAN_FRONTEND=noninteractive \
+ENV HOME=/root \
     CARGO_HOME=/usr/local/cargo \
+    RUSTUP_HOME=/usr/local/rustup \
     PATH=/usr/local/cargo/bin:/.cargo/bin:${PATH}
+
+RUN <<_INSTALL_BUILD_DEPS
+set -e
+if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        curl \
+        libayatana-appindicator3-dev \
+        libgtk-3-dev \
+        libudev-dev \
+        librsvg2-dev \
+        libssl-dev \
+        libwebkit2gtk-4.1-dev \
+        libxdo-dev \
+        pkg-config
+    rm -rf /var/lib/apt/lists/*
+elif command -v dnf >/dev/null; then
+    # openssl3-libs: the prebuilt dx binary needs libssl.so.3.
+    dnf install -y --setopt=install_weak_deps=False \
+        ca-certificates \
+        curl \
+        gcc \
+        gcc-c++ \
+        make \
+        libayatana-appindicator-gtk3-devel \
+        gtk3-devel \
+        systemd-devel \
+        librsvg2-devel \
+        openssl-devel \
+        openssl3-libs \
+        webkit2gtk4.1-devel \
+        libxdo-devel \
+        pkgconf-pkg-config
+    dnf clean all
+    rm -rf /var/cache/dnf
+else
+    echo "Unsupported base image: no supported package manager found." >&2
+    exit 1
+fi
+curl -L --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+_INSTALL_BUILD_DEPS
 
 WORKDIR /app
 
 COPY rust-toolchain.toml ./
-RUN rustup show
-
-RUN <<_INSTALL_BUILD_DEPS
-set -e
-apt-get update -y
-apt-get install -y --no-install-recommends \
-    build-essential \
-    ca-certificates \
-    curl \
-    libayatana-appindicator3-dev \
-    libgtk-3-dev \
-    libudev-dev \
-    librsvg2-dev \
-    libssl-dev \
-    libwebkit2gtk-4.1-dev \
-    libxdo-dev \
-    pkg-config
-rm -rf /var/lib/apt/lists/*
-_INSTALL_BUILD_DEPS
+RUN rustup toolchain install
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
@@ -51,11 +79,14 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS builder
 
+# Separate target caches per base image.
+ARG BASE_APP_IMAGE
+
 COPY --from=planner /app/recipe.json recipe.json
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
+    --mount=type=cache,id=wolf-ui-target-${BASE_APP_IMAGE},target=/app/target \
     cargo chef cook \
         --profile desktop-release \
         --no-default-features \
@@ -67,7 +98,7 @@ COPY . .
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/app/target \
+    --mount=type=cache,id=wolf-ui-target-${BASE_APP_IMAGE},target=/app/target \
     <<_BUILD_APP
 set -e
 dx build --desktop --release --package wolf-ui --locked
