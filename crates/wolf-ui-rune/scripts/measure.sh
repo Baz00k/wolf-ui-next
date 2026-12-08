@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# SECONDARY harness: measure a Wolf UI container image under sway headless.
+#
+# This is not Wolf's compositor. Use scripts/measure-wolf.sh for the primary
+# numbers (the real waylanddisplaysrc compositor Wolf gives a session). This
+# script is kept as a desktop-like comparison: wlroots + server-side
+# decorations + pixman, where Rune renders XRGB8888 and every window is forced
+# fullscreen.
+#
 # Measure a Wolf UI container image without Moonlight/Wolf's compositor.
 #
 #   scripts/measure.sh <image> [label]

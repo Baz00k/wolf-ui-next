@@ -1,37 +1,65 @@
 # Measurements — Rune spike vs the Dioxus + WebKitGTK app (issue #45)
 
-Evidence for the "Prepare now → Measure the current build inside the container" task and the spike's
-"same measurements as the baseline above" + "Docker build time and the size of the final image"
-checks. Every number below comes from `scripts/measure.sh` on the container images built by
-`crates/wolf-ui-rune/Dockerfile` and the root `Dockerfile`.
+Evidence for the spike's "same measurements as the baseline above" checks. **The primary numbers
+below are measured under Wolf's own compositor**, not a stand-in desktop: Wolf UI only ever runs
+inside the virtual Wayland compositor Wolf hands to a Moonlight session
+(`gst-plugin-wayland-display`'s `waylanddisplaysrc`, a smithay compositor).
 
-Raw output and screenshots: `/tmp/wolf-rune-proof/measure/` (per-run `.md`, `raw-*/` samples,
-`frames-*/` PNGs, build logs).
+The previous sway-headless harness is kept as a secondary comparison (a real GPU compositor with
+server-side decorations, closer to a desktop than to Wolf).
 
-> **Read the caveats before quoting these numbers.** This host has no GPU available to containers,
-> so both apps run on software rendering, and the Rune app at this commit still renders placeholder
-> screens. The ratios are useful; the absolute numbers are not the production numbers.
+Raw output, screenshots, logs and build logs: `/tmp/wolf-rune-proof/measure-wolf/`.
+
+> **Read the caveats before quoting these numbers.** This host exposes no GPU to containers, so the
+> compositor runs its software render target and both apps use llvmpipe/lavapipe. The Rune app at
+> this commit still renders placeholder screens. The ratios are useful; the absolute numbers are
+> not production numbers.
 
 ## What is measured
 
 | metric | how |
 | --- | --- |
-| All processes in the container | `docker exec` scans `/proc/<pid>/smaps_rollup` (`Pss:`/`Rss:`) and `/proc/<pid>/status` (`Threads:`) for every PID inside the container. Summed per process, shown per process. |
-| Idle CPU | Whole-container `cgroup v2 /sys/fs/cgroup/cpu.stat` `usage_usec` delta over exactly one 60 s window, read by a single `docker exec … sleep 60`. Sampling never runs concurrently with the window, so the harness does not inflate its own number. |
-| Launch → first window | Host-side poll of the compositor's `swaymsg -t get_tree` until a mapped `xdg_shell` toplevel exists. Includes the image entrypoint (`/entrypoint.sh` → `/opt/gow/startup.sh` → `launcher`). |
-| Launch → first frame with content | The headless compositor screencopies (`grim`) in a tight loop; the first frame where >0.01 % of pixels are brighter than 5 % grey is "visible content". Resolution ~1 screencopy round trip (~50–150 ms). |
-| Rune launch marks | `RUNE_READY_DIR` makes Rune write `{"ready_ms": …}` once `on_ready` returns; `ready_ms` counts from process start (Rune's own `process_age`). |
-| Build time | `docker build` wall clock; cold = `docker builder prune --filter type=exec.cachemount` + `docker build --no-cache`, warm = one source line changed with dependency caches and layers present. |
-| Image size | `docker image inspect .Size` (uncompressed layer sum). |
+| All app processes | `docker exec` scans `/proc/<pid>/smaps_rollup` (`Pss:`/`Rss:`) and `/proc/<pid>/status` (`Threads:`) inside the app container. Summed per process. |
+| App idle CPU | Whole-container cgroup v2 `/sys/fs/cgroup/cpu.stat` `usage_usec` delta over exactly one 60 s window, read by a single `docker exec … sleep 60`. |
+| Wolf compositor CPU | Same cgroup method in the compositor sidecar, over the **same wall-clock window** (both sleeps run concurrently). |
+| Frames the compositor produced | The sidecar's appsink counts every buffer; the stats file is read at both ends of the window. Caps are 1920×1080@60, so this is also the encoder's frame rate. |
+| Launch → first visible content | The sidecar samples the composited output every frame (every 16th byte of R/G/B, >5% grey) after a 7 s warm-up; the first frame after the app container starts with any lit sample is the content frame. |
+| Launch → first client buffer | `WAYLAND_DEBUG=1` in a separate short phase: time from the app's first Wayland protocol line to its first `wl_surface.attach(wl_buffer)`, both stamps from the same clock. |
+| app_id / fullscreen | Parsed from that same `WAYLAND_DEBUG` log: `xdg_toplevel.set_app_id`, `set_fullscreen`/`set_maximized`/`set_tiled`, `xdg_toplevel.configure(w, h, states)`, and the `wl_shm` `create_buffer` geometry. |
+| Client frame proof | After the ids phase the harness copies the largest `memfd` from the compositor's `/proc/1/fd` (the app's `wl_shm` pool) and converts the attached buffer to PNG. This is the exact buffer the app handed Wolf, independent of what the software renderer does with it. |
+| Image size / binary | `docker image inspect .Size`; `stat` of `/opt/wolf-ui/wolf-ui` in the image. |
 
-### The harness does not put the compositor in the measured container
+## The harness uses Wolf's real compositor
 
-The app need a Wayland display but Wolf/Moonlight is not running for the harness, so
-`scripts/measure-compositor.Dockerfile` builds a sidecar image (base-app + `grim` + `jq`) that runs
-wlroots' headless backend through `sway` at 1280×720 with the pixman renderer, plus a session
-`dbus-daemon` on the shared `XDG_RUNTIME_DIR`. The measured container only gets the Wayland socket,
-exactly like production where Wolf owns the compositor. Neither sway's ~40 MiB nor grim's CPU
-appears in the app container's numbers.
+`crates/wolf-ui-rune/scripts/measure-wolf.sh` starts a sidecar container **from the running dev
+Wolf container's exact image** and runs the same pipeline Wolf builds in
+`start_video_producer` (`src/moonlight-server/streaming/streaming.cpp`):
+
+```
+waylanddisplaysrc name=wolf_wayland_source render-node=software !
+  video/x-raw,width=1920,height=1080,framerate=60/1 !
+  queue ! appsink sync=true max-buffers=1
+```
+
+Wolf uses `interpipesink sync=true async=false max-buffers=1` here; the appsink replaces only the
+sink so the sidecar can count frames, time the first one and keep proof frames. The element, plugin
+binary, caps, socket naming (`ListeningSocketSource::new_auto()` → `wayland-N` in
+`XDG_RUNTIME_DIR`) and output (1920×1080@60) are Wolf's.
+
+- The app container gets **only** the Wayland socket, exactly like a Wolf app container:
+  `XDG_RUNTIME_DIR=/tmp/sockets` (Wolf's own path, bind-mounted at the same path), `WAYLAND_DISPLAY`
+  discovered from the socket the element created, and the dev Wolf API socket at
+  `/tmp/sockets/wolf.sock`. It runs the image's normal GoW entrypoint.
+- The compositor is **not** in the measured container; its memory/CPU is reported separately, like
+  Wolf's compositor process is separate from the app container.
+- `render-node=software` is used because no `/dev/dri` is exposed to containers here. The element
+  selects its EGL software device (`EGL_MESA_device_software`, llvmpipe) and advertises only
+  `wl_shm` + `wl_shm` formats 0 (ARGB8888) and 1 (XRGB8888); there is no dmabuf path.
+- The sidecar image adds `python3-gi` + GStreamer typelibs to the Wolf image
+  (`measure-wolf-compositor.Dockerfile`); nothing about the compositor is substituted.
+- Before the app launches the harness waits 7 s for the software output buffer to settle to fully
+  black. Before that it contains a few uninitialized lit samples; the first content timestamp is
+  therefore always the app's, never compositor startup noise.
 
 ## Environment
 
@@ -40,51 +68,68 @@ appears in the app container's numbers.
 | CPU | AMD Ryzen 9 9955HX, 16 cores visible to this VM (`nproc` = 16) |
 | RAM | 48 GiB |
 | Kernel | 7.0.14-32-pve (Proxmox VM) |
-| GPU | NVIDIA (PCI 10DE:2D30) present on the host, **not exposed to containers** (no `nvidia` Docker runtime). Containers see no usable DRM device. |
-| Rendering in the container | software: Mesa llvmpipe (GL) / lavapipe (Vulkan). Rune's README says an app stays on `CpuPainter` at idle when only a software adapter exists, so this measures its CPU renderer, not its GPU renderer. |
+| GPU | NVIDIA (10DE:2D30) + AMD (1002:13C0) on the host, **not exposed to containers**; no `/dev/dri` in either container |
+| Rendering | software: Mesa llvmpipe (GL) / lavapipe (Vulkan) |
 | Docker | 29.10.1, BuildKit, runc (cgroup v2) |
-| Base image | `ghcr.io/games-on-whales/base-app:edge` (Ubuntu 25.04, 1,240,832,920 B = 1183 MiB), already local; pulling it is not part of the build times |
-| Wolf API | the dev Wolf from `dev/compose.yml` was running; `/tmp/sockets/wolf.sock` mounted read-only at the same path. Both apps logged `Wolf API client connecting via Unix socket` and the Dioxus screenshot shows the real seeded profiles (Alice / Bob / Test Ball). |
+| Base image | `ghcr.io/games-on-whales/base-app:edge` (Ubuntu 25.04, 1183 MiB), already local |
+| Wolf image | `ghcr.io/games-on-whales/wolf:stable@sha256:28b525d0d596…` — the image of the running `wolf-ui-next-dev-wolf-1` |
+| Wolf API | dev Wolf from `dev/compose.yml`; `/tmp/sockets/wolf.sock` available to both apps |
 
 ## Reproduce
 
 ```sh
-# 1. Build the compositor sidecar once (context = repo root).
-docker build -f crates/wolf-ui-rune/scripts/measure-compositor.Dockerfile \
-  -t wolf-ui-measure-compositor:dev .
+# 1. Compositor sidecar: Wolf's exact running image + python3-gi. Context = repo root.
+docker build \
+  --build-arg WOLF_IMAGE=$(docker inspect -f '{{.Config.Image}}' wolf-ui-next-dev-wolf-1) \
+  -f crates/wolf-ui-rune/scripts/measure-wolf-compositor.Dockerfile \
+  -t wolf-ui-measure-wolf-compositor:dev .
 
-# 2. Build the images. Context = repo root for both.
+# 2. Images. Context = repo root for both.
 docker build -t wolf-ui-next:dev .                                   # Dioxus baseline
-docker build -f crates/wolf-ui-rune/Dockerfile -t wolf-ui-rune:dev . # Rune
+docker build -f crates/wolf-ui-rune/Dockerfile -t wolf-ui-rune:dev . # Rune (Wolf-only features)
 
-# 3. Measure (starts its own compositor, cleans up after itself).
-crates/wolf-ui-rune/scripts/measure.sh wolf-ui-next:dev dioxus-baseline
-crates/wolf-ui-rune/scripts/measure.sh wolf-ui-rune:dev rune-scaffold
+# 3. Measure under Wolf's compositor. Two phases per run: ids/proof (WAYLAND_DEBUG,
+#    client buffer, app_id/fullscreen) then meter (clean 60 s idle sample).
+crates/wolf-ui-rune/scripts/measure-wolf.sh wolf-ui-next:dev dioxus-baseline
+crates/wolf-ui-rune/scripts/measure-wolf.sh wolf-ui-rune:dev rune-scaffold
 
-# Optional: MEASURE_SECONDS / MEASURE_SETTLE / MEASURE_OUT / MEASURE_TIMEOUT.
+# Optional: MEASURE_SECONDS / MEASURE_SETTLE / MEASURE_ID_SETTLE / MEASURE_OUT /
+# MEASURE_COMPOSITOR_WARMUP / MEASURE_CONTENT_WAIT / MEASURE_WIDTH/HEIGHT/FPS /
+# MEASURE_RENDER_NODE / MEASURE_WOLF_CONTAINER / MEASURE_REBUILD_COMPOSITOR.
+
+# Secondary: the old sway-headless harness (wlroots + pixman, server-side decorations).
+crates/wolf-ui-rune/scripts/measure.sh wolf-ui-next:dev dioxus-sway
+crates/wolf-ui-rune/scripts/measure.sh wolf-ui-rune:dev rune-sway
 ```
 
-## Results (60 s idle sample after 15 s settle)
+## Results under Wolf's compositor (60 s idle after settle, 1920×1080@60)
 
-Both runs on the same host, same compositor, same 1280×720 headless output, same Wolf socket.
+Same host, same compositor, same Wolf API socket. Software rendering for the compositor and both
+apps (no GPU exposed). Ranges are three runs each.
 
 | metric | Dioxus + WebKitGTK (`wolf-ui-next:dev`) | Rune (`wolf-ui-rune:dev`) | Rune vs baseline |
 | --- | ---: | ---: | ---: |
-| image size | 1529.3 MB (1458 MiB) | 1305.4 MB (1245 MiB) | **−213 MiB** |
-| image delta over base | +275 MiB | +62 MiB | |
-| processes in container | 3 | 1 | |
-| total PSS, all processes | **434.6 MiB** | **143.1 MiB** | **−67 %** |
-| total RSS (shared pages double-counted) | 610.8 MiB | 157.6 MiB | −74 % |
-| peak total PSS (startup / settled / end) | 435.6 MiB | 143.9 MiB | −67 % |
-| threads | 133 | 50 | −62 % |
-| idle CPU, 60 s | 0.812 s = 1.35 % of one core | 0.011 s = 0.02 % of one core | **≈ −98 %** |
-| launch → first mapped window | 0.32 s | 0.50 s | +0.18 s |
-| launch → first visible content frame | 0.48 s | 0.55 s | +0.07 s |
-| Rune `ready_ms` (process start → `on_ready`) | — | 87 ms | |
+| image size | 1458 MiB (1529.3 MB) | 1237 MiB (1296.8 MB) | **−221 MiB** |
+| release binary | 16.9 MiB | 36.9 MiB | +20 MiB |
+| processes in app container | 3 | 1 | |
+| total PSS, all processes | **485.5 MiB** (485.0–486.8) | **170.4 MiB** (169.4–170.4) | **−65 %** |
+| total RSS (shared pages double-counted) | 662.5 MiB | 171.7 MiB | −74 % |
+| threads | 132 (132–133) | 49 | −63 % |
+| app idle CPU, 60 s | 0.79 s = **1.32 %** of one core (1.10–1.32) | 0.035 s = **0.06 %** of one core | **≈ −95 %** |
+| Wolf compositor CPU while app idle, 60 s | 105.0 s = **174.9 %** of one core (165–175) | 57.8 s = **96.2 %** of one core (94–96) | **−45 %** |
+| compositor CPU per produced frame | 29.1 ms (27.5–29.1) | 16.0 ms (15.7–16.0) | −45 % |
+| frames produced in the 60 s window | 3604 (60.00 fps) | 3604 (60.01 fps) | same |
+| launch → first visible content | **0.72 s** (0.34–0.72) | **n/a** — client buffer never reaches the software output, see below | |
+| connect → first `wl_surface.attach(wl_buffer)` | 0.09 s | 0.01 s | |
+| app_id | `wolf-ui` | `wolf-ui` | same |
+| window at compositor output size | yes, 1920×1080 fullscreen configure; app calls `set_fullscreen` | 1920×1080 fullscreen configure, but the app never requests fullscreen | product gap |
+| compositor sidecar PSS / threads (excluded from app totals) | 224.2 MiB / 40 | 204.6 MiB / 39 | |
 
-Run-to-run ranges observed on this host (4 runs each): Dioxus PSS 432–437 MiB, idle CPU
-0.81–1.08 s / 60 s, first content 0.48–0.80 s; Rune PSS 141–143 MiB, idle CPU 0.010–0.011 s / 60 s,
-first content 0.46–0.83 s. Treat differences under ~5 % as noise.
+The compositor produces frames **continuously at 60 fps** because the pipeline pulls like Wolf's
+`interpipesink sync=true` + encoder; this is the load Wolf's encoder sees while a launcher is on
+screen, not a "redraw only on damage" number. A static launcher and an animating one both cost
+~60 frames/s; the difference is how much the compositor has to redraw, which is why Dioxus's
+animated WebKit content costs ~1.8× the compositor CPU of Rune's static (black) output here.
 
 ### Per-process breakdown (end of the 60 s window)
 
@@ -92,81 +137,134 @@ Dioxus + WebKitGTK:
 
 | process | PID | PSS MiB | RSS MiB | threads | CPU % of one core |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `wolf-ui` (GTK app + tao/wry) | 1 | 117.5 | 190.4 | 65 | 0.061 |
-| `WebKitWebProces` (renderer) | 137 | 281.8 | 354.4 | 56 | 1.220 |
-| `WebKitNetworkPr` (network) | 136 | 35.3 | 66.0 | 12 | 0.000 |
-| **total** | | **434.6** | **610.8** | **133** | **≈1.28** |
+| `wolf-ui` (GTK app + tao/wry) | 1 | 133.3 | 210.6 | 64 | 0.032 |
+| `WebKitWebProces` (renderer) | 136 | 313.3 | 386.0 | 57 | 1.220 |
+| `WebKitNetworkPr` (network) | 134 | 38.8 | 65.9 | 11 | 0.000 |
+| **total** | | **485.5** | **662.5** | **132** | **≈1.25** |
 
 Rune:
 
 | process | PID | PSS MiB | RSS MiB | threads | CPU % of one core |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `wolf-ui` (single process) | 1 | 143.1 | 157.6 | 50 | 0.005 |
-| **total** | | **143.1** | **157.6** | **50** | **≈0.005** |
+| `wolf-ui` (single process) | 1 | 170.4 | 171.7 | 49 | 0.048 |
+| **total** | | **170.4** | **171.7** | **49** | **≈0.05** |
 
-There is no `WebKitGPUProcess` in the baseline because WebKit only spawns it on a GPU path; under
-software GL there are three processes, not four.
+## Rune's output is black under the software compositor — root cause: it never requests fullscreen
 
-## Build time and image size
+This is a real finding, not a harness artifact, and it has a one-line fix on the Rune side.
 
-| | cold build | warm build (one source line changed) | final image |
+- Dioxus/WebKit calls `xdg_toplevel.set_fullscreen`; its compositor output matches its submitted
+  `wl_shm` buffer pixel-for-pixel (both are 13.28 % lit in `proof-dioxus-*`).
+- Rune sends `xdg_toplevel.set_app_id("wolf-ui")`, a 1920×1080 configure ack, an opaque region and
+  a 1920×1080 ARGB8888 buffer with a **full opaque alpha channel** — but no `set_fullscreen`. Its
+  submitted buffer has content (`proof-rune-wolf-submitted-buffer.png`, 0.014 % lit: the placeholder
+  text), while every composited frame is exactly black (`proof-rune-wolf-compositor-black.png`,
+  0 % lit). The app's buffer is present in the compositor's fd table as `/memfd:rune-frame`, so it
+  really did render inside the Wolf session.
+- `scripts/measure-wolf-probe-shm.c` isolates the variable with a 75-line wl_shm/xdg-shell client
+  that paints a white quadrant on grey. Under the same `waylanddisplaysrc`:
+
+  | probe variant | compositor output |
+  | --- | ---: |
+  | ARGB8888 + `damage`, fullscreen | 100 % lit |
+  | ARGB8888 + `damage_buffer`, fullscreen | 100 % lit |
+  | XRGB8888 + `damage`, fullscreen | 100 % lit |
+  | XRGB8888 + `damage_buffer`, fullscreen | 100 % lit |
+  | ARGB8888, no opaque region, fullscreen | 100 % lit |
+  | **ARGB8888, min-size like Rune, no fullscreen** | **0 % lit** |
+  | ARGB8888, no fullscreen | 0 % lit |
+  | ARGB8888, no opaque region, no fullscreen | 0 % lit |
+
+  Buffer format, `damage` vs `damage_buffer`, opaque region and the 420×400 minimum size are all
+  irrelevant. Only the fullscreen request makes Wolf's compositor map/render the surface on a
+  single-buffer-commit client. Raw results: `probe/results.txt`.
+
+**Recommendation:** make the Rune window fullscreen (it is a 10-foot launcher that always fills
+Wolf's output). That should also be the product behaviour. Until that lands, any Rune number in the
+table above is for a process whose output Wolf's compositor does not show; the memory, thread and
+app-idle-CPU numbers are still valid, and the client-buffer capture proves it rendered.
+
+## Secondary: sway headless (wlroots, server-side decorations)
+
+This section is the original harness. It is **not** Wolf's compositor: sway advertises
+`zxdg_decoration_manager_v1`, so Rune gets an XRGB8888 buffer and renders, and sway's fullscreen
+rule forces every window fullscreen. It is useful as "a real GPU-style compositor" comparison and as
+a proof that the Rune binary itself draws.
+
+| metric | Dioxus + WebKitGTK | Rune | Rune vs baseline |
 | --- | ---: | ---: | ---: |
-| Dioxus (`wolf-ui-next:dev`) | **149 s** | **25 s** | 1529.3 MB |
-| Rune (`wolf-ui-rune:dev`) | **143 s** | **4 s** (app crate compile 2.85 s) | 1305.4 MB |
+| image size | 1458 MiB | 1237 MiB | −221 MiB |
+| processes in container | 3 | 1 | |
+| total PSS | 449.9 MiB | 156.2 MiB | −65 % |
+| total RSS | 624.1 MiB | 161.9 MiB | −74 % |
+| threads | 138 | 50 | −64 % |
+| idle CPU, 60 s | 1.444 s = 2.40 % | 0.038 s = 0.06 % | −97 % |
+| launch → first mapped window | 0.68 s | 0.61 s | |
+| launch → first visible content | 0.84 s | 0.95 s | |
+| Rune `ready_ms` (process start → `on_ready`) | — | 6 ms | |
 
-Method: `docker builder prune --filter type=exec.cachemount -f` then `docker build --no-cache` for
-cold; immediately after, append one comment line to the app's `main.rs`, build, revert, rebuild.
-The Rune warm build only recompiles `wolf-ui-rune` because the Dockerfile caches the Rune dependency
-graph from a stub `main.rs` layer (`cargo build` of all dependencies) before copying the real
-sources. That is the number that matters while iterating on screens; the Dioxus image re-runs
-`cargo chef cook` + `dx build` and costs ~25 s per change.
+The app-idle CPU here is higher than the Wolf run for Dioxus (2.40 % vs 1.32 %) because sway's
+screencopy/`grim` probing and the WebKit animation phase differ; treat the two compositors as
+separate comparisons, not one series.
 
-Both images ship the same GoW entrypoint (`container-overlay/opt/gow/startup-app.sh` →
-`/opt/wolf-ui`, `launcher ./wolf-ui`), so they are drop-in interchangeable under Wolf. The Rune
-runtime drops `libwebkit2gtk-4.1`, `libayatana-appindicator3`, the Dioxus CLI and the WebKit helper
-wrapper; its binary (`ldd`) links only `libc`, `libm`, `libgcc_s` — `libwayland-client`,
-`libxkbcommon` and the Vulkan loader are `dlopen`ed. The runtime stage adds the 44.7 MB stripped
-binary and ~75 kB of packaging on top of the base image (`docker history`); the rest of the
-1.31 GB is the shared GoW base.
+### Probe build (for the fullscreen finding)
 
-Caveats: the base image was already pulled; network time for `docker pull` is excluded (it is
-identical for both). `docker build --no-cache` still runs on a machine with a warm apt cache in the
-base layer, but all Rust compilation starts from an empty cache mount. Builds ran with other spike
-worktrees idle; a parallel `cargo build` on this 16-core host would inflate them.
+```sh
+cd crates/wolf-ui-rune/scripts
+wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+  xdg-shell-client-protocol.h
+wayland-scanner private-code  /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+  xdg-shell-protocol.c
+gcc -O2 measure-wolf-probe-shm.c xdg-shell-protocol.c -o probe-shm \
+  $(pkg-config --cflags --libs wayland-client)
+# then run it as an app container against a running measure-wolf compositor:
+#   docker run --rm --entrypoint /probe -e XDG_RUNTIME_DIR=/tmp/sockets \
+#     -e WAYLAND_DISPLAY=wayland-N -v /tmp/sockets:/tmp/sockets \
+#     -v "$PWD/probe-shm:/probe:ro" wolf-ui-measure-wolf-compositor:dev argb damage
+```
 
 ## Caveats and what is not measured
 
-1. **Software rendering only.** No GPU is exposed to containers. Both apps use llvmpipe/lavapipe;
-   Rune additionally keeps its idle frames on `CpuPainter` when only a software Vulkan adapter is
-   present. Its GPU path (`wgpu` + Vulkan + presentation) is **not measured here**. On a real GPU,
-   expect different absolute memory (GPU targets, swapchains) but the same "one process, no WebKit"
-   structure.
-2. **The Rune app at this commit is a scaffold.** The Profiles screen renders placeholder text
-   (`profiles`), not the card grid, cover images, dialogs or toasts the other agents are writing.
-   Its ~143 MiB is a floor for the framework, not for the finished screen. **Re-run
-   `scripts/measure.sh` after the screens land** — this document and the harness are built for that.
-3. The Dioxus baseline is the real app against the seeded dev Wolf; its 435 MiB includes WebKit
-   page caches, the DOM and the JS focus/sound layers, so it is a fair "current product" number.
-4. First-frame timing is measured from the compositor side (first visibly non-black frame), not from
-   a presentation timestamp. Rune's `ready_ms` (87 ms, process start → `on_ready`) says the
-   framework itself is much faster than the 0.83 s "visible content" number; the gap is dominated by
-   the entrypoint, Wayland round trips and the harness's screencopy resolution. Do not compare
-   `ready_ms` with the Dioxus "visible content" number directly.
-5. Rune leaves the Wayland `app_id` unset (sway reports `app_id: null`), while Dioxus reports
-   `wolf-ui`. That is a real product gap for compositor window rules and is why the harness counts
-   any `xdg_shell` toplevel instead of matching an app id. Reported as a known issue.
-6. Idle CPU was sampled with `cgroup cpu.stat`, which includes everything in the container
-   (including Docker's `exec` shells). The single-exec 60 s window keeps that noise at ~0.001 %.
-7. No touch, gamepad or audited input timing is measured here; those belong to the input/focus work
+1. **Software rendering only.** Neither app nor compositor gets a GPU. `waylanddisplaysrc
+   render-node=software` composites every 1920×1080 frame on the CPU with llvmpipe; the
+   ~1.0–1.75 cores of compositor CPU is a software-compositor number. On a real Wolf host this is
+   GPU/encoder work and should be much cheaper. Rune's wgpu/Vulkan path (`dmabuf` presentation) is
+   **not** exercised at all here; the compositor advertises no dmabuf and only `wl_shm`.
+2. **The compositor sidecar is measured with an appsink**, not Wolf's `interpipesink` + encoder.
+   The Python callback + per-frame lit sampling add a little CPU to the compositor total. Compare
+   Dioxus vs Rune, do not read 175 % as Wolf's production encoder cost. Wolf's encoder itself
+   (x264/vaapi/nvenc) is not measured.
+3. **Frames are pull-driven and constant.** The source renders whenever the sink asks, so both apps
+   produce 60 fps whether or not they commit. "Frames produced" is therefore identical by
+   construction; the meaningful difference is compositor CPU per frame.
+4. **Rune at this commit is a scaffold** that renders placeholder text, not the finished card grid,
+   covers, dialogs and toasts. Its 170 MiB / 49 threads are a floor for the framework; re-run
+   `measure-wolf.sh` after the screens land.
+5. **Rune's compositor output is black** because the app never requests fullscreen (see the probe
+   table). Its submitted buffer and memory/CPU are still valid; its "first visible content in the
+   compositor" is not measurable until the fullscreen fix lands. The sway section shows the binary
+   does draw when a compositor maps it.
+6. The Dioxus baseline is the real app against seeded dev Wolf; its memory includes WebKit page
+   caches, DOM and JS layers. Its 1458 MiB image is unchanged by this work.
+7. `WAYLAND_DEBUG` (ids phase) inflates app logs; that phase is used only for protocol facts and
+   proof, never for CPU numbers. The meter phase runs without it.
+8. First-content timing is a per-frame scan of the composited output, not a presentation timestamp;
+   resolution is one frame (16.7 ms) plus the app's own paint.
+9. Input, touch, gamepad and audio timing are not measured here; they belong to the input/focus work
    and Moonlight's Wayland touch path.
 
 ## Artifacts
 
-Under `/tmp/wolf-rune-proof/measure/`:
+Under `/tmp/wolf-rune-proof/measure-wolf/`:
 
-- `measure-dioxus-baseline.md`, `measure-rune-scaffold.md` — generated tables for the runs above.
-- `frames-dioxus-baseline/{first-frame,settled}.png` — 1280×720 screenshots of the live app.
-- `frames-rune-scaffold/{first-frame,settled}.png` — the Rune placeholder screen.
-- `raw-*/` — per-process TSV samples, app logs, aggregate output.
-- `dioxus-build-{cold,warm}.log`, `rune-build-{cold,warm}.log`, `docker-images.txt` — build and
-  image-size evidence.
+- `proof-dioxus-wolf-compositor.png`, `proof-rune-wolf-compositor-black.png` — the compositor's
+  settled 1920×1080 output for both apps.
+- `proof-dioxus-wolf-submitted-buffer.png`, `proof-rune-wolf-submitted-buffer.png` — the exact
+  `wl_shm` buffer each app attached inside the Wolf session, converted from the compositor's memfd.
+- `measure-wolf-dioxus-baseline-{ids,meter}.md`, `measure-wolf-rune-scaffold-{ids,meter}.md` —
+  generated tables; `run-*.log` — full harness output.
+- `frames-*`, `raw-*`, `logs-*` — per-run captured frames, per-process TSV samples, app and
+  compositor logs (WAYLAND_DEBUG in the ids phases).
+- `probe/` — `probe-shm.c`, built binary, `results.txt` (fullscreen matrix).
+- `sway/` — secondary harness output and tables.
+- `rune-build.log`, `wolf-compositor-build.log` — image builds.
