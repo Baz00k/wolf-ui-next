@@ -49,6 +49,8 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
 /// a view cannot start an `api.run`. Scenes set `s.domain.wolf_ui_image` directly instead.
 pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     s.settings.image_updates_entered = true;
+    // Dioxus settings layout scroll padding (`scroll-py-4`).
+    crate::focus::set_scroll_margin(s, "settings-image-updates/scroll", space::S4);
     // Dioxus remounts the page resource on every visit: re-read the image state, but never
     // stack a second request on one already in flight.
     if !s.domain.wolf_ui_image.is_loading() {

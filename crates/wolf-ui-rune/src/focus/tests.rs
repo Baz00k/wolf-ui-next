@@ -32,6 +32,20 @@ fn key(rt: &mut Runtime<State>, key: Key) {
     settle(rt);
 }
 
+/// A key press with no frames afterwards, so a glide can be watched frame by frame.
+fn press(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+}
+
+fn advance(rt: &mut Runtime<State>, frames: usize) {
+    for _ in 0..frames {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
 fn focused(rt: &Runtime<State>) -> Option<String> {
     rt.elements()
         .into_iter()
@@ -237,6 +251,98 @@ fn no_commit_or_frame_work_when_idle() {
         rt.wake_deadline().is_none(),
         "a settled runtime must not schedule a wake"
     );
+}
+
+#[test]
+fn reveal_offset_matches_the_js_nearest_rule() {
+    // 100-point viewport, 24-point scroll padding, offsets and positions on one axis.
+    // Fully inside the padded band: no move, like `targetScrollTop` returning `current`.
+    assert_eq!(super::reveal_offset(100.0, 130.0, 30.0, 100.0, 24.0), 100.0);
+    // Crossing the bottom edge: align the bottom inside the padding.
+    assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 0.0), 120.0);
+    assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 24.0), 144.0);
+    // Crossing the top edge: align the top inside the padding.
+    assert_eq!(super::reveal_offset(100.0, 90.0, 20.0, 200.0, 24.0), 66.0);
+    // Taller than the visible band and covering it: stay put, as the JS does.
+    assert_eq!(
+        super::reveal_offset(400.0, 300.0, 500.0, 200.0, 24.0),
+        400.0
+    );
+}
+
+#[test]
+fn focus_reveal_glides_for_220ms_instead_of_jumping() {
+    let mut rt = runtime();
+    focus_on(&mut rt, "grid/card-0");
+    key(&mut rt, Key::Down); // row 2 is still visible: no scroll
+    let before = rt.presented("grid/card-0").expect("card drawn").0[1];
+
+    press(&mut rt, Key::Down); // row 3 is below the viewport: this starts the reveal
+    advance(&mut rt, 1);
+    let first = rt.presented("grid/card-0").expect("card drawn").0[1];
+    assert!(
+        before - first < 60.0,
+        "the reveal must glide, not jump (one frame moved {} pt)",
+        before - first
+    );
+
+    advance(&mut rt, 40);
+    let after = rt.presented("grid/card-0").expect("card drawn").0[1];
+    assert!(
+        before - after > 150.0,
+        "it does reach the target ({before} -> {after})"
+    );
+    let viewport = elem(&rt, "demo/scroll").rect;
+    let card = rt.presented("grid/card-8").expect("card drawn").0;
+    assert!(
+        card[1] >= viewport[1] - 0.5 && card[1] + card[3] <= viewport[1] + viewport[3] + 0.5,
+        "the focused card {card:?} lands in the viewport {viewport:?}"
+    );
+}
+
+#[test]
+fn held_direction_retargets_the_reveal_without_jitter() {
+    let mut rt = runtime();
+    focus_on(&mut rt, "grid/card-0");
+    // Three D-pad repeats, one frame apart (60 Hz, faster than a held stick repeat), each
+    // asking for the next row. The viewport must keep moving in one direction with small steps,
+    // not jump a row per press.
+    let mut ys = vec![rt.presented("grid/card-0").expect("card drawn").0[1]];
+    for _ in 0..3 {
+        press(&mut rt, Key::Down);
+        advance(&mut rt, 1);
+        ys.push(rt.presented("grid/card-0").expect("card drawn").0[1]);
+    }
+    for pair in ys.windows(2) {
+        let step = pair[0] - pair[1];
+        assert!(
+            step > -1.0 && step < 80.0,
+            "no single repeat may jump the content ({ys:?})"
+        );
+    }
+    assert!(
+        ys.last().unwrap() < ys.first().unwrap(),
+        "the content moves up ({ys:?})"
+    );
+}
+
+#[test]
+fn a_settled_reveal_costs_no_frames() {
+    let mut rt = runtime();
+    focus_on(&mut rt, "grid/card-0");
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    advance(&mut rt, 60);
+    assert!(
+        rt.wake_deadline().is_none(),
+        "the scroll spring must settle without a wake"
+    );
+    for i in 0..60 {
+        assert!(
+            !rt.frame(1.0 / 60.0),
+            "idle frame {i} after a reveal draws nothing"
+        );
+    }
 }
 
 #[test]

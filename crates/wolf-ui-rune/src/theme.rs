@@ -187,9 +187,11 @@ pub mod motion {
     pub use rune::tok::motion::{POP, SETTLE, SNAP};
 
     /// Colour/border changes on focus and hover (Dioxus: `duration-200 ease-out`).
-    pub const STATE: Spring = Spring::new(0.22, 0.0);
+    pub const STATE: Spring = Spring::new(0.2, 0.0);
     /// The lift on a focused card (Dioxus: 200 ms `cubic-bezier(0.22, 1, 0.36, 1)`).
-    pub const LIFT: Spring = Spring::new(0.26, 0.08);
+    pub const LIFT: Spring = Spring::new(0.2, 0.0);
+    /// Focus reveal scrolling (Dioxus `scroll-animation.js`: 220 ms `easeOutCubic`).
+    pub const SCROLL: Spring = Spring::new(0.22, 0.0);
     /// Enter for toasts (Dioxus: 160 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`).
     pub const TOAST_IN: Spring = Spring::new(0.22, 0.06);
 }
