@@ -137,6 +137,8 @@ pub struct Palette {
     pub background_half: Color,
     /// Track behind progress bars (`bg-background/80`).
     pub track: Color,
+    /// Track over artwork: the app card's pull bar is `bg-black/60`, not the panel track.
+    pub track_over_art: Color,
 }
 
 const fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color {
@@ -187,6 +189,8 @@ impl Palette {
             overlay_badge: rgba(0.0, 0.0, 0.0, 0.55),
             background_half: rgba(0.0, 0.0, 0.0, 0.50),
             track: rgba(0.0, 0.0, 0.0, 0.80),
+            // Dioxus AppCard `PullProgressBar`: `bg-black/60` over the cover.
+            track_over_art: rgba(0.0, 0.0, 0.0, 0.60),
         }
     }
 }

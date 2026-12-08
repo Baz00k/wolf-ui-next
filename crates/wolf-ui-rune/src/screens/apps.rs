@@ -37,7 +37,7 @@ use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
 use crate::state::{Screen, State};
-use crate::theme::{motion, palette, radius, space};
+use crate::theme::{bp, motion, palette, radius, space};
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
 /// The Dioxus `APP_GRID_COLUMNS`: caps a row so the grid stays centered on ultra-wide screens.
@@ -57,6 +57,8 @@ const CARD_PREFIX: &str = "apps/card/";
 const GRID_MAX_WIDTH: f32 = 352.0 * 6.0 + 32.0 * 5.0;
 /// Dioxus `sm:inset-x-6 sm:top-6` for the runner/badges row and `sm:bottom-6` for the pull bar.
 const POSTER_INSET: f32 = 24.0;
+/// Below `sm:` the same Dioxus classes are `inset-x-4` / `top-4` / `bottom-4`.
+const POSTER_INSET_BASE: f32 = 16.0;
 /// Every poster draws this 2 pt frame (`border-2 border-border/70`).
 const POSTER_BORDER: f32 = 2.0;
 
@@ -356,6 +358,8 @@ struct GridLayout {
     gap: f32,
     /// The screen's `px-6 sm:px-12`.
     gutter: f32,
+    /// `inset-x-4 top-4 sm:inset-x-6 sm:top-6` for the runner/badges row and the pull bar.
+    inset: f32,
     /// The grid's own `p-2 sm:p-4 md:p-5`.
     pad: f32,
     /// The grid's `py-6 sm:py-8 md:py-10`.
@@ -399,6 +403,15 @@ fn grid_layout(window: f32) -> GridLayout {
         column,
         gap,
         gutter,
+        inset: bp::at(
+            window,
+            POSTER_INSET_BASE,
+            POSTER_INSET,
+            POSTER_INSET,
+            POSTER_INSET,
+            POSTER_INSET,
+            POSTER_INSET,
+        ),
         pad,
         py,
         width,
@@ -455,21 +468,43 @@ fn viewport(grid: El, layout: GridLayout) -> El {
 }
 
 fn loading_body(layout: GridLayout) -> El {
-    let poster_h = layout.column / CARD_ASPECT;
     let cards = (0..LOADING_CARD_COUNT)
-        .map(|index| {
-            cell(
-                index,
-                layout.column,
-                col()
-                    .w_full()
-                    .child(ui::skeleton(layout.column, poster_h).radius(radius::XL))
-                    // Reserve the caption row (`mt-4 h-8 sm:h-9`) so loaded cards don't shift.
-                    .child(el().mt(space::S4).h(CAPTION_HEIGHT)),
-            )
-        })
+        .map(|index| cell(index, layout.column, app_card_skeleton(index, layout)))
         .collect::<Vec<_>>();
     viewport(grid(cards, layout), layout)
+}
+
+/// The Dioxus `AppCardSkeleton`: the real poster's aspect box and caption reservation, pulsed as
+/// one surface (`animate-pulse` on the article). Its border and card fill are the Dioxus classes
+/// (`border border-border bg-card/60`); inside, the full-bleed `Skeleton` is `bg-muted`, and the
+/// badge/icon skeletons Dioxus layers on top are that same colour, so they stay invisible.
+/// Keeping the outer box identical to [`app_poster`] + [`caption`] is what stops the grid from
+/// jumping when the real cards arrive.
+fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
+    let c = palette();
+    let width = layout.column;
+    let height = width / CARD_ASPECT;
+    let art = (width - 2.0, height - 2.0);
+    col()
+        .w_full()
+        .child(ui::pulse(
+            el().key(format!("apps/skeleton/{index}"))
+                .w_full()
+                .aspect_ratio(CARD_ASPECT)
+                .radius(radius::XL)
+                .border(1.0, c.border)
+                // Dioxus `bg-card/60`; the pulse itself comes from `animate-pulse`.
+                .fill(c.card.alpha(0.6))
+                .child(
+                    el().key(format!("apps/skeleton/{index}/art"))
+                        .absolute(1.0, 1.0)
+                        .size(art.0, art.1)
+                        .radius(radius::LG)
+                        .fill(c.muted),
+                ),
+        ))
+        // Reserve the caption row (`mt-4 h-8 sm:h-9`) so loaded cards don't shift.
+        .child(el().mt(space::S4).h(CAPTION_HEIGHT))
 }
 
 fn error_body(profile_id: &str, message: String) -> El {
@@ -687,11 +722,11 @@ fn app_poster(
 
     // Absolute children measure from the border box, while CSS positions them from the padding
     // box: `inset-x-6 top-6` is 24 pt inside the 2 pt border.
-    let inset = POSTER_BORDER + POSTER_INSET;
+    let inset = POSTER_BORDER + layout.inset;
     let show_runner = card.runner != "Docker";
     let top = row()
         .absolute(inset, inset)
-        .w(width - POSTER_BORDER * 2.0 - POSTER_INSET * 2.0)
+        .w(width - POSTER_BORDER * 2.0 - layout.inset * 2.0)
         .items_start()
         .justify_between()
         .gap(space::S3)
@@ -732,10 +767,15 @@ fn app_poster(
         .child(top);
 
     if let Some((_, value)) = pull {
+        // Dioxus `PullProgressBar`: `absolute inset-x-4 bottom-4 sm:inset-x-6 sm:bottom-6 h-2
+        // bg-black/60` — an 8 pt bar on the dark veil, not the 6 pt `bg-background/80` default.
         poster = poster.child(
-            el().absolute(inset, height - POSTER_BORDER - POSTER_INSET - 8.0)
-                .w(width - POSTER_BORDER * 2.0 - POSTER_INSET * 2.0)
-                .child(ui::progress(value, ProgressTone::Warning).h(8.0)),
+            ui::progress(value, ProgressTone::Warning)
+                .key("apps/progress")
+                .absolute(inset, height - POSTER_BORDER - layout.inset - 8.0)
+                .w(width - POSTER_BORDER * 2.0 - layout.inset * 2.0)
+                .h(8.0)
+                .fill(c.track_over_art),
         );
     }
 
@@ -1517,6 +1557,134 @@ mod tests {
                 .iter()
                 .any(|e| e.key.as_deref() == Some(SCROLL_KEY)),
             "the skeleton grid lives in the same scroll viewport"
+        );
+    }
+
+    #[test]
+    fn the_skeleton_cells_keep_the_loaded_grid_geometry() {
+        let loading = runtime_at(1920.0, 1080.0, scene_loading);
+        let loaded = runtime_at(1920.0, 1080.0, scene_apps);
+
+        for index in 0..LOADING_CARD_COUNT {
+            let cell = format!("apps/cell/{index}");
+            let skeleton_cell = rect_of(&loading, &cell);
+            let loaded_cell = rect_of(&loaded, &cell);
+            assert_eq!(
+                skeleton_cell, loaded_cell,
+                "cell {index}: the skeleton must reserve the exact loaded cell"
+            );
+
+            // The pulsing article is the poster; the caption row below it is static, like Dioxus.
+            let poster = rect_of(&loading, &format!("apps/skeleton/{index}"));
+            assert_eq!(
+                poster,
+                [
+                    loaded_cell[0],
+                    loaded_cell[1],
+                    loaded_cell[2],
+                    loaded_cell[3] - (space::S4 + CAPTION_HEIGHT)
+                ],
+                "skeleton {index}: poster box matches the loaded poster"
+            );
+        }
+    }
+
+    #[test]
+    fn the_loading_pulse_stops_when_the_library_arrives() {
+        let mut s = State::default();
+        s.images.fixtures = true;
+        let profile_id = fixtures::STRESS_PROFILE_ID;
+        s.screen = Screen::ProfileApps {
+            profile_id: profile_id.to_owned(),
+        };
+        s.domain
+            .profile_apps
+            .insert(profile_id.to_owned(), crate::domain::Loadable::Loading);
+        let mut rt = Runtime::new(
+            s,
+            crate::screens::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        assert!(rt.animating, "the skeleton pulses while loading");
+        assert!(rt.frame(1.0), "a pulsing skeleton draws a frame");
+
+        rt.update(|s, _tx| {
+            s.domain.profile_apps.insert(
+                profile_id.to_owned(),
+                crate::domain::Loadable::Ready(fixtures::apps_data(profile_id)),
+            );
+        });
+        // Rune cools a removed loop over ~0.24 s, then the loaded screen is idle.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.animating, "the pulse is gone with the skeleton");
+        assert!(
+            rt.wake_deadline().is_none(),
+            "a loaded apps screen schedules no wake"
+        );
+        for i in 0..60 {
+            assert!(
+                !rt.frame(1.0 / 60.0),
+                "frame {i}: nothing redraws after the library loads"
+            );
+        }
+    }
+
+    #[test]
+    fn the_pull_bar_matches_the_dioxus_card_metrics() {
+        let c = palette();
+        let rt = runtime_at(1920.0, 1080.0, scene_pulling);
+        let elements = rt.elements();
+        let bar = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("apps/progress"))
+            .expect("the pulling card's progress bar");
+        let poster = elements
+            .iter()
+            .find(|e| {
+                e.key.as_deref() == Some("apps/poster")
+                    && bar.target[0] >= e.target[0]
+                    && bar.target[0] < e.target[0] + e.target[2]
+                    && bar.target[1] >= e.target[1]
+                    && bar.target[1] < e.target[1] + e.target[3]
+            })
+            .expect("the pulling card's poster");
+
+        // Dioxus `h-2 bg-black/60` over the cover: 8 pt tall on the black 60 % veil.
+        assert_eq!(bar.target[3], 8.0, "h-2");
+        assert_eq!(bar.fill, c.track_over_art, "bg-black/60 track");
+        assert_eq!(bar.radius, radius::FULL, "rounded-full track");
+        // `inset-x-6` at 1920 inside the poster's 2 pt border, `bottom-6` above the artwork.
+        assert_eq!(bar.target[0], poster.target[0] + POSTER_BORDER + 24.0);
+        assert_eq!(
+            bar.target[1] + bar.target[3],
+            poster.target[1] + poster.target[3] - POSTER_BORDER - 24.0,
+            "the bar sits `bottom-6` above the poster edge"
+        );
+        assert_eq!(
+            bar.target[2],
+            poster.target[2] - POSTER_BORDER * 2.0 - 24.0 * 2.0,
+            "inset-x-6 leaves the bar between the two insets"
+        );
+
+        // The fill is yellow-300 at the pull's 42 %.
+        let fill = elements
+            .iter()
+            .find(|e| {
+                e.fill == c.warning_text
+                    && (e.target[3] - 8.0).abs() < 0.1
+                    && e.target[2] > 20.0
+                    && e.test_id.is_none()
+            })
+            .expect("the yellow fill");
+        assert!(
+            (fill.target[2] - bar.target[2] * 0.42).abs() < 1.0,
+            "fill width is 42 % of the track: {:?} of {:?}",
+            fill.target,
+            bar.target
         );
     }
 

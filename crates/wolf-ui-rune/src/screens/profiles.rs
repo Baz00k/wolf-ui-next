@@ -27,10 +27,10 @@ use crate::dialogs::Dialog;
 use crate::domain::Loadable;
 use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger_tx,
-    skeleton, status_alert,
+    pulse, skeleton_still, status_alert,
 };
 
 /// Per-screen state owned by this view.
@@ -49,8 +49,6 @@ pub struct ProfilesState {
 /// The Dioxus grid asks for at most five columns; `theme::card_width` fits fewer on narrow
 /// windows, exactly like Tailwind's `auto-fit, minmax(18rem, 22rem)`.
 const COLUMNS: usize = 5;
-/// Dioxus `CARD_SKELETON_COUNT`.
-const SKELETON_COUNT: usize = 3;
 
 /// Focus key of the error-state retry button. Boot also uses it to notice that the retry
 /// succeeded and focus should move from the (now gone) button onto the first persona card.
@@ -171,10 +169,10 @@ fn ready_body(
 
     let mut cards: Vec<El> = Vec::with_capacity(profiles.len() + lobbies.len());
     for profile in profiles {
-        cards.push(profile_card(s, profile, cx));
+        cards.push(profile_card(s, profile, cx, window_width));
     }
     for lobby in lobbies {
-        cards.push(lobby_card(s, lobby, profiles));
+        cards.push(lobby_card(s, lobby, profiles, window_width));
     }
 
     col()
@@ -208,7 +206,8 @@ fn loading_body(
     grid_pad: f32,
     grid_width: f32,
 ) -> El {
-    let skeletons = (0..SKELETON_COUNT).map(|_| skeleton_card());
+    let skeletons = (0..grid_capacity(window_width, grid_width, gap))
+        .map(|index| skeleton_card(index, window_width));
     col()
         .key("profiles-body")
         .w_full()
@@ -292,10 +291,25 @@ fn track_width(window_width: f32, content_width: f32, columns: usize, gap: f32) 
         (224.0, 288.0)
     };
     let avail = content_width.max(80.0);
-    let fit = ((avail + gap) / (min_w + gap)).floor().max(1.0);
-    let n = fit.min(columns.max(1) as f32);
+    let n = grid_capacity(window_width, content_width, gap).min(columns.max(1)) as f32;
     // Floored: fractional tracks summing a hair past the row drop a column at some sizes.
     ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w).floor()
+}
+
+/// How many card tracks Dioxus's `repeat(auto-fit, minmax(18rem, 22rem))` creates at this width.
+///
+/// The loading skeleton renders this many placeholder cards: the row is exactly the width the
+/// loaded grid will occupy, so a full grid does not shift when the data arrives. (Dioxus's fixed
+/// three skeletons leave a short centered row and jump to the real one.)
+fn grid_capacity(window_width: f32, content_width: f32, gap: f32) -> usize {
+    let scale = crate::theme::scale_for_width(window_width);
+    let min_w = if window_width >= 1280.0 * scale {
+        288.0
+    } else {
+        224.0
+    };
+    let avail = content_width.max(80.0);
+    (((avail + gap) / (min_w + gap)).floor().max(1.0) as usize).min(COLUMNS)
 }
 
 /// Center an alert in the body area (`grid place-items-center` in Dioxus).
@@ -329,7 +343,7 @@ fn retry_button() -> El {
 // Persona cards
 // ---------------------------------------------------------------------------
 
-fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
+fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>, window_width: f32) -> El {
     let c = palette();
     let key = profile_key(&profile.id);
     let pin = profile.pin.is_some();
@@ -343,44 +357,26 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
     let profile_id = profile.id.clone();
 
     let mut content = col().key("persona").w_full().h_full().items_center();
-    content = content.child(
-        col()
-            .key("persona-media")
+    content = content.child(persona_media(
+        window_width,
+        match icon {
+            Some(path) => {
+                crate::images::avatar(s, cx, Some(path), crate::images::AVATAR, &profile.name)
+            }
+            // Dioxus `HiUser` fallback: a person silhouette on a muted circle.
+            None => person_avatar(),
+        },
+    ));
+    content = content.child(persona_label(
+        window_width,
+        text(profile.name.clone())
+            .key("name")
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .items_center()
-            .justify_center()
-            // Dioxus PersonaCardMedia `pt-8 sm:pt-12 md:pt-16` (64 at 1920) and the avatar's
-            // `mb-6`, which shifts the circle 12 pt up inside the growing media area.
-            .pt(space::S16)
-            .pb(space::S6)
-            .child(match icon {
-                Some(path) => {
-                    crate::images::avatar(s, cx, Some(path), crate::images::AVATAR, &profile.name)
-                }
-                // Dioxus `HiUser` fallback: a person silhouette on a muted circle.
-                None => person_avatar(),
-            }),
-    );
-    content = content.child(
-        col()
-            .key("persona-label")
-            .w_full()
-            .items_center()
-            // Dioxus PersonaCardLabel `px-6 pb-12 sm:px-8`.
-            .px(space::S8)
-            .pb(space::S12)
-            .child(
-                text(profile.name.clone())
-                    .key("name")
-                    .w_full()
-                    .truncate()
-                    .align(rune::Align::Center)
-                    .font(NAME)
-                    .color(c.card_foreground),
-            ),
-    );
+            .truncate()
+            .align(rune::Align::Center)
+            .font(NAME)
+            .color(c.card_foreground),
+    ));
     if pin {
         content = content.child(
             el().key("pin-badge")
@@ -418,7 +414,7 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
     .offset(0.0, lift)
 }
 
-fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
+fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32) -> El {
     let c = palette();
     let key = lobby_key(&lobby.id);
     let name = lobby_name(lobby, profiles);
@@ -428,35 +424,17 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
     let pin = lobby.pin_required;
 
     let mut content = col().key("persona").w_full().h_full().items_center();
-    content = content.child(
-        col()
-            .key("persona-media")
+    content = content.child(persona_media(window_width, group_avatar()));
+    content = content.child(persona_label(
+        window_width,
+        text(name)
+            .key("name")
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .items_center()
-            .justify_center()
-            .pt(space::S16)
-            .pb(space::S6)
-            .child(group_avatar()),
-    );
-    content = content.child(
-        col()
-            .key("persona-label")
-            .w_full()
-            .items_center()
-            .px(space::S8)
-            .pb(space::S12)
-            .child(
-                text(name)
-                    .key("name")
-                    .w_full()
-                    .truncate()
-                    .align(rune::Align::Center)
-                    .font(NAME)
-                    .color(c.card_foreground),
-            ),
-    );
+            .truncate()
+            .align(rune::Align::Center)
+            .font(NAME)
+            .color(c.card_foreground),
+    ));
     content = content.child(
         el().key("players-badge")
             .pin(Some(space::S5), Some(space::S5), None, None)
@@ -581,45 +559,62 @@ fn lobby_name(lobby: &Lobby, profiles: &[Profile]) -> String {
     }
 }
 
-/// A pinned placeholder card standing in for one profile while the list loads.
-fn skeleton_card() -> El {
-    let c = palette();
-    el().key("persona-skeleton")
+/// Dioxus `PersonaCardMedia`: the avatar area above the name, `flex-1` centered with
+/// `pt-8 sm:pt-12 md:pt-16`. The `pb-6` is the avatar's Dioxus `mb-6`, which lifts the circle
+/// 12 pt inside the growing row.
+fn persona_media(window_width: f32, content: El) -> El {
+    col()
+        .key("persona-media")
         .w_full()
-        .aspect_ratio(0.75)
-        .radius(radius::XL)
-        .border(2.0, c.border)
-        .fill(c.card)
-        .child(
-            col()
-                .key("persona")
-                .w_full()
-                .h_full()
-                .items_center()
-                .child(
-                    col()
-                        .key("persona-media")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .items_center()
-                        .justify_center()
-                        .pt(space::S8)
-                        .child(
-                            skeleton(crate::images::AVATAR, crate::images::AVATAR)
-                                .radius(radius::FULL),
-                        ),
-                )
-                .child(
-                    col()
-                        .key("persona-label")
-                        .w_full()
-                        .items_center()
-                        .px(space::S6)
-                        .pb(space::S8)
-                        .child(skeleton(160.0, 40.0)),
-                ),
-        )
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .pt(bp::at(window_width, 32.0, 48.0, 64.0, 64.0, 64.0, 64.0))
+        .pb(space::S6)
+        .child(content)
+}
+
+/// Dioxus `PersonaCardLabel`: `px-6 pb-12 sm:px-8`.
+fn persona_label(window_width: f32, content: El) -> El {
+    col()
+        .key("persona-label")
+        .w_full()
+        .items_center()
+        .px(bp::at(window_width, 24.0, 32.0, 32.0, 32.0, 32.0, 32.0))
+        .pb(space::S12)
+        .child(content)
+}
+
+/// A pinned placeholder card standing in for one profile while the list loads.
+///
+/// Mirrors the Dioxus `PersonaCardSkeleton`: one `animate-pulse` on the whole card, with the
+/// avatar and name blocks static at the exact boxes the loaded card puts them in (so nothing
+/// jumps when the profiles arrive). Dioxus draws the pulse on the card, not on each block: the
+/// whole surface fades as one, avoiding the nested-opacity flicker a per-piece pulse would add.
+fn skeleton_card(index: usize, window_width: f32) -> El {
+    let c = palette();
+    pulse(
+        el().key(format!("persona-skeleton/{index}"))
+            .w_full()
+            .aspect_ratio(0.75)
+            .radius(radius::XL)
+            .border(2.0, c.border)
+            .fill(c.card)
+            .child(
+                col()
+                    .key("persona")
+                    .w_full()
+                    .h_full()
+                    .items_center()
+                    .child(persona_media(
+                        window_width,
+                        skeleton_still(crate::images::AVATAR, crate::images::AVATAR)
+                            .radius(radius::FULL),
+                    ))
+                    .child(persona_label(window_width, skeleton_still(160.0, 40.0))),
+            ),
+    )
 }
 
 /// Dioxus `HiUserGroup`: two people drawn as shapes (no icon font in Rune).
@@ -1007,5 +1002,126 @@ mod tests {
                 == Some("Create a Wolf profile before launching a Moonlight session.")),
             "empty-state copy is shown"
         );
+    }
+
+    fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> {
+        let mut s = State::default();
+        s.images.fixtures = true;
+        scene(&mut s);
+        let mut rt = Runtime::new(s, view, (width, height), Env::new(true, 1.0));
+        settle(&mut rt);
+        rt
+    }
+
+    fn nth_with_key(rt: &Runtime<State>, key: &str, index: usize) -> ElementInfo {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref() == Some(key))
+            .nth(index)
+            .unwrap_or_else(|| panic!("element {key:?} #{index} missing"))
+    }
+
+    /// A rect relative to its card's top-left, so a focused card's 4 pt lift cancels out.
+    fn relative(rect: [f32; 4], card: [f32; 4]) -> [f32; 4] {
+        [rect[0] - card[0], rect[1] - card[1], rect[2], rect[3]]
+    }
+
+    #[test]
+    fn loading_skeletons_occupy_the_loaded_grid_cells() {
+        let loading = runtime_at(1920.0, 1080.0, scene_profiles_loading);
+        let loaded = runtime_at(1920.0, 1080.0, scene_profiles);
+
+        // The skeleton reserves a full row (`CARD_SKELETON_COUNT` would leave a short centered
+        // row and jump when the real profile count fills the grid).
+        let cards = loaded
+            .elements()
+            .iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("persona-cell/"))
+            })
+            .count();
+        assert!(cards >= 3, "fixture has a full persona row ({cards})");
+        assert_eq!(
+            cards,
+            grid_capacity(
+                1920.0,
+                1920.0 - 2.0 * space::S16 - 2.0 * space::S5 - 2.0,
+                space::S8
+            ),
+            "the fixture fills the row"
+        );
+
+        for index in 0..cards {
+            let cell = format!("persona-cell/{index}");
+            let skeleton = elem(&loading, &format!("persona-skeleton/{index}"));
+            let loaded_cell = elem(&loaded, &cell);
+            assert_eq!(
+                skeleton.rect,
+                [
+                    loaded_cell.rect[0],
+                    loaded_cell.rect[1],
+                    loaded_cell.rect[2],
+                    skeleton.rect[3]
+                ],
+                "skeleton {index}: same track x and width as the loaded cell"
+            );
+            assert_eq!(
+                skeleton.rect[3], loaded_cell.rect[3],
+                "skeleton {index}: the card is the same aspect box"
+            );
+            // Per-card content sits where the loaded card puts it (the focused card lifts 4 pt).
+            let loaded_card = loaded
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    e.key.as_deref().is_some_and(|k| {
+                        k.starts_with("profiles/card/") || k.starts_with("profiles/lobby/")
+                    }) && (e.rect[0] - loaded_cell.rect[0]).abs() < 0.5
+                })
+                .expect("loaded card at the cell");
+            for key in ["persona-media", "persona-label"] {
+                assert_eq!(
+                    relative(nth_with_key(&loading, key, index).rect, skeleton.rect),
+                    relative(nth_with_key(&loaded, key, index).rect, loaded_card.rect),
+                    "skeleton {index}: {key} box matches the loaded card"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_skeleton_pulse_stops_when_profiles_arrive() {
+        let mut s = State::default();
+        s.images.fixtures = true;
+        s.screen = Screen::Profiles;
+        s.domain.profiles.set_loading();
+        let mut rt = Runtime::new(s, view, (1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.animating, "the skeleton card pulses while loading");
+        assert!(rt.frame(1.0), "a pulsing skeleton draws a frame");
+
+        rt.update(|s, _tx| {
+            s.domain.profiles.set_ready(ProfilesData {
+                response: crate::fixtures::profiles(),
+            });
+            s.domain.lobbies.clear();
+        });
+        // Rune cools a removed loop over ~0.24 s, then the loaded screen is idle.
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.animating, "the pulse is gone with the skeletons");
+        assert!(
+            rt.wake_deadline().is_none(),
+            "a loaded profiles screen schedules no wake"
+        );
+        for i in 0..60 {
+            assert!(
+                !rt.frame(1.0 / 60.0),
+                "frame {i}: nothing redraws after the profiles load"
+            );
+        }
     }
 }
