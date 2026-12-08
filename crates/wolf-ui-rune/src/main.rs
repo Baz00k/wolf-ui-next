@@ -24,13 +24,16 @@ fn main() {
     let spec = AppSpec {
         scenes: scenes::SCENES,
         fonts: theme::FONTS,
-        ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, screens::view)
+        ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, |s, cx| {
+            input::track_root(screens::view(s, cx))
+        })
     };
     let app = App::new(spec);
     let handle = app.handle();
     app.init(State::default)
         // Network, gamepad and audio start after the first frame; headless runs skip this.
         .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture)
         .on_ready(move |_| state::start_services(handle.clone()))
         .run();
 }
