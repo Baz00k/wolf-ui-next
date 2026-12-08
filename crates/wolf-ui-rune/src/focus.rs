@@ -65,7 +65,9 @@ pub enum NavDirection {
 }
 
 /// Give up on a synthetic activation echo after this long (seconds of the frame clock).
-const ACTIVATION_GUARD: f64 = 0.35;
+/// The echo is delivered in the same frame as the key that produced it, so this only needs to
+/// cover the input queue's own latency; a long window would swallow a quick second press.
+const ACTIVATION_GUARD: f64 = 0.05;
 
 /// JS `MAX_NAVIGATION_ANGLE_RADIANS = 60°`.
 const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
@@ -412,6 +414,8 @@ pub struct DemoState {
     pub dialog: bool,
     /// The last card/button pressed through `activate_focused`, shown in the header.
     pub pressed: Option<String>,
+    /// How many presses reached a control, so the input→focus→Space path can prove "once".
+    pub presses: u32,
 }
 
 const DEMO_CARDS: [&str; 14] = [
@@ -510,7 +514,10 @@ fn header_button(s: &State, key: &str, label: &str) -> El {
         .fill(CARD)
         .border(2.0, ring(focused))
         .center()
-        .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+        .on_press(move |s: &mut State| {
+            s.focus.demo.pressed = Some(key_owned.clone());
+            s.focus.demo.presses += 1;
+        })
         .child(
             text(label_owned)
                 .font(TextStyle::new(18.0, 600.0))
@@ -533,7 +540,10 @@ fn card(s: &State, i: usize) -> El {
         .fill(if focused { CARD_FOCUSED } else { CARD })
         .border(3.0, ring(focused))
         .padding(16.0)
-        .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+        .on_press(move |s: &mut State| {
+            s.focus.demo.pressed = Some(key_owned.clone());
+            s.focus.demo.presses += 1;
+        })
         .child(
             col()
                 .justify_end()
@@ -571,7 +581,10 @@ fn demo_dialog(s: &State) -> Option<El> {
             .fill(CARD)
             .border(2.0, ring(focused))
             .center()
-            .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+            .on_press(move |s: &mut State| {
+                s.focus.demo.pressed = Some(key_owned.clone());
+                s.focus.demo.presses += 1;
+            })
             .child(
                 text(label.to_owned())
                     .font(TextStyle::new(17.0, 600.0))

@@ -38,6 +38,7 @@ pub struct State {
     pub dialogs: crate::dialogs::DialogState,
     pub toasts: crate::ui::toast::Toasts,
     pub images: crate::images::ImagesState,
+    pub shell: crate::shell::ShellState,
 }
 
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.

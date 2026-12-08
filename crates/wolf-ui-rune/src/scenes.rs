@@ -2,10 +2,46 @@
 //! Each scene fills `State` with fixture data (no network). Add one row per screen/state you build.
 
 use crate::fixtures;
+use crate::input::{GamepadFamily, InputMode};
 use crate::state::{Screen, State};
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("empty", |_| {}),
+    // Shell-owned rows: the app frame around the real routes.
+    // Profiles with fixture data, Xbox glyphs in the footer.
+    ("shell-profiles", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::Profiles;
+        crate::input::set_input_mode(s, InputMode::Gamepad(GamepadFamily::Xbox));
+        // No screen body yet on this branch; seed a focus origin so the Select hint shows.
+        s.focus.seed("profiles/card/alice");
+    }),
+    // Apps route with the keyboard footer (Enter / Esc / Arrows).
+    ("shell-apps-keyboard", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        };
+        s.focus.seed("apps/card/first");
+    }),
+    // Touch mode: the footer keeps one tappable Back chip (apps is one level down).
+    ("shell-touch", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        };
+        crate::input::set_input_mode(s, InputMode::Touch);
+        s.focus.seed("apps/card/first");
+    }),
+    // The End session confirmation (shell-owned dialog), for a static proof of the dialog.
+    ("shell-session-dialog", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        };
+        s.shell.session_dialog = true;
+        s.focus.seed("shell/session/confirm");
+    }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.
     ("fixtures-dump", fixtures::scene_fixtures_dump),
     ("fixtures-profiles", fixtures::scene_profiles),
