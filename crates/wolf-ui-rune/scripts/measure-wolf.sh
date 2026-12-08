@@ -37,6 +37,9 @@
 #   MEASURE_WIDTH/HEIGHT/FPS      compositor caps (default 1920x1080@60)
 #   MEASURE_RENDER_NODE=...       `software` or a DRM render node
 #   MEASURE_RUST_LOG=...
+#   MEASURE_APP_ENV="K=V K2=V2"   extra env for the app container (e.g. WOLF_UI_STARTUP_TRACE=4)
+#   MEASURE_PHASES="ids meter"    phases to run; "meter" alone with a short MEASURE_SECONDS is a
+#                                 launch-timing run without WAYLAND_DEBUG
 set -euo pipefail
 
 IMAGE=${1:?usage: measure-wolf.sh <image> [label]}
@@ -300,6 +303,8 @@ run_phase() {
   # shared runtime dir + WAYLAND_DISPLAY (plus Wolf's API socket).
   local extra_env=()
   [ "$MODE" = ids ] && extra_env+=(-e WAYLAND_DEBUG=1)
+  local kv
+  for kv in ${MEASURE_APP_ENV:-}; do extra_env+=(-e "$kv"); done
   log "[$MODE] launching $IMAGE"
   local t0 t0_ns
   t0_ns=$(date +%s%N)
@@ -347,6 +352,11 @@ run_phase() {
     sleep 0.1
   done
 
+  # When the container's entrypoint started, to split docker overhead from app start.
+  docker inspect -f '{{.State.StartedAt}}' "$APP_CT" > "$LOGS/container-started-at" 2>/dev/null || true
+  printf '%s\n' "$t0_ns" > "$LOGS/app-start-ns"
+  # stats.json is rewritten once a second: content can land in the same write as the first frame.
+  [ -z "$t_first" ] && [ -n "$t_content" ] && t_first=$t_content
   local first_pretty="n/a" content_pretty="n/a"
   PHASE_CONTENT_FOUND=0
   [ -n "$t_first" ] && first_pretty="$(elapsed "$t0" "$t_first") s"
@@ -562,7 +572,8 @@ write_phase_md() {
 
 log "Wolf image: $WOLF_IMAGE (from $WOLF_CT)"
 
-run_phase ids
-run_phase meter
+for phase in ${MEASURE_PHASES:-ids meter}; do
+  run_phase "$phase"
+done
 
 log "done: $OUT_DIR"

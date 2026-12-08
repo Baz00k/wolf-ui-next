@@ -99,6 +99,11 @@ state = {
     "socket": None,
 }
 captures = []
+# Every change of the lit fraction after the app started (and the frame it happened on), so a
+# blank window flash can be told apart from the first frame with real UI.
+TIMELINE_MAX = 40
+TIMELINE_STEP = 0.002
+TIMELINE_KEEP = 4  # raw frames kept for the first changes (8 MB each, /tmp is RAM)
 last_capture_mono = None
 capture_format = "RGBx"
 
@@ -217,11 +222,19 @@ def on_new_sample(sink):
     if not ok:
         return Gst.FlowReturn.OK
     try:
+        keep_frame = False
         lit = sample_lit_fraction(info.data)
         state["last_lit_fraction"] = round(lit, 6)
         if lit > state["max_lit_fraction"]:
             state["max_lit_fraction"] = round(lit, 6)
         if started:
+            timeline = state.setdefault("lit_timeline_after_start", [])
+            if len(timeline) < TIMELINE_MAX and (
+                not timeline or abs(lit - timeline[-1]["lit"]) > TIMELINE_STEP
+            ):
+                timeline.append({"wall_ns": now_wall, "lit": round(lit, 6), "frame": state["frames"]})
+                if lit > 0 and len(timeline) <= TIMELINE_KEEP:
+                    keep_frame = True  # proof frame for each early change
             if lit > state["max_lit_fraction_after_start"]:
                 state["max_lit_fraction_after_start"] = round(lit, 6)
             if (
@@ -237,12 +250,14 @@ def on_new_sample(sink):
                     "first_content_after_start_elapsed_s"
                 ]
                 print(f"FIRST_CONTENT_AFTER_START wall_ns={now_wall}", flush=True)
+                keep_frame = True
 
         now = time.monotonic()
         due = last_capture_mono is None or (
             CAPTURE_EVERY > 0 and now - last_capture_mono >= CAPTURE_EVERY
         )
-        if due and len(captures) < CAPTURE_MAX:
+        # Always keep the first visible-content frame (proof of what "first content" was).
+        if keep_frame or (due and len(captures) < CAPTURE_MAX):
             capture(bytes(info.data), lit)
     finally:
         buf.unmap(info)

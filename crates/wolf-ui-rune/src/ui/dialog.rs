@@ -226,28 +226,17 @@ pub fn cancel_content() -> El {
 
 /// Two crossed bars: an ASCII-free close glyph that needs no icon font.
 pub fn close_glyph(color: Color, size: f32) -> El {
-    let bar = size * 0.11;
+    // Vector lines, not rotated boxes: a turned box forces the GPU path (see ui/glyph.rs).
+    use super::glyph::bar;
+    let width = size * 0.099;
     let length = size * 0.86;
-    let inset = (size - length) / 2.0;
+    let c = (size / 2.0, size / 2.0);
+    let cross = bar(rune::Shape::new(), c, length, width, 0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
+    let cross = bar(cross, c, length, width, -0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
     el().key("glyph")
         .size(size, size)
         .a11y_hidden()
-        .child(
-            el().key("bar-a")
-                .absolute(inset, inset)
-                .size(bar * 0.9, length)
-                .radius(bar * 0.45)
-                .fill(color)
-                .rotate(0.785_398_2),
-        )
-        .child(
-            el().key("bar-b")
-                .absolute(inset, inset)
-                .size(bar * 0.9, length)
-                .radius(bar * 0.45)
-                .fill(color)
-                .rotate(-0.785_398_2),
-        )
+        .child(super::glyph::layer("bars", size, cross))
 }
 
 /// Builder convenience: the shared Ghost/Xl Cancel button with the Dioxus X glyph.
