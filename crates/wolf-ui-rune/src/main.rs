@@ -32,7 +32,7 @@ fn main() {
         setup: Some(images::setup),
         families: (theme::FAMILY, "ui-monospace"),
         poll: Some(ui::toast::poll),
-        ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, |s, cx| {
+        ..AppSpec::new("Wolf UI", session_size(), State::default, |s, cx| {
             input::track_root(screens::view(s, cx))
         })
     };
@@ -56,6 +56,16 @@ fn main() {
         .on_key_up_capture(input::on_key_up_capture)
         .on_ready(move |_| state::start_services(handle.clone()))
         .run();
+}
+
+/// The Moonlight session's resolution, which Wolf exports to every app it starts. Wolf's
+/// compositor answers our fullscreen request with a 0x0 configure ("client decides"), and Rune
+/// then keeps its initial size, so start at the session size.
+fn session_size() -> (f32, f32) {
+    let dim = |name: &str, fallback: f32| {
+        std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0).unwrap_or(fallback)
+    };
+    (dim("GAMESCOPE_WIDTH", 1920.0), dim("GAMESCOPE_HEIGHT", 1080.0))
 }
 
 fn init_logging() {
