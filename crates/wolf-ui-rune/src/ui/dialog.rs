@@ -345,7 +345,7 @@ pub fn close_glyph(color: Color, size: f32) -> El {
         c,
         length,
         width,
-        0.785_398_2 + std::f32::consts::FRAC_PI_2,
+        std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2,
         color,
     );
     let cross = bar(
@@ -353,7 +353,7 @@ pub fn close_glyph(color: Color, size: f32) -> El {
         c,
         length,
         width,
-        -0.785_398_2 + std::f32::consts::FRAC_PI_2,
+        -std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2,
         color,
     );
     el().key("glyph")
