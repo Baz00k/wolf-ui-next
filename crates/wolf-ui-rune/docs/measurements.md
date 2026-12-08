@@ -375,8 +375,37 @@ Raw values, container start → first UI frame: before 1458, 1543, 1553, 1696, 1
 
 ### Upstream
 
-Drafts in `docs/upstream-issues/` (not filed): `cpu-painter-turned-leaf-box.md` (a turned plain box
+Filed as anomalyco/rune#4540 and #4541 and fixed upstream the same day (#4547, #4544); the spike
+now pins Rune `dev` `554c6fd6`, which includes both. Original drafts in `docs/upstream-issues/`: `cpu-painter-turned-leaf-box.md` (a turned plain box
 makes the first frame wait for the GPU; repro `examples/turned_box.rs`: first frame at 1.46–1.56 s
 turned vs 24–60 ms upright under this compositor) and `cpu-first-needs-gpu-reason.md` (launch
 marks don't say which `NeedsGpu` reason caused the wait). Rune `dev` 4 commits past our pin
 (`40da3c0d`) changes neither path.
+
+## Final build, software vs GPU render node (2026-12-08)
+
+Rune `rune-spike-f9a245c` (the published CI image: all polish merged, Rune `554c6fd6`) against
+Dioxus `wolf-ui-next:dev`, each under Wolf's own `waylanddisplaysrc` at 1920×1080@60 against the
+live dev Wolf API, settled on the loaded profiles screen, 60 s idle sample, one run per cell.
+`software` is lavapipe/llvmpipe as before; `GPU` passes `/dev/dri` (AMD Raphael iGPU, RADV,
+`renderD129`) to both containers and sets the compositor's `render-node`, as Wolf does for a GPU
+session (`MEASURE_RENDER_NODE`, `scripts/measure-wolf.sh`).
+
+| | Dioxus software | **Rune software** | Dioxus GPU | **Rune GPU** |
+| --- | ---: | ---: | ---: | ---: |
+| total PSS, all app processes | 468.8 MiB | **166.8 MiB** | 393.6 MiB | **102.2 MiB** |
+| app processes / threads | 3 / 134 | **1 / 50** | 3 / 106 | **1 / 16** |
+| app idle CPU, 60 s | 1.16 % of a core | **0.05 %** | 1.29 % | **0.04 %** |
+| Wolf compositor CPU while the app idles | 172 % | 182 % | 35 % | 34 % |
+| launch → first visible content | 1.59 s | **0.25 s** | 0.32 s | **0.27 s** |
+| connect → first `wl_surface.attach` | 0.09 s | 0.01 s | 0.07 s | 0.01 s |
+
+- Rune keeps its startup and idle advantage with or without a GPU: ~⅓–¼ of Dioxus's memory and
+  ~1/25 of its idle CPU. On the GPU its PSS drops another 65 MiB (no lavapipe working set).
+- Dioxus's first content gains the most from the GPU (1.59 → 0.32 s): WebKit's own compositing is
+  the slow part on software.
+- The compositor's cost is Wolf's, not the app's: 60 fps encode-side compositing costs ~1.7–1.8
+  cores on software and ~⅓ core on the iGPU regardless of which app idles under it.
+- Dev Wolf caveat: after the host reboot Wolf served `/api/v1/profiles` bodies over 64 KiB
+  NUL-padded past byte 65,494 (both apps showed "Profiles unavailable"). The dev seed's Stress
+  profile was trimmed from 20 to 15 apps (63 KB) for these runs; see the report.
