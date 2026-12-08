@@ -78,16 +78,22 @@ pub fn can_go_back(s: &State) -> bool {
 }
 
 /// The app frame around a routed screen body: black background, safe-area insets, header,
-/// footer. Debug scenes are returned unchanged (they own the whole window).
-pub fn frame(s: &State, body: El, cx: &mut Cx<State>) -> El {
+/// footer. `overlays` (dialogs, the session confirmation) stack between the body and the footer,
+/// matching the Dioxus z-order (dialog `z-100`, footer `z-500`). Debug scenes are returned
+/// unchanged except for the overlays (they own the whole window and have no footer).
+pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
     let palette = crate::theme::palette();
     if !has_chrome(&s.screen) {
-        return el()
+        let mut root = el()
             .key("shell/root")
             .w_full()
             .h_full()
             .fill(palette.background)
             .child(body);
+        for overlay in overlays {
+            root = root.child(overlay);
+        }
+        return root;
     }
 
     let safe = cx.safe_area();
@@ -120,18 +126,25 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>) -> El {
         .pr(safe[1])
         .pb(safe[2])
         .pl(safe[3])
-        .child(content)
-        .child(footer::view(s, cx));
+        .child(content);
 
-    // Painted above the body, after it in tree/focus order.
+    // Painted above the body, after it in tree/focus order, but below dialogs so the scrim dims
+    // it exactly like the Dioxus header inside the screen content.
     let header = header::view(s, cx)
         .key("shell/header")
         .absolute(0.0, 0.0)
         .w_full()
         .h(header_height)
         .fill(palette.background);
-
     inner = inner.child(header);
+
+    // Absolute overlays do not affect the column's layout; they paint after the body and header
+    // and before the footer.
+    for overlay in overlays {
+        inner = inner.child(overlay);
+    }
+
+    inner = inner.child(footer::view(s, cx));
 
     el().key("shell/root")
         .w_full()
