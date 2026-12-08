@@ -145,7 +145,7 @@ fn ready_body(
         cards.push(profile_card(s, profile, cx));
     }
     for lobby in lobbies {
-        cards.push(lobby_card(lobby, profiles));
+        cards.push(lobby_card(s, lobby, profiles));
     }
 
     col()
@@ -312,6 +312,7 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
         );
     }
 
+    let lift = crate::focus::focus_lift(s, &key);
     card_trigger_tx(
         key,
         label,
@@ -337,9 +338,10 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
         content,
     )
     .focus_fill(c.accent)
+    .offset(0.0, lift)
 }
 
-fn lobby_card(lobby: &Lobby, profiles: &[Profile]) -> El {
+fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
     let c = palette();
     let key = lobby_key(&lobby.id);
     let name = lobby_name(lobby, profiles);
@@ -396,6 +398,7 @@ fn lobby_card(lobby: &Lobby, profiles: &[Profile]) -> El {
         );
     }
 
+    let lift = crate::focus::focus_lift(s, &key);
     card_trigger_tx(
         key,
         label,
@@ -411,6 +414,7 @@ fn lobby_card(lobby: &Lobby, profiles: &[Profile]) -> El {
         content,
     )
     .focus_fill(c.accent)
+    .offset(0.0, lift)
 }
 
 /// Dioxus `lobby_name`: the creator's name in the possessive, else the lobby's own name.
@@ -526,7 +530,14 @@ fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 /// First show: focus the first profile (or the first lobby when no profile exists). Also runs
 /// after a successful Retry moved focus onto the now-unmounted button. Never fights focus the
 /// user (or an arrow press) already has.
-fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    // Dioxus profile viewport padding (`scroll-py-8 sm:scroll-py-12`).
+    let margin = if rect[2] >= 1280.0 {
+        space::S12
+    } else {
+        space::S8
+    };
+    crate::focus::set_scroll_margin(s, "profiles-body", margin);
     let Some(first) = first_focus_key(s) else {
         return;
     };

@@ -111,6 +111,14 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     };
 
     let mut boot_target = String::new();
+    // Dioxus `CardGridViewport` scroll padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
+    let scroll_margin = if window_width >= 1536.0 {
+        space::S10
+    } else if window_width >= 1280.0 {
+        space::S8
+    } else {
+        space::S6
+    };
     let body = match s.domain.apps(profile_id) {
         Some(Loadable::Ready(data)) => {
             let cards = cards_for(s, profile_id, data);
@@ -141,7 +149,11 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .px(gutter)
         .pt(pad_top)
         .fill(c.background)
-        .on_layout_tx(move |s, _rect, tx| on_layout(s, tx, &boot_target))
+        .on_layout_tx(move |s, _rect, tx| {
+            // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
+            crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
+            on_layout(s, tx, &boot_target)
+        })
         .on_any_press(crate::focus::refresh_on_press)
         .child(body)
 }
@@ -500,6 +512,7 @@ fn app_card(
 
     let profile = profile_id.to_owned();
     let app_id = card.id.clone();
+    let lift = crate::focus::focus_lift(s, &key);
     col()
         .key(key)
         .role("button")
@@ -508,14 +521,12 @@ fn app_card(
         .focus_on_press()
         .press_on_return()
         .motion(motion::LIFT)
-        .scale_motion(motion::LIFT)
         .w_full()
         .radius(radius::XL)
         .hover_brightness(1.06)
         .press_scale(0.985)
-        // Dioxus `focus-visible:-top-1`: the card lifts and grows a touch on a spring.
-        .scale(if focused { 1.02 } else { 1.0 })
-        .offset(0.0, if focused { -4.0 } else { 0.0 })
+        // Dioxus `focus-visible:-top-1`: the card lifts 4 pt and does not scale.
+        .offset(0.0, lift)
         // A couch-distance ring: 4 pt wide, 4 pt clear of the poster.
         .focus_ring(4.0, 4.0, c.ring)
         .focus_ring_radius(radius::XL + 4.0)

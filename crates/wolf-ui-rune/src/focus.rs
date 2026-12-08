@@ -36,12 +36,14 @@
 //!   It is deferred: the callback runs after the handler, before this change's view commit, and
 //!   requests it makes (including `tx.focus`) land in the same commit. So a movement that has
 //!   no snapshot yet resolves in one frame instead of being dropped.
-//! * Rect reads are deferred, so `move_focus` keeps a small snapshot of focusable rects (keys
-//!   and rects only, refreshed on each focus action) and does the neighbour search
-//!   synchronously. Nothing runs per frame, so idle cost is zero.
-//! * `Tx::scroll_into_view(key)` reveals an element in its nearest vertical (and horizontal)
-//!   viewport, gliding on Rune's spring — the native replacement for `scroll-animation.js`'s
-//!   `easeOutCubic` rAF loop, with `Tx::instant()` / reduce-motion already honoured by Rune.
+//! * Rect reads are deferred, so `move_focus` keeps a small snapshot of focusables (key, drawn
+//!   rect, and the offset its nearest scroll viewport needs, refreshed on each focus action) and
+//!   does the neighbour search synchronously. Nothing runs per frame, so idle cost is zero.
+//! * `Tx::scroll_to_glide(viewport, x, y, ScrollGlide::new().spring(motion::SCROLL).pre_jump(false))`
+//!   animates the reveal. Rune's own `scroll_into_view` computes the same nearest placement but
+//!   lands at once, so the snapshot precomputes the JS target and glides it on a 220 ms
+//!   zero-bounce spring (Dioxus: `easeOutCubic`, 220 ms). A repeat keeps the glide's speed while
+//!   it retargets, so holding a direction travels continuously instead of stepping.
 //! * `Tx::send_key(KeyEvent)` delivers a key as if typed, routed through focus and the element's
 //!   `on_press`. Rune presses a focused control on Space (`Key::Text(" ")`), or Return for
 //!   text fields, so `activate_focused` synthesises that key rather than reaching into handlers
@@ -51,10 +53,12 @@
 use std::collections::HashMap;
 
 use rune::{
-    Color, Cx, El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, row, text,
+    Color, Cx, El, ElementInfo, Key, KeyEvent, Mods, ScrollGlide, ScrollSpec, TextStyle, Tx, col,
+    el, row, text,
 };
 
 use crate::state::{Screen, State};
+use crate::theme::motion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavDirection {
@@ -74,11 +78,22 @@ const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
 /// JS `MAX_REGION_FALLBACK_ANGLE_RADIANS = 85°`.
 const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
-/// One focusable element as of the last snapshot: its authored key and drawn rect.
+/// One focusable element as of the last snapshot: its authored key, drawn rect, and the
+/// animated reveal (if any) its nearest scroll viewport needs for that rect.
 #[derive(Debug, Clone)]
 struct FocusItem {
     key: String,
     rect: [f32; 4],
+    scroll: Option<ScrollTarget>,
+}
+
+/// One `scroll-animation.js` reveal: the viewport to glide, and where its offsets should end.
+#[derive(Debug, Clone)]
+struct ScrollTarget {
+    /// Viewport key (or path when unkeyed), the handle `Tx::scroll_to_glide` takes.
+    viewport: String,
+    /// Target `[x, y]` offsets. Axes the viewport does not scroll are ignored by Rune.
+    offset: [f32; 2],
 }
 
 #[derive(Default)]
@@ -90,6 +105,8 @@ pub struct FocusState {
     remembered: HashMap<String, String>,
     /// Focusable rects from the last snapshot, in tree order.
     items: Vec<FocusItem>,
+    /// Scroll padding per viewport key, declared by the screen (`Dioxus scroll-py-*`).
+    scroll_margins: HashMap<String, f32>,
     /// Whether `items` reflects a finished layout (false before the first snapshot).
     snapped: bool,
     /// Frame time of the last synthetic activation key, to swallow its echo.
@@ -128,6 +145,13 @@ impl FocusState {
 
     fn store(&mut self, elements: &[ElementInfo], now: f64) {
         self.items.clear();
+        // `ElementInfo::parent` indexes the tree, not this filtered slice, so ancestor walks go
+        // by the unique element path instead.
+        let by_path: HashMap<&str, usize> = elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| (element.path.as_str(), index))
+            .collect();
         for e in elements {
             if !e.focusable || e.inert || e.exiting {
                 continue;
@@ -141,6 +165,7 @@ impl FocusState {
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
+                scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
             });
         }
         // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in
@@ -295,6 +320,17 @@ pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     });
 }
 
+/// `focus-visible:-top-1` (Dioxus `CardTrigger`): the 4 pt lift a focused card takes. Views add
+/// it with `El::offset(0.0, focus_lift(s, key))`, animated on the element's `motion::LIFT`
+/// spring, so focus raises the card on the same 200 ms curve as Dioxus.
+pub fn focus_lift(s: &State, key: &str) -> f32 {
+    if s.focus.current() == Some(key) {
+        -4.0
+    } else {
+        0.0
+    }
+}
+
 /// Ask for a fresh snapshot without moving focus, so [`FocusState::current`] catches up with
 /// focus this module did not move: Rune focuses a focusable element on pointer press, and Tab
 /// traversal is Rune's own too. Cheap: one deferred element read, only on the input that needs
@@ -332,8 +368,106 @@ fn land(s: &mut State, tx: &mut Tx, key: String) {
     s.focus.current = Some(key.clone());
     s.focus.requested_at = tx.t();
     tx.focus(key.clone(), true);
-    // Smooth spring scroll of the nearest scroll viewport, nothing when already visible.
-    tx.scroll_into_view(key);
+    // Dioxus `scroll-animation.js`: reveal the focused element on a 220 ms ease-out, just far
+    // enough, cancelling any glide still running (a request to where it already is stops it).
+    // `pre_jump(false)` keeps a long first reveal travelling from the top instead of cutting
+    // two viewports ahead, which would be a visible jump Dioxus never makes.
+    match s
+        .focus
+        .items
+        .iter()
+        .find(|item| item.key == key)
+        .and_then(|item| item.scroll.clone())
+    {
+        Some(target) => tx.scroll_to_glide(
+            target.viewport,
+            target.offset[0],
+            target.offset[1],
+            ScrollGlide::new().spring(motion::SCROLL).pre_jump(false),
+        ),
+        // No snapshot detail for this key: let Rune reveal it with its own nearest rule.
+        None => tx.scroll_into_view(key),
+    }
+}
+
+/// Declare the padding a scroll viewport keeps between a revealed element and its edge, like
+/// CSS `scroll-padding` / Dioxus `scroll-py-*`. Screens call this from their first-layout hook
+/// (or `on_enter`) with the value their viewport uses; unregistered viewports scroll flush.
+pub fn set_scroll_margin(s: &mut State, viewport: impl Into<String>, margin: f32) {
+    s.focus
+        .scroll_margins
+        .insert(viewport.into(), margin.max(0.0));
+}
+
+// --- Scroll reveal: a direct port of `scroll-animation.js`'s nearest rule. ---
+
+/// The nearest scroll viewport ancestor of `elements[index]`, and the offsets it needs to
+/// reveal that element. `None` when there is no scroll viewport or nothing to reveal.
+///
+/// Rects and `scrolled` are presented values, so the content position (`rect + scrolled`) is
+/// stable while a glide runs. That is what lets key repeat retarget from the frame on screen
+/// without jitter: each press asks from the element's own place, not from a stale offset.
+fn reveal_target(
+    elements: &[ElementInfo],
+    by_path: &HashMap<&str, usize>,
+    element: &ElementInfo,
+    margins: &HashMap<String, f32>,
+) -> Option<ScrollTarget> {
+    let mut path = element.path.as_str();
+    let viewport = loop {
+        path = path.rsplit_once('/')?.0;
+        let node = elements.get(*by_path.get(path)?)?;
+        if node.scroll_axes[0] || node.scroll_axes[1] {
+            break node;
+        }
+    };
+    let viewport_key = viewport
+        .key
+        .clone()
+        .unwrap_or_else(|| viewport.path.clone());
+    let margin = margins.get(&viewport_key).copied().unwrap_or(0.0);
+
+    let mut offset = [0.0; 2];
+    for axis in 0..2 {
+        let current = element.scrolled[axis] - viewport.scrolled[axis];
+        offset[axis] = current;
+        if !viewport.scroll_axes[axis] {
+            continue;
+        }
+        let content = (element.rect[axis] + element.scrolled[axis])
+            - (viewport.rect[axis] + viewport.scrolled[axis]);
+        let extent = element.rect[axis + 2];
+        let viewport_extent = viewport.rect[axis + 2];
+        // A card that cannot fit the padded band keeps as much padding as fits, so a tall
+        // focused card still shows whole instead of losing its top to the padding.
+        let margin = margin.min(((viewport_extent - extent).max(0.0)) / 2.0);
+        offset[axis] = reveal_offset(current, content, extent, viewport_extent, margin);
+    }
+    Some(ScrollTarget {
+        viewport: viewport_key,
+        offset,
+    })
+}
+
+/// `targetScrollTop` / `targetScrollLeft` in `scroll-animation.js` with `block: nearest`
+/// (already-visible and taller-than-viewport elements stay put; otherwise align to the edge
+/// the element crossed, with the viewport's padding). Rune clamps to the content's ends.
+fn reveal_offset(current: f32, top: f32, size: f32, viewport: f32, margin: f32) -> f32 {
+    let margin = margin.max(0.0);
+    let start = current + margin;
+    let end = current + viewport - margin;
+    let bottom = top + size;
+    if top >= start && bottom <= end {
+        return current;
+    }
+    if top <= start && bottom >= end {
+        return current;
+    }
+    if top < start {
+        top - margin
+    } else {
+        bottom - viewport + margin
+    }
 }
 
 fn refresh(tx: &mut Tx) {
@@ -486,6 +620,8 @@ fn demo_boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
         return;
     }
     s.focus.booted = true;
+    // Dioxus `focus-grid` stand-in for `CardGridViewport`'s `scroll-py-6` at this window size.
+    set_scroll_margin(s, "demo/scroll", 24.0);
     // A scene may seed the key it wants on screen; the app's first launch has none.
     match s.focus.current().map(str::to_owned) {
         Some(key) => focus_key(s, tx, key),
