@@ -33,3 +33,10 @@ accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "35244aa0
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+
+# Spike: keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
