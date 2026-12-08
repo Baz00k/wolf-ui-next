@@ -73,14 +73,14 @@ Both runs on the same host, same compositor, same 1280×720 headless output, sam
 | image size | 1529.3 MB (1458 MiB) | 1305.4 MB (1245 MiB) | **−213 MiB** |
 | image delta over base | +275 MiB | +62 MiB | |
 | processes in container | 3 | 1 | |
-| total PSS, all processes | **434.6 MiB** | **141.7 MiB** | **−67 %** |
-| total RSS (shared pages double-counted) | 610.8 MiB | 156.3 MiB | −74 % |
-| peak total PSS (startup / settled / end) | 435.6 MiB | 143.6 MiB | −67 % |
+| total PSS, all processes | **434.6 MiB** | **143.1 MiB** | **−67 %** |
+| total RSS (shared pages double-counted) | 610.8 MiB | 157.6 MiB | −74 % |
+| peak total PSS (startup / settled / end) | 435.6 MiB | 143.9 MiB | −67 % |
 | threads | 133 | 50 | −62 % |
 | idle CPU, 60 s | 0.812 s = 1.35 % of one core | 0.011 s = 0.02 % of one core | **≈ −98 %** |
 | launch → first mapped window | 0.32 s | 0.50 s | +0.18 s |
-| launch → first visible content frame | 0.48 s | 0.83 s | +0.35 s |
-| Rune `ready_ms` (process start → `on_ready`) | — | 89 ms | |
+| launch → first visible content frame | 0.48 s | 0.55 s | +0.07 s |
+| Rune `ready_ms` (process start → `on_ready`) | — | 87 ms | |
 
 Run-to-run ranges observed on this host (4 runs each): Dioxus PSS 432–437 MiB, idle CPU
 0.81–1.08 s / 60 s, first content 0.48–0.80 s; Rune PSS 141–143 MiB, idle CPU 0.010–0.011 s / 60 s,
@@ -101,8 +101,8 @@ Rune:
 
 | process | PID | PSS MiB | RSS MiB | threads | CPU % of one core |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `wolf-ui` (single process) | 1 | 141.7 | 156.3 | 50 | 0.005 |
-| **total** | | **141.7** | **156.3** | **50** | **≈0.005** |
+| `wolf-ui` (single process) | 1 | 143.1 | 157.6 | 50 | 0.005 |
+| **total** | | **143.1** | **157.6** | **50** | **≈0.005** |
 
 There is no `WebKitGPUProcess` in the baseline because WebKit only spawns it on a GPU path; under
 software GL there are three processes, not four.
@@ -143,12 +143,12 @@ worktrees idle; a parallel `cargo build` on this 16-core host would inflate them
    structure.
 2. **The Rune app at this commit is a scaffold.** The Profiles screen renders placeholder text
    (`profiles`), not the card grid, cover images, dialogs or toasts the other agents are writing.
-   Its 142 MiB is a floor for the framework, not for the finished screen. **Re-run
+   Its ~143 MiB is a floor for the framework, not for the finished screen. **Re-run
    `scripts/measure.sh` after the screens land** — this document and the harness are built for that.
 3. The Dioxus baseline is the real app against the seeded dev Wolf; its 435 MiB includes WebKit
    page caches, the DOM and the JS focus/sound layers, so it is a fair "current product" number.
 4. First-frame timing is measured from the compositor side (first visibly non-black frame), not from
-   a presentation timestamp. Rune's `ready_ms` (89 ms, process start → `on_ready`) says the
+   a presentation timestamp. Rune's `ready_ms` (87 ms, process start → `on_ready`) says the
    framework itself is much faster than the 0.83 s "visible content" number; the gap is dominated by
    the entrypoint, Wayland round trips and the harness's screencopy resolution. Do not compare
    `ready_ms` with the Dioxus "visible content" number directly.
