@@ -44,6 +44,8 @@
 //!   lands at once, so the snapshot precomputes the JS target and glides it on a 220 ms
 //!   zero-bounce spring (Dioxus: `easeOutCubic`, 220 ms). A repeat keeps the glide's speed while
 //!   it retargets, so holding a direction travels continuously instead of stepping.
+//!   [`page`] is the engine's `scrollPage` for PageUp / PageDown, and [`hover_at`] is its
+//!   `pointermove` hover focus (no scroll, never for touch or a held drag).
 //! * `Tx::send_key(KeyEvent)` delivers a key as if typed, routed through focus and the element's
 //!   `on_press`. Rune presses a focused control on Space (`Key::Text(" ")`), or Return for
 //!   text fields, so `activate_focused` synthesises that key rather than reaching into handlers
@@ -278,6 +280,77 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
+/// The JS engine's `ensureFocusableActiveElement`: keep a valid focus, otherwise restore the
+/// remembered key on this screen or focus its first candidate. `input` calls it when the
+/// gamepad becomes the active device, as the Dioxus `InputProvider` does on a source change.
+pub fn recover(s: &mut State, tx: &mut Tx) {
+    if tx.focused().is_some() {
+        return;
+    }
+    on_screen_changed(s, tx);
+}
+
+/// Page the scroll viewport nearest the focused element, as PageUp / PageDown do in
+/// `scroll-animation.js` (`scrollPage` scrolls the focused element's nearest scroller by most of
+/// a viewport). Returns false when nothing is focused, i.e. there is nothing to scroll around.
+pub fn page(s: &mut State, tx: &mut Tx, pages: i32) -> bool {
+    if pages == 0 {
+        return false;
+    }
+    let Some(key) = tx
+        .focused()
+        .map(str::to_owned)
+        .or_else(|| s.focus.current.clone())
+    else {
+        return false;
+    };
+    tx.scroll_page(key, pages.signum());
+    true
+}
+
+/// Hover focus: the JS engine focuses the focusable element under a moving mouse so every input
+/// shares one focus state (`pointermove` in `focus-navigation.js`). Deliberately unlike
+/// [`land`]: a hover never scrolls ("moving content under the cursor would fight the mouse") and
+/// never reacts to touch or to a move with a button held, so taps, drags and touch pans cannot
+/// steal focus.
+pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
+    if p.touch() || p.pressing {
+        return;
+    }
+    let (x, y) = (p.window_x, p.window_y);
+    match hit(&s.focus.items, x, y) {
+        Some(key) => {
+            if s.focus.current.as_deref() != Some(key) {
+                land_at(s, tx, key.to_owned(), false);
+            }
+        }
+        // A gap between cards keeps the current focus.
+        None if s.focus.snapped => {}
+        None => {
+            // No snapshot yet: the first hover of a screen resolves it after this frame's layout.
+            tx.read_elements(move |s: &mut State, elements, tx| {
+                s.focus.store(elements, tx.t());
+                let Some(key) = hit(&s.focus.items, x, y).map(str::to_owned) else {
+                    return;
+                };
+                land_at(s, tx, key, false);
+            });
+        }
+    }
+}
+
+/// The innermost focusable whose rect holds the point (tree order, so the last hit wins).
+fn hit<'a>(items: &'a [FocusItem], x: f32, y: f32) -> Option<&'a str> {
+    items
+        .iter()
+        .rev()
+        .find(|item| {
+            let [rx, ry, rw, rh] = item.rect;
+            x >= rx && x < rx + rw && y >= ry && y < ry + rh
+        })
+        .map(|item| item.key.as_str())
+}
+
 /// Call after changing `State::screen`: restores remembered focus or focuses the screen's default.
 pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
     let remembered = s.focus.remembered.get(&screen_id(&s.screen)).cloned();
@@ -347,20 +420,35 @@ pub fn refresh_on_press(
     s: &mut State,
     _button: rune::PointerButton,
     p: rune::PointerEvent,
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) {
-    let hit = s.focus.items.iter().rev().find(|item| {
-        let [x, y, w, h] = item.rect;
-        p.window_x >= x && p.window_x < x + w && p.window_y >= y && p.window_y < y + h
-    });
-    if let Some(key) = hit.map(|item| item.key.clone())
-        && s.focus.current.as_deref() != Some(key.as_str())
-    {
-        s.focus.current = Some(key);
+    if let Some(key) = hit(&s.focus.items, p.window_x, p.window_y) {
+        if s.focus.current.as_deref() != Some(key) {
+            s.focus.current = Some(key.to_owned());
+        }
+        return;
     }
+    // The very first press of a screen can arrive before any snapshot exists (nothing has asked
+    // for one yet). Mirror it after this change's layout, once, instead of dropping it.
+    if s.focus.snapped {
+        return;
+    }
+    let (x, y) = (p.window_x, p.window_y);
+    tx.read_elements(move |s: &mut State, elements, tx| {
+        s.focus.store(elements, tx.t());
+        if let Some(key) = hit(&s.focus.items, x, y).map(str::to_owned) {
+            s.focus.current = Some(key);
+        }
+    });
 }
 
 fn land(s: &mut State, tx: &mut Tx, key: String) {
+    land_at(s, tx, key, true);
+}
+
+/// [`land`] with the reveal step optional: hover focus moves the same focus state without
+/// scrolling (`focus-navigation.js` focuses on hover with `preventScroll`).
+fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     let screen = screen_id(&s.screen);
     if s.focus.remembered.get(&screen) != Some(&key) {
         s.focus.remembered.insert(screen, key.clone());
@@ -368,25 +456,27 @@ fn land(s: &mut State, tx: &mut Tx, key: String) {
     s.focus.current = Some(key.clone());
     s.focus.requested_at = tx.t();
     tx.focus(key.clone(), true);
-    // Dioxus `scroll-animation.js`: reveal the focused element on a 220 ms ease-out, just far
-    // enough, cancelling any glide still running (a request to where it already is stops it).
-    // `pre_jump(false)` keeps a long first reveal travelling from the top instead of cutting
-    // two viewports ahead, which would be a visible jump Dioxus never makes.
-    match s
-        .focus
-        .items
-        .iter()
-        .find(|item| item.key == key)
-        .and_then(|item| item.scroll.clone())
-    {
-        Some(target) => tx.scroll_to_glide(
-            target.viewport,
-            target.offset[0],
-            target.offset[1],
-            ScrollGlide::new().spring(motion::SCROLL).pre_jump(false),
-        ),
-        // No snapshot detail for this key: let Rune reveal it with its own nearest rule.
-        None => tx.scroll_into_view(key),
+    if reveal {
+        // Dioxus `scroll-animation.js`: reveal the focused element on a 220 ms ease-out, just far
+        // enough, cancelling any glide still running (a request to where it already is stops it).
+        // `pre_jump(false)` keeps a long first reveal travelling from the top instead of cutting
+        // two viewports ahead, which would be a visible jump Dioxus never makes.
+        match s
+            .focus
+            .items
+            .iter()
+            .find(|item| item.key == key)
+            .and_then(|item| item.scroll.clone())
+        {
+            Some(target) => tx.scroll_to_glide(
+                target.viewport,
+                target.offset[0],
+                target.offset[1],
+                ScrollGlide::new().spring(motion::SCROLL).pre_jump(false),
+            ),
+            // No snapshot detail for this key: let Rune reveal it with its own nearest rule.
+            None => tx.scroll_into_view(key),
+        }
     }
 }
 

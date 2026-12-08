@@ -55,6 +55,16 @@ pub fn dialog_with_footer<S: 'static>(
 ) -> El {
     let c = palette();
     let key = key.into();
+    // The mouse's back side button means Back here too: an open modal owns the presses inside
+    // it, so the dialog carries the handler on its panel and Back dismisses like Escape.
+    let back_dismiss = dismiss.clone();
+    let back = move |s: &mut S, button: rune::PointerButton, _tx: &mut rune::Tx| {
+        if button != rune::PointerButton::Back {
+            return false;
+        }
+        back_dismiss(s);
+        true
+    };
     let panel = dialog_panel_sized(
         key.clone(),
         title,
@@ -65,8 +75,9 @@ pub fn dialog_with_footer<S: 'static>(
         body,
         footer,
     )
-    .modal(true, dismiss);
-    dialog_scrim(key, panel, c)
+    .modal(true, dismiss)
+    .on_button(back.clone());
+    dialog_scrim(key, panel, c, back)
 }
 
 /// [`dialog_with_footer`] with an explicit max width and body padding (a Dioxus `class` override
@@ -85,6 +96,14 @@ pub fn dialog_with_footer_sized<S: 'static>(
 ) -> El {
     let c = palette();
     let key = key.into();
+    let back_dismiss = dismiss.clone();
+    let back = move |s: &mut S, button: rune::PointerButton, tx: &mut rune::Tx| {
+        if button != rune::PointerButton::Back {
+            return false;
+        }
+        back_dismiss(s, tx);
+        true
+    };
     let panel = dialog_panel_sized(
         key.clone(),
         title,
@@ -95,11 +114,17 @@ pub fn dialog_with_footer_sized<S: 'static>(
         body,
         footer,
     )
-    .modal_tx(true, dismiss);
-    dialog_scrim(key, panel, c)
+    .modal_tx(true, dismiss)
+    .on_button(back.clone());
+    dialog_scrim(key, panel, c, back)
 }
 
-fn dialog_scrim(key: String, panel: El, c: &crate::theme::Palette) -> El {
+fn dialog_scrim<S: 'static>(
+    key: String,
+    panel: El,
+    c: &crate::theme::Palette,
+    back: impl Fn(&mut S, rune::PointerButton, &mut rune::Tx) -> bool + 'static,
+) -> El {
     el().key(key)
         .absolute(0.0, 0.0)
         .w_full()
@@ -107,6 +132,7 @@ fn dialog_scrim(key: String, panel: El, c: &crate::theme::Palette) -> El {
         .center()
         .padding(space::S5)
         .fill(c.scrim)
+        .on_button(back)
         .child(panel)
 }
 
@@ -365,5 +391,29 @@ mod tests {
             title.rect,
             heading.rect
         );
+    }
+
+    #[test]
+    fn the_mouse_back_button_dismisses_like_escape() {
+        let mut rt = rune::Runtime::new(
+            S { open: true },
+            view,
+            (800.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let panel = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dlg-panel"))
+            .unwrap();
+        let [x, y, w, h] = panel.rect;
+
+        // Over the panel: an open modal owns the presses inside it, so the dialog itself takes
+        // the back button (the window-wide root handler never hears it).
+        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
+        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.open, "the back side button dismisses the dialog");
     }
 }

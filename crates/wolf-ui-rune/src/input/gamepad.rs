@@ -28,7 +28,9 @@ pub enum GamepadFamily {
 /// What the gamepad thread reports to the UI thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GamepadEvent {
-    Action(Action),
+    /// An action and the family of the pad that produced it, so the footer's glyphs follow the
+    /// device actually in use (Dioxus sends the family with every gamepad action too).
+    Action(Action, GamepadFamily),
     Connected(GamepadFamily),
     Disconnected,
 }
@@ -45,20 +47,40 @@ pub(crate) fn run(handle: AppHandle<State>) {
             continue;
         };
 
-        match event {
-            GamepadEvent::Action(action) => {
-                // Only redraw when the action changed something (focus move / screen change).
-                handle.update_if(move |s, tx| dispatch(s, tx, action));
-            }
-            GamepadEvent::Connected(family) => {
-                handle.update_if(move |s: &mut State, _| {
-                    set_input_mode(s, InputMode::Gamepad(family))
-                });
-            }
-            // Dioxus leaves the input source alone on disconnect, so the footer keeps the last
-            // glyphs until another device is used.
-            GamepadEvent::Disconnected => {}
+        apply(&handle, event);
+    }
+}
+
+/// Apply one reader event on the UI thread.
+///
+/// Every gamepad action also makes the gamepad the active input mode, and switching to it
+/// restores focus if nothing valid is focused — the Dioxus `InputProvider`'s `update_source` +
+/// `recover_focus`. `update_if` only redraws when something changed, so a boundary bump at rest
+/// still costs nothing.
+pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
+    match event {
+        GamepadEvent::Action(action, family) => {
+            handle.update_if(move |s, tx| {
+                let mode_changed = set_input_mode(s, InputMode::Gamepad(family));
+                if mode_changed {
+                    crate::focus::recover(s, tx);
+                }
+                let acted = dispatch(s, tx, action);
+                mode_changed || acted
+            });
         }
+        GamepadEvent::Connected(family) => {
+            handle.update_if(move |s, tx| {
+                let changed = set_input_mode(s, InputMode::Gamepad(family));
+                if changed {
+                    crate::focus::recover(s, tx);
+                }
+                changed
+            });
+        }
+        // Dioxus leaves the input source alone on disconnect, so the footer keeps the last
+        // glyphs until another device is used.
+        GamepadEvent::Disconnected => {}
     }
 }
 
@@ -100,6 +122,12 @@ impl Reader {
         self.repeat.wait_duration()
     }
 
+    /// The family of the pad that last produced an event, [`GamepadFamily::Generic`] before one.
+    fn family(&self) -> GamepadFamily {
+        self.active
+            .map_or(GamepadFamily::Generic, |id| family_of(&self.gilrs, id))
+    }
+
     /// Block for one event (or the repeat deadline), then return at most one action.
     pub(crate) fn pump(&mut self, timeout: Option<Duration>) -> Option<GamepadEvent> {
         if let Some(event) = self.gilrs.next_event_blocking(timeout) {
@@ -108,7 +136,10 @@ impl Reader {
             }
         }
 
-        self.repeat.tick().map(GamepadEvent::Action)
+        let family = self.family();
+        self.repeat
+            .tick()
+            .map(|action| GamepadEvent::Action(action, family))
     }
 
     fn handle_event(&mut self, event: Event) -> Option<GamepadEvent> {
@@ -138,14 +169,15 @@ impl Reader {
                     self.dpad.set_button(direction, true);
                     return self.direction_changed();
                 }
-                button_action(button).map(GamepadEvent::Action)
+                button_action(button).map(|action| GamepadEvent::Action(action, family))
             }
             EventType::ButtonChanged(button, value, _) => {
                 if let Some(direction) = dpad_action(button) {
                     self.dpad.set_button(direction, value >= 0.5);
                     return self.direction_changed();
                 }
-                button_changed_action(button, value).map(GamepadEvent::Action)
+                button_changed_action(button, value)
+                    .map(|action| GamepadEvent::Action(action, family))
             }
             EventType::ButtonReleased(button, _) => {
                 if let Some(direction) = dpad_action(button) {
@@ -159,19 +191,18 @@ impl Reader {
                 self.stick.set_axis(axis, value);
                 self.direction_changed()
             }
-            _ => {
-                let _ = family;
-                None
-            }
+            _ => None,
         }
     }
 
     /// The direction currently held by this gamepad (D-pad first, then left stick), if any.
     /// Returns an action only when that direction changed.
     fn direction_changed(&mut self) -> Option<GamepadEvent> {
+        let family = self.family();
+        let next = self.dpad.direction().or_else(|| self.stick.direction());
         self.repeat
-            .update(self.dpad.direction().or_else(|| self.stick.direction()))
-            .map(GamepadEvent::Action)
+            .update(next)
+            .map(|action| GamepadEvent::Action(action, family))
     }
 
     /// Re-read the gamepad's absolute state after connect so a stick already held does not
@@ -308,12 +339,14 @@ fn dpad_action(button: Button) -> Option<Action> {
 
 fn button_action(button: Button) -> Option<Action> {
     match button {
+        // Start (Menu on PlayStation) and North (Y / Triangle / X) open the screen's menu, exactly
+        // as in the Dioxus app: the sort filter on the apps screen, nothing elsewhere.
         Button::Start | Button::North => Some(Action::Menu),
         Button::South => Some(Action::Confirm),
         Button::East => Some(Action::Back),
-        // Shoulders page through lists, matching the keyboard's PageUp/PageDown.
-        Button::LeftTrigger | Button::LeftTrigger2 => Some(Action::PageUp),
-        Button::RightTrigger | Button::RightTrigger2 => Some(Action::PageDown),
+        // Shoulders, triggers, Select (Back/Share) and Guide do nothing. The Dioxus gamepad map
+        // has no paging: `docs/focus-navigation.md` keeps PageUp / PageDown keyboard-only, so
+        // the footer never advertises them to a controller.
         _ => None,
     }
 }
@@ -374,7 +407,118 @@ fn log_gamepad(label: &str, gilrs: &Gilrs, id: GamepadId) {
 
 #[cfg(test)]
 mod tests {
+    use rune::{App, AppSpec, Cx, El, Env, Runtime};
+
     use super::*;
+    use crate::input::input_mode;
+
+    fn empty_view(_s: &State, _cx: &mut Cx<State>) -> El {
+        rune::el()
+    }
+
+    fn runtime() -> (AppHandle<State>, Runtime<State>) {
+        let app = App::new(AppSpec::new(
+            "gamepad-input-test",
+            (320.0, 240.0),
+            State::default,
+            empty_view,
+        ));
+        let handle = app.handle();
+        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
+        rt.frame(0.0);
+        (handle, rt)
+    }
+
+    #[test]
+    fn a_gamepad_action_switches_the_input_mode_and_dispatches() {
+        let (handle, mut rt) = runtime();
+        assert_eq!(input_mode(&rt.state), InputMode::Keyboard);
+
+        apply(
+            &handle,
+            GamepadEvent::Action(Action::Down, GamepadFamily::PlayStation),
+        );
+        rt.frame(0.0);
+
+        println!(
+            "gamepad action: dispatched={} last={:?} mode={:?}",
+            rt.state.input.dispatched,
+            rt.state.input.last_action,
+            input_mode(&rt.state),
+        );
+        assert_eq!(rt.state.input.dispatched, 1);
+        assert_eq!(rt.state.input.last_action, Some(Action::Down));
+        assert_eq!(
+            input_mode(&rt.state),
+            InputMode::Gamepad(GamepadFamily::PlayStation),
+            "the device that acted owns the footer glyphs"
+        );
+    }
+
+    #[test]
+    fn a_pad_connected_before_the_first_button_is_still_the_active_device() {
+        // Dioxus only saw a `Connected` event; a pad that was already plugged in when the
+        // launcher started never switched the footer away from the keyboard glyphs. Rune takes
+        // the family from the action itself, so the first press is enough.
+        let (handle, mut rt) = runtime();
+
+        apply(
+            &handle,
+            GamepadEvent::Action(Action::Right, GamepadFamily::Switch),
+        );
+        rt.frame(0.0);
+
+        assert_eq!(
+            input_mode(&rt.state),
+            InputMode::Gamepad(GamepadFamily::Switch)
+        );
+    }
+
+    #[test]
+    fn connecting_a_gamepad_restores_focus_when_nothing_is_focused() {
+        fn focusable_view(_s: &State, _cx: &mut Cx<State>) -> El {
+            rune::el().key("only").focusable(true).size(120.0, 48.0)
+        }
+
+        let app = App::new(AppSpec::new(
+            "gamepad-focus-test",
+            (320.0, 240.0),
+            State::default,
+            focusable_view,
+        ));
+        let handle = app.handle();
+        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
+        rt.frame(0.0);
+        assert_eq!(rt.state.focus.current(), None);
+
+        apply(&handle, GamepadEvent::Connected(GamepadFamily::Xbox));
+        rt.frame(0.0);
+
+        assert_eq!(
+            input_mode(&rt.state),
+            InputMode::Gamepad(GamepadFamily::Xbox)
+        );
+        assert_eq!(
+            rt.state.focus.current(),
+            Some("only"),
+            "picking up a controller focuses the first control, as `recover_focus` does"
+        );
+    }
+
+    #[test]
+    fn disconnecting_a_gamepad_keeps_the_last_input_mode() {
+        let (handle, mut rt) = runtime();
+        apply(&handle, GamepadEvent::Connected(GamepadFamily::Xbox));
+        rt.frame(0.0);
+
+        apply(&handle, GamepadEvent::Disconnected);
+        rt.frame(0.0);
+
+        assert_eq!(
+            input_mode(&rt.state),
+            InputMode::Gamepad(GamepadFamily::Xbox)
+        );
+    }
 
     #[test]
     fn common_gamepad_families_are_classified() {
@@ -415,9 +559,34 @@ mod tests {
         assert_eq!(button_action(Button::East), Some(Action::Back));
         assert_eq!(button_action(Button::Start), Some(Action::Menu));
         assert_eq!(button_action(Button::North), Some(Action::Menu));
-        assert_eq!(button_action(Button::LeftTrigger), Some(Action::PageUp));
-        assert_eq!(button_action(Button::RightTrigger2), Some(Action::PageDown));
         assert_eq!(button_action(Button::West), None);
+    }
+
+    #[test]
+    fn nintendo_layout_keeps_south_accept_and_east_back() {
+        // `docs/focus-navigation.md`: "Wolf UI does not swap these actions based on the detected
+        // controller family; family detection only changes the footer labels." gilrs already
+        // normalises the physical buttons, and Rune keeps the same contract.
+        assert_eq!(
+            classify_gamepad("Nintendo Switch Pro Controller"),
+            GamepadFamily::Switch
+        );
+        assert_eq!(button_action(Button::South), Some(Action::Confirm));
+        assert_eq!(button_action(Button::East), Some(Action::Back));
+    }
+
+    #[test]
+    fn select_guide_and_shoulders_do_nothing() {
+        for button in [
+            Button::Select,
+            Button::Mode,
+            Button::LeftTrigger,
+            Button::LeftTrigger2,
+            Button::RightTrigger,
+            Button::RightTrigger2,
+        ] {
+            assert_eq!(button_action(button), None, "{button:?} must not act");
+        }
     }
 
     #[test]
