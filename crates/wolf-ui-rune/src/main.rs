@@ -11,6 +11,7 @@ mod images;
 mod input;
 mod scenes;
 mod screens;
+mod shell;
 mod state;
 mod theme;
 mod ui;
@@ -36,6 +37,18 @@ fn main() {
     };
     let app = App::new(spec);
     let handle = app.handle();
+
+    // The launcher owns the whole display in production: full screen, no decorations, black.
+    // Debug builds stay a 1280x720 window so snapshots and a dev desktop work.
+    #[cfg(not(debug_assertions))]
+    let app = app
+        .window_options(rune::WindowOptions {
+            borderless: true,
+            resizable: false,
+            ..rune::WindowOptions::default()
+        })
+        .full_screen(true);
+
     app.init(State::default)
         // Network, gamepad and audio start after the first frame; headless runs skip this.
         .on_key_capture(input::on_key_capture)

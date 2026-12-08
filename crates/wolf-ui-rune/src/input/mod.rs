@@ -111,6 +111,12 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 let _ = repeat.send(keyboard::RepeatEvent::Pressed(action));
             }
         }
+        Action::Confirm if s.focus.activation_in_flight(tx.t()) => {
+            // This is the Space that `focus::activate_focused` sent to press the focused
+            // control, passing the window hook again. Let Rune deliver it to the control; the
+            // press happens there (or a screen's own `on_key` swallows it via the same latch).
+            return false;
+        }
         _ => {
             dispatch(s, tx, action);
         }
