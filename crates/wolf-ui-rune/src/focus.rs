@@ -8,14 +8,17 @@
 //! * Candidates are the *visible* focusable elements: nonzero rect, not disabled, not `inert`.
 //!   In Rune "focusable" is `El::focusable(true)`, and `ElementInfo` reports `focusable`,
 //!   `inert`, `exiting`, `key`, and the drawn `rect` `[x, y, w, h]` (scroll offsets and springs
-//!   included).
+//!   included). The snapshot keeps inert elements' geometry (the screen under a dialog does not
+//!   move); whether they are candidates is decided from the product's open-dialog state, so the
+//!   instant a dialog closes its screen is navigable again, before the next commit re-flags it.
 //! * A candidate must lie meaningfully in the pressed direction: its center must move by at
 //!   least a quarter of the smaller element's size, and the direction to it must be within 60°
 //!   of the arrow. Score is distance along the travel axis plus twice the perpendicular drift,
 //!   so the visually nearest card in the row below wins over the next index. With no candidate
 //!   in that cone, a second 85° pass connects explicitly ordered areas (JS region fallback).
 //! * Focus is trapped in an open dialog. Rune does the trapping for us: `El::modal(true, ..)`
-//!   makes everything outside the dialog `inert`, and inert elements are not candidates.
+//!   makes everything outside the dialog `inert`, and inert elements are not candidates while a
+//!   modal is open.
 //! * Arrow movement is geometric, so crossing out of an area (header → grid) lands on the
 //!   nearest element in the new area, exactly as the JS region fallback does.
 //!
@@ -37,8 +40,11 @@
 //!   requests it makes (including `tx.focus`) land in the same commit. So a movement that has
 //!   no snapshot yet resolves in one frame instead of being dropped.
 //! * Rect reads are deferred, so `move_focus` keeps a small snapshot of focusables (key, drawn
-//!   rect, and the offset its nearest scroll viewport needs, refreshed on each focus action) and
-//!   does the neighbour search synchronously. Nothing runs per frame, so idle cost is zero.
+//!   rect, and the offset its nearest scroll viewport needs, refreshed on each focus action and
+//!   by `on_layout` observers on the shell content, dialogs and screen roots) and does the
+//!   neighbour search synchronously. Layout observers fire only when a box moves or resizes, so
+//!   nothing runs per frame and idle cost is zero; a screen switch, dialog open or data load is
+//!   already in the snapshot before the next press instead of being refreshed lazily by it.
 //! * `Tx::scroll_to_glide(viewport, x, y, ScrollGlide::new().spring(motion::SCROLL).pre_jump(false))`
 //!   animates the reveal. Rune's own `scroll_into_view` computes the same nearest placement but
 //!   lands at once, so the snapshot precomputes the JS target and glides it on a 220 ms
@@ -49,8 +55,9 @@
 //! * `Tx::send_key(KeyEvent)` delivers a key as if typed, routed through focus and the element's
 //!   `on_press`. Rune presses a focused control on Space (`Key::Text(" ")`), or Return for
 //!   text fields, so `activate_focused` synthesises that key rather than reaching into handlers
-//!   (which have no public "press" entry point). The sent key passes `App::on_key_capture`
-//!   again, so an `activating` latch swallows that echo exactly once.
+//!   (which have no public "press" entry point). The key comes back through `App::on_key_capture`
+//!   once; [`FocusState::take_activation_echo`] recognises it so it is never dispatched twice.
+//!   Identity, not a frame-time window: two real presses before the next frame both count.
 
 use std::collections::HashMap;
 
@@ -70,11 +77,6 @@ pub enum NavDirection {
     Right,
 }
 
-/// Give up on a synthetic activation echo after this long (seconds of the frame clock).
-/// The echo is delivered in the same frame as the key that produced it, so this only needs to
-/// cover the input queue's own latency; a long window would swallow a quick second press.
-const ACTIVATION_GUARD: f64 = 0.05;
-
 /// JS `MAX_NAVIGATION_ANGLE_RADIANS = 60°`.
 const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
 /// JS `MAX_REGION_FALLBACK_ANGLE_RADIANS = 85°`.
@@ -86,6 +88,11 @@ const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 struct FocusItem {
     key: String,
     rect: [f32; 4],
+    /// Rune reports `inert` for everything behind an open modal. Geometry is kept (the screen
+    /// underneath does not move), but candidacy depends on the product's modal state at move
+    /// time: the instant a dialog closes, its screen is reachable again even before the next
+    /// commit clears the flag.
+    inert: bool,
     scroll: Option<ScrollTarget>,
     /// The control's authored label. The footer shows it as the Confirm action hint, standing in
     /// for the Dioxus `data-actions` attribute.
@@ -103,9 +110,12 @@ struct ScrollTarget {
 
 #[derive(Default)]
 pub struct FocusState {
-    /// The last key focus moved to or was seen on. A mirror of Rune's focus, used when a
-    /// handler has no `Tx::focused()` (e.g. a background update right after a rebuild).
+    /// The last key focus moved to or was seen on: the ring the views draw.
     current: Option<String>,
+    /// The key this module asked Rune to focus and has not yet seen focused. Rune resolves a
+    /// `Tx::focus` at the next commit, so within one frame this is newer than `tx.focused()`.
+    /// Cleared as soon as the realized focus matches it.
+    pending: Option<String>,
     /// Last focused key per screen (`format!("{:?}", State::screen)`), so Back restores focus.
     remembered: HashMap<String, String>,
     /// Focusable rects from the last snapshot, in tree order.
@@ -114,8 +124,10 @@ pub struct FocusState {
     scroll_margins: HashMap<String, f32>,
     /// Whether `items` reflects a finished layout (false before the first snapshot).
     snapped: bool,
-    /// Frame time of the last synthetic activation key, to swallow its echo.
-    activating: Option<f64>,
+    /// The key `activate_focused` synthesised, waiting for its one echo through
+    /// `input::on_key_capture`. Consumed by key identity, so a real press arriving before the
+    /// next frame is never mistaken for it (and a frozen animation clock cannot strand it).
+    activation_echo: Option<Key>,
     /// Frame time of the last focus this module asked Rune for. A snapshot taken at or before
     /// it describes the frame *before* that focus, so it must not undo it.
     requested_at: f64,
@@ -149,13 +161,49 @@ impl FocusState {
     /// during scene setup) and tests; the interactive path is [`focus_key`].
     pub fn seed(&mut self, key: impl Into<String>) {
         self.current = Some(key.into());
+        self.pending = None;
     }
 
-    /// Whether `activate_focused` just sent a synthetic key. Input code can skip a Confirm
-    /// arriving this frame to avoid a double press; `activate_focused` also self-guards.
-    pub fn activation_in_flight(&self, now: f64) -> bool {
-        self.activating
-            .is_some_and(|t| (now - t).abs() < ACTIVATION_GUARD)
+    /// Settle a pending focus request against Rune. Within the change that asked, the ask is
+    /// newer than `Tx::focused()` and stays the origin; once a commit has run (the frame clock
+    /// moved past `requested_at`), Rune's realized focus is authoritative — it may be our key,
+    /// or another control something else focused since.
+    fn reconcile(&mut self, tx: &Tx) {
+        let Some(pending) = self.pending.as_deref() else {
+            return;
+        };
+        if tx.t() > self.requested_at + 1e-9 {
+            if let Some(focused) = tx.focused()
+                && self.current.as_deref() != Some(focused)
+            {
+                self.current = Some(focused.to_owned());
+            }
+            self.pending = None;
+        } else if Some(pending) == tx.focused() {
+            self.pending = None;
+        }
+    }
+
+    /// The key focus should act from: a request still waiting for Rune's commit, else Rune's
+    /// realized focus, else the last key this module saw.
+    fn origin(&self, tx: &Tx) -> Option<String> {
+        self.pending
+            .clone()
+            .or_else(|| tx.focused().map(str::to_owned))
+            .or_else(|| self.current.clone())
+    }
+
+    /// Whether the key now arriving through the window capture hook is the synthetic activation
+    /// key `activate_focused` sent, taking that pending echo when it matches. The capture hook
+    /// must then fall through so Rune presses the focused control; it is one press, not another
+    /// Confirm, and never OS auto-repeat (the synthetic key has no key-up).
+    pub fn take_activation_echo(&mut self, key: &Key) -> bool {
+        if self.activation_echo.as_ref() == Some(key) {
+            self.activation_echo = None;
+            true
+        } else {
+            false
+        }
     }
 
     fn store(&mut self, elements: &[ElementInfo], now: f64) {
@@ -168,7 +216,7 @@ impl FocusState {
             .map(|(index, element)| (element.path.as_str(), index))
             .collect();
         for e in elements {
-            if !e.focusable || e.inert || e.exiting {
+            if !e.focusable || e.exiting {
                 continue;
             }
             if !(e.rect[2] > 0.5 && e.rect[3] > 0.5) {
@@ -180,6 +228,7 @@ impl FocusState {
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
+                inert: e.inert,
                 scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
                 label: e.label.clone(),
             });
@@ -192,32 +241,43 @@ impl FocusState {
                 .iter()
                 .find(|e| e.focused)
                 .and_then(|e| e.key.as_deref())
-            && self.current.as_deref() != Some(focused)
         {
-            self.current = Some(focused.to_owned());
+            // The ask landed (or Rune focused something else instead): either way it is no
+            // longer pending, and Rune's realized focus is the shared state's focus.
+            self.pending = None;
+            if self.current.as_deref() != Some(focused) {
+                self.current = Some(focused.to_owned());
+            }
         }
         self.snapped = true;
     }
 
-    fn has(&self, key: &str) -> bool {
-        self.items.iter().any(|i| i.key == key)
+    fn has(&self, key: &str, allow_inert: bool) -> bool {
+        self.items
+            .iter()
+            .any(|i| i.key == key && (!i.inert || allow_inert))
     }
 
-    fn first(&self) -> Option<String> {
-        self.items.first().map(|i| i.key.clone())
+    fn first(&self, allow_inert: bool) -> Option<String> {
+        self.items
+            .iter()
+            .find(|i| !i.inert || allow_inert)
+            .map(|i| i.key.clone())
     }
 }
 
 /// Move focus to the geometric neighbour in `dir`. Returns false at an edge (nothing moved).
 pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
-    let origin = tx
-        .focused()
-        .map(str::to_owned)
-        .or_else(|| s.focus.current.clone());
+    // One focus model: a request this module made (not yet committed) wins, then Rune's
+    // realized focus, then the last key seen. Starting from a copy Rune has not caught up to is
+    // how an arrow press resolves from a control that is no longer the visible focus.
+    s.focus.reconcile(tx);
+    let origin = s.focus.origin(tx);
 
     if let Some(origin) = origin {
-        if s.focus.snapped && s.focus.has(&origin) {
-            let target = nearest(&s.focus.items, &origin, dir).map(str::to_owned);
+        let allow_inert = !modal_open(s);
+        if s.focus.snapped && s.focus.has(&origin, allow_inert) {
+            let target = nearest(&s.focus.items, &origin, dir, allow_inert).map(str::to_owned);
             match target {
                 Some(key) => {
                     land(s, tx, key);
@@ -236,10 +296,15 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
     // exists): resolve after this change's layout, then move in the same frame.
     tx.read_elements(move |s: &mut State, elements, tx| {
         s.focus.store(elements, tx.t());
-        let origin = s.focus.current.clone().filter(|k| s.focus.has(k));
+        let allow_inert = !modal_open(s);
+        let origin = s
+            .focus
+            .current
+            .clone()
+            .filter(|k| s.focus.has(k, allow_inert));
         let target = match origin {
-            Some(origin) => nearest(&s.focus.items, &origin, dir).map(str::to_owned),
-            None => s.focus.first(),
+            Some(origin) => nearest(&s.focus.items, &origin, dir, allow_inert).map(str::to_owned),
+            None => s.focus.first(allow_inert),
         };
         if let Some(key) = target {
             land(s, tx, key);
@@ -250,36 +315,27 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
 
 /// Activate (press) the focused element, as Enter / gamepad A would. Returns false if none.
 pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
-    let now = tx.t();
-    if s.focus
-        .activating
-        .take()
-        .is_some_and(|t| (now - t).abs() < ACTIVATION_GUARD)
-    {
-        // The echo of the key we just sent: let Rune route it to the focused control.
-        return false;
-    }
-
-    let Some(key) = tx
-        .focused()
-        .map(str::to_owned)
-        .or_else(|| s.focus.current.clone())
-    else {
+    s.focus.reconcile(tx);
+    let Some(key) = s.focus.origin(tx) else {
         // Nothing focused: make the first candidate focusable instead of doing nothing.
         tx.read_elements(|s: &mut State, elements, tx| {
             s.focus.store(elements, tx.t());
-            if let Some(key) = s.focus.first() {
+            if let Some(key) = s.focus.first(!modal_open(s)) {
                 land(s, tx, key);
             }
         });
         return false;
     };
 
-    s.focus.current = Some(key);
-    s.focus.activating = Some(now);
-    #[cfg(test)]
-    {
-        s.focus.activations += 1;
+    // One focus model: the product key is the truth. Make Rune focus it in this same change so
+    // the synthetic press below is routed to the control the ring is on, even when Rune's focus
+    // still lagged (Rune resolves a `Tx::focus` before the queued key).
+    if tx.focused() != Some(key.as_str()) {
+        s.focus.current = Some(key.clone());
+        s.focus.requested_at = tx.t();
+        tx.focus(key, true);
+    } else {
+        s.focus.current = Some(key);
     }
     // Return commits a text field; Space presses any other focused control (Rune's rule).
     let key = if tx.text_focused() {
@@ -287,6 +343,11 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     } else {
         Key::Text(" ".to_owned())
     };
+    s.focus.activation_echo = Some(key.clone());
+    #[cfg(test)]
+    {
+        s.focus.activations += 1;
+    }
     tx.send_key(KeyEvent {
         key,
         mods: Mods::default(),
@@ -332,7 +393,8 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
         return;
     }
     let (x, y) = (p.window_x, p.window_y);
-    match hit(&s.focus.items, x, y) {
+    let allow_inert = !modal_open(s);
+    match hit(&s.focus.items, x, y, allow_inert) {
         Some(key) => {
             if s.focus.current.as_deref() != Some(key) {
                 land_at(s, tx, key.to_owned(), false);
@@ -344,7 +406,7 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
             // No snapshot yet: the first hover of a screen resolves it after this frame's layout.
             tx.read_elements(move |s: &mut State, elements, tx| {
                 s.focus.store(elements, tx.t());
-                let Some(key) = hit(&s.focus.items, x, y).map(str::to_owned) else {
+                let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) else {
                     return;
                 };
                 land_at(s, tx, key, false);
@@ -354,11 +416,14 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
 }
 
 /// The innermost focusable whose rect holds the point (tree order, so the last hit wins).
-fn hit<'a>(items: &'a [FocusItem], x: f32, y: f32) -> Option<&'a str> {
+fn hit(items: &[FocusItem], x: f32, y: f32, allow_inert: bool) -> Option<&str> {
     items
         .iter()
         .rev()
         .find(|item| {
+            if item.inert && !allow_inert {
+                return false;
+            }
             let [rx, ry, rw, rh] = item.rect;
             x >= rx && x < rx + rw && y >= ry && y < ry + rh
         })
@@ -370,9 +435,10 @@ pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
     let remembered = s.focus.remembered.get(&screen_id(&s.screen)).cloned();
     tx.read_elements(move |s: &mut State, elements, tx| {
         s.focus.store(elements, tx.t());
+        let allow_inert = !modal_open(s);
         let target = remembered
-            .filter(|key| s.focus.has(key))
-            .or_else(|| s.focus.first());
+            .filter(|key| s.focus.has(key, allow_inert))
+            .or_else(|| s.focus.first(allow_inert));
         match target {
             Some(key) => land(s, tx, key),
             None => s.focus.current = None,
@@ -393,18 +459,43 @@ pub fn forget_screen(s: &mut State) {
 /// Falls back to the host's first candidate when the key is not shown.
 pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    if s.focus.snapped && s.focus.has(&key) {
+    if s.focus.snapped && s.focus.has(&key, !modal_open(s)) {
         land(s, tx, key);
         return;
     }
     tx.read_elements(move |s: &mut State, elements, tx| {
         s.focus.store(elements, tx.t());
-        if s.focus.has(&key) {
+        let allow_inert = !modal_open(s);
+        if s.focus.has(&key, allow_inert) {
             land(s, tx, key);
-        } else if let Some(key) = s.focus.first() {
+        } else if let Some(key) = s.focus.first(allow_inert) {
             land(s, tx, key);
         }
     });
+}
+
+/// Move the product focus to `key` and ask Rune for it after this change's layout, for a control
+/// this change itself builds (a dialog step replacing the action list). Unlike [`focus_key`],
+/// this never reads the snapshot: it describes the layout *before* the change, and falling back
+/// inside it is how a step press lands on the old control. Remembered screen focus is left alone:
+/// a dialog control is not where Back should return on this screen.
+pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
+    let key = key.into();
+    s.focus.current = Some(key.clone());
+    s.focus.pending = Some(key.clone());
+    s.focus.requested_at = tx.t();
+    tx.focus(key, true);
+}
+
+/// [`request`] for a control that mounts a change later (a library that arrives after the route
+/// drew its skeleton). Rune keeps the ask until an element with this key shows, then focuses it,
+/// so the first card takes focus when the data lands instead of the header staying focused.
+pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
+    let key = key.into();
+    s.focus.current = Some(key.clone());
+    s.focus.pending = Some(key.clone());
+    s.focus.requested_at = tx.t();
+    tx.focus_when_shown(key, true);
 }
 
 /// `focus-visible:-top-1` (Dioxus `CardTrigger`): the 4 pt lift a focused card takes. Views add
@@ -426,6 +517,15 @@ pub fn refresh_snapshot(tx: &mut Tx) {
     refresh(tx);
 }
 
+/// `El::on_layout_tx` observer for a structural node (the shell's content wrapper, a dialog, a
+/// screen root): keep the snapshot equal to the layout now on screen. Layout observers fire only
+/// when the box actually moves or resizes, so an idle screen costs nothing, and the first arrow
+/// press after a screen switch, dialog open or data load resolves from current geometry instead of
+/// refreshing lazily and coming back empty.
+pub fn refresh_on_layout(_s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+    refresh(tx);
+}
+
 /// `El::on_any_press` observer for a screen root: a click or tap on a focusable makes it the
 /// focus origin for the next arrow press, and the styled one. Rune focuses a control on pointer
 /// press by itself; this only mirrors that into [`FocusState::current`], from the snapshot (the
@@ -436,9 +536,11 @@ pub fn refresh_on_press(
     p: rune::PointerEvent,
     tx: &mut Tx,
 ) {
-    if let Some(key) = hit(&s.focus.items, p.window_x, p.window_y) {
+    let allow_inert = !modal_open(s);
+    if let Some(key) = hit(&s.focus.items, p.window_x, p.window_y, allow_inert) {
         if s.focus.current.as_deref() != Some(key) {
             s.focus.current = Some(key.to_owned());
+            s.focus.pending = None;
         }
         return;
     }
@@ -450,8 +552,10 @@ pub fn refresh_on_press(
     let (x, y) = (p.window_x, p.window_y);
     tx.read_elements(move |s: &mut State, elements, tx| {
         s.focus.store(elements, tx.t());
-        if let Some(key) = hit(&s.focus.items, x, y).map(str::to_owned) {
+        let allow_inert = !modal_open(s);
+        if let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) {
             s.focus.current = Some(key);
+            s.focus.pending = None;
         }
     });
 }
@@ -468,6 +572,7 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
         s.focus.remembered.insert(screen, key.clone());
     }
     s.focus.current = Some(key.clone());
+    s.focus.pending = Some(key.clone());
     s.focus.requested_at = tx.t();
     tx.focus(key.clone(), true);
     if reveal {
@@ -578,6 +683,13 @@ fn refresh(tx: &mut Tx) {
     tx.read_elements(|s: &mut State, elements, tx| s.focus.store(elements, tx.t()));
 }
 
+/// Whether a modal layer owns input right now. The snapshot keeps the geometry of the screen
+/// underneath (it did not move), and those items are candidates again the moment the dialog
+/// closes, even if the next commit has not rebuilt them without the inert flag yet.
+fn modal_open(s: &State) -> bool {
+    s.dialogs.open.is_some() || s.shell.session_dialog || s.focus.demo.dialog
+}
+
 fn screen_id(screen: &Screen) -> String {
     // `Screen` derives Debug; going through it keeps this module independent of the enum's
     // variant list while still giving each profile/settings page its own slot.
@@ -638,12 +750,17 @@ fn direction_score(
 }
 
 /// Best candidate key in `dir` from `origin`, or `None` at an edge.
-fn nearest<'a>(items: &'a [FocusItem], origin: &str, dir: NavDirection) -> Option<&'a str> {
+fn nearest<'a>(
+    items: &'a [FocusItem],
+    origin: &str,
+    dir: NavDirection,
+    allow_inert: bool,
+) -> Option<&'a str> {
     let origin_rect = items.iter().find(|i| i.key == origin)?.rect;
     let pick = |max_angle: f32| {
         let mut best: Option<(f32, &str)> = None;
         for item in items {
-            if item.key == origin {
+            if item.key == origin || (item.inert && !allow_inert) {
                 continue;
             }
             let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {
@@ -744,13 +861,13 @@ fn demo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(dir) = dir {
         return move_focus(s, tx, dir);
     }
-    if ev.key == Key::Enter || ev.key == Key::Text(" ".to_owned()) {
-        return activate_focused(s, tx);
-    }
     if ev.key == Key::Tab {
         // Rune's own Tab traversal moves focus after this handler; pick the result up.
         refresh_snapshot(tx);
     }
+    // Space / Return are left to Rune: it presses the focused control itself, which is the same
+    // press the window capture hook's synthetic key routes. Handling them here would activate a
+    // second time.
     false
 }
 
@@ -766,6 +883,7 @@ fn header_button(s: &State, key: &str, label: &str) -> El {
         .role("button")
         .label(label)
         .focusable(true)
+        .press_on_return()
         .size(160.0, 48.0)
         .radius(12.0)
         .fill(CARD)
@@ -792,6 +910,7 @@ fn card(s: &State, i: usize) -> El {
         .role("button")
         .label(name)
         .focusable(true)
+        .press_on_return()
         .size(width, CARD_HEIGHT)
         .radius(16.0)
         .fill(if focused { CARD_FOCUSED } else { CARD })
@@ -833,6 +952,7 @@ fn demo_dialog(s: &State) -> Option<El> {
             .role("button")
             .label(label)
             .focusable(true)
+            .press_on_return()
             .size(180.0, 48.0)
             .radius(12.0)
             .fill(CARD)

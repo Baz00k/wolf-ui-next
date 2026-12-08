@@ -53,7 +53,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
         s.shell.session_dialog = true;
-        // Same focus path as opening it: the dialog's first layout focuses Cancel by default.
+        // Same focus path as opening it: the dialog starts on Cancel, as its Dioxus twin does.
         s.shell.session_opener = Some("shell/session".to_owned());
         s.shell.session_focus_pending = true;
         s.focus.seed("shell/session/cancel");

@@ -102,7 +102,7 @@ fn start(s: &mut State, tx: &mut Tx, profile_id: &str, card: &AppCardData, actio
     if action == AppAction::StartCoop {
         s.dialogs.step = DialogStep::ProtectCoop;
         pin::clear(s);
-        tx.focus("dialog/protect/no", true);
+        crate::focus::request(s, tx, "dialog/protect/no");
         return;
     }
     run(s, tx, profile_id, card, action, None);
@@ -153,7 +153,7 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             s.dialogs.step = DialogStep::Pin(PinStep::Coop);
             pin::clear(s);
-            tx.focus(pin::digit_key(1), true);
+            crate::focus::request(s, tx, pin::digit_key(1));
         });
     let footer = row()
         .key("dialog-protect-footer")
@@ -198,7 +198,7 @@ fn back_to_actions(s: &mut State) {
 
 fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
     back_to_actions(s);
-    tx.focus("dialog/app/start", true);
+    crate::focus::request(s, tx, "dialog/app/start");
 }
 
 /// Cancelling the keypad returns to the "Protect lobby?" question, as Dioxus does for a
@@ -206,7 +206,7 @@ fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
 fn back_to_protect_tx(s: &mut State, tx: &mut Tx) {
     s.dialogs.step = DialogStep::ProtectCoop;
     pin::clear(s);
-    tx.focus("dialog/protect/no", true);
+    crate::focus::request(s, tx, "dialog/protect/no");
 }
 
 pub(super) fn focus_key(action: AppAction) -> String {

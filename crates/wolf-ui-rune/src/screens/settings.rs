@@ -111,7 +111,7 @@ pub fn layout(_s: &State, cx: &mut Cx<State>, content: El) -> El {
 }
 
 /// First laid-out frame: focus the requested control, else the shared resolved focus.
-fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.settings.focus_resolved {
         return;
     }
@@ -120,6 +120,7 @@ fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
         Some(key) => crate::focus::focus_key(s, tx, key),
         None => crate::focus::on_screen_changed(s, tx),
     }
+    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 /// `nav` card of section buttons: `rounded-xl border border-border bg-card p-2 mb-4 sm:w-72`.

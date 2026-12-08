@@ -694,13 +694,14 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if needs_focus {
         crate::focus::focus_key(s, tx, first);
     }
+    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 /// First layout of the ready grid. With live data the profiles arrive after the shell's first
 /// layout, so the only focusable element then was header chrome (Dioxus autofocuses the first
 /// card as soon as it mounts). Take focus only when it is still on the header chrome; a card the
 /// user already focused (scene seeds, Back-restored focus) wins.
-fn boot_ready(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+fn boot_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.profiles.focus_booted {
         return;
     }
@@ -715,6 +716,7 @@ fn boot_ready(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
     if take {
         crate::focus::focus_key(s, tx, first);
     }
+    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 fn first_focus_key(s: &State) -> Option<String> {

@@ -112,6 +112,9 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
                 s.shell.focus_pending = false;
                 crate::focus::on_screen_changed(s, tx);
             }
+            // The new screen's geometry is laid out now: keep the snapshot equal to it so the
+            // next arrow press moves instead of refreshing lazily and coming back empty.
+            crate::focus::refresh_on_layout(s, _rect, tx);
         })
         .child(body);
 

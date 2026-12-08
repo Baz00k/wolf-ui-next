@@ -3,10 +3,9 @@
 //! Port of `crates/wolf-ui/src/components/session_controls.rs`. The dialog is shell-owned state
 //! (`ShellState::session_dialog`), not one of the app-action dialogs.
 //!
-//! Matching Dioxus: `max-w-xl` card with a centred heading and copy, Cancel focused by default,
-//! Cancel disabled while the request is pending, and a failed request keeps the dialog open with
-//! an inline error alert and turns the confirm label into "Retry"
-//! (`SessionShutdownDialog`'s `failed` state).
+//! Matching Dioxus: `max-w-xl` card, Cancel focused (the trap's first control) and disabled while the
+//! request is pending, and a failed request keeps the dialog open with an inline error alert and
+//! turns the confirm label into "Retry" (`SessionShutdownDialog`'s `failed` state).
 
 use rune::{El, Tx, el, row, text, tok::TextStyle};
 
@@ -16,11 +15,13 @@ use crate::theme::{palette, space};
 use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized_centered};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
+/// Focus key of the confirmation's dismissal. Dioxus's `ActionDialog` focuses the first control
+/// inside the trap before the confirm's `autofocus` effect runs, and that effect keeps the
+/// already-focused control, so the dialog starts on Cancel: ending the session takes a deliberate
+/// move right.
+pub const CANCEL_KEY: &str = "shell/session/cancel";
 /// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
-
-/// Focus key of the safe default. Dioxus opens this confirmation with Cancel focused.
-pub const CANCEL_KEY: &str = "shell/session/cancel";
 
 /// Dioxus `text-lg leading-8` on the confirmation copy.
 const SESSION_BODY: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
@@ -159,7 +160,7 @@ pub fn dialog(s: &State) -> Option<El> {
                     .child(confirm),
             ),
         )
-        // Dioxus opens this confirmation with Cancel focused, not the destructive action.
+        // Start on Cancel like the Dioxus dialog, once layout exists.
         .on_layout_tx(|s: &mut State, _rect, tx: &mut Tx| {
             if s.shell.session_dialog && s.shell.session_focus_pending {
                 s.shell.session_focus_pending = false;

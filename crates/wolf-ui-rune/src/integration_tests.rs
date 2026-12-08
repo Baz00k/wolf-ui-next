@@ -72,6 +72,17 @@ fn gamepad_a(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
+/// One product action on the gamepad/`AppHandle::update` path, processed without advancing
+/// animation time. Two presses can arrive before the next frame steps (the gamepad reader and a
+/// background `AppHandle::update` both do this), and each one must still act; a frame-time latch
+/// cannot tell them apart from the synthetic key a single activation sends.
+fn action_now(rt: &mut Runtime<State>, action: Action) {
+    rt.update(|s, tx| {
+        input::dispatch(s, tx, action);
+    });
+    rt.frame(0.0);
+}
+
 fn back(rt: &mut Runtime<State>) {
     key(rt, Key::Escape);
 }
@@ -454,10 +465,15 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     settle(&mut rt);
                     enter(&mut rt);
                     settle(&mut rt);
+                    // The dialog starts on Cancel; this step is about the destructive action.
+                    rt.update(|s, tx| {
+                        crate::focus::focus_key(s, tx, crate::shell::session::CONFIRM_KEY);
+                    });
+                    settle(&mut rt);
                     assert_eq!(
                         focused(&rt).as_deref(),
-                        Some("shell/session/cancel"),
-                        "the session dialog opens on Cancel"
+                        Some(crate::shell::session::CONFIRM_KEY),
+                        "the session dialog takes focus"
                     );
                     // Exercise the destructive press from its focused state.
                     rt.update(|_, tx| tx.focus("shell/session/confirm", true));
@@ -570,7 +586,7 @@ fn dialogs_over_real_screens_trap_and_restore_focus() {
     assert_eq!(rt.state.screen, Screen::Profiles);
 }
 
-/// The shell's End session dialog focuses Cancel and restores the opener.
+/// The shell's End session dialog starts on Cancel and restores the opener.
 #[test]
 fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     let mut rt = runtime();
@@ -583,8 +599,7 @@ fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     settle(&mut rt);
     assert_eq!(
         focused(&rt).as_deref(),
-        Some("shell/session/cancel"),
-        "Dioxus opens the confirmation on Cancel"
+        Some(crate::shell::session::CANCEL_KEY)
     );
 
     back(&mut rt);
@@ -693,6 +708,188 @@ fn focus_moves_do_not_rebuild_the_app_card_models() {
     assert_eq!(
         ptr_before, ptr_after,
         "moving focus reuses the cached card list instead of cloning the apps"
+    );
+}
+
+/// A. PIN dialog: Enter on digit 1, Right to digit 2, Enter again. The capture tool drove these
+/// through `AppHandle::update` + `input::dispatch` (the gallery's Enter token), which is the same
+/// public path the gamepad thread uses. Both Confirms must enter a digit; the second one must not
+/// be dropped.
+#[test]
+fn pin_dialog_registers_a_second_enter_after_an_arrow() {
+    let mut rt = runtime();
+    key(&mut rt, Key::Right); // Bob
+    enter(&mut rt);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::ProfilePin { .. })
+    ));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
+
+    // Two presses with no rendered frame between them (a gamepad can deliver both before the
+    // next frame): the first enters 1, the arrow moves, the second enters 2.
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(rt.state.dialogs.pin, vec![1], "the first Enter enters 1");
+    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
+
+    action_now(&mut rt, Action::Right);
+    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-2"));
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.dialogs.pin,
+        vec![1, 2],
+        "the second Enter enters the focused 2"
+    );
+    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-2"));
+}
+
+/// The same through the gamepad: two A presses on the same keypad digit, with no navigation
+/// between them, must both register. A is dispatched straight into `input::dispatch`, exactly
+/// like `gamepad::apply`.
+#[test]
+fn gamepad_double_a_on_the_same_pin_key_registers_two_digits() {
+    let mut rt = runtime();
+    key(&mut rt, Key::Right); // Bob
+    enter(&mut rt);
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(rt.state.dialogs.pin, vec![1], "the first A enters 1");
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.dialogs.pin,
+        vec![1, 1],
+        "a second A on the same digit is a second press, not a held-key repeat"
+    );
+}
+
+/// B. Close the PIN dialog, walk back to Alice and confirm. Escape restores focus on Bob, Left
+/// moves to Alice, and Enter opens her apps. All three actions arrive in one update (they are
+/// queued gamepad events), so Enter must follow the product's focus (Alice), not Rune's focus,
+/// which is still the dialog control the Escape is unmounting.
+#[test]
+fn escape_then_left_then_enter_opens_alices_apps() {
+    let mut rt = runtime();
+    action_now(&mut rt, Action::Right); // Bob
+    action_now(&mut rt, Action::Confirm);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::ProfilePin { .. })
+    ));
+
+    // Escape, Left and Enter, each delivered and committed before the next one, but with no
+    // animation time between them: a gamepad burst (and the reference capture tool) looks like
+    // this. The Enter must not be eaten by the earlier activation, and it must follow the focus
+    // Left moved to (Alice), not the dialog control that Escape unmounted.
+    action_now(&mut rt, Action::Back);
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "Escape closes the PIN dialog"
+    );
+
+    action_now(&mut rt, Action::Left);
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string()
+        },
+        "Enter on Alice opens her apps"
+    );
+}
+
+/// C. Arriving on the apps screen from the profiles screen focuses the first app card, as the
+/// Dioxus route's autofocus does, not the header Back button. On live data the route draws the
+/// loading skeleton first and the cards land a change later, which is when this used to stick on
+/// the header.
+#[test]
+fn entering_apps_from_profiles_focuses_the_first_card() {
+    let mut rt = runtime();
+    // What `open_profile_apps` shows while its request is in flight.
+    rt.update(|s, _tx| {
+        s.domain
+            .profile_apps
+            .insert(ALICE.to_owned(), Loadable::Loading);
+    });
+    enter(&mut rt);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string()
+        }
+    );
+    settle(&mut rt);
+
+    // The fetch lands, exactly as `load_apps`'s completion does.
+    let data = fixtures::apps_data(ALICE);
+    rt.update(|s, tx| {
+        if crate::domain::apps::store_apps_result(s, ALICE, Ok(data)) {
+            crate::screens::apps::focus_after_load(s, tx, ALICE);
+        }
+    });
+    settle(&mut rt);
+
+    let cards = app_card_keys(&rt.state, ALICE);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[0].as_str()),
+        "the first app card takes focus once the library loads, not the header Back button"
+    );
+}
+
+/// D. Start Co-op replaces the action list with "Protect lobby?". The very next Confirm must
+/// press the focused "No PIN" button; a step that changes focus cannot eat a press.
+#[test]
+fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
+    let mut rt = runtime();
+    enter(&mut rt); // profiles -> apps
+    enter(&mut rt); // apps -> app dialog
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("dialog/app/start"));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/app/coop"));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("dialog/app/coop"));
+
+    // Start Co-op, then the next Confirm with no rendered frame in between: the step change must
+    // not eat that press.
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.dialogs.step,
+        dialogs::DialogStep::ProtectCoop,
+        "Start Co-op asks the protect question"
+    );
+    assert_eq!(focused(&rt).as_deref(), Some("dialog/protect/no"));
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.dialogs.step,
+        dialogs::DialogStep::Actions,
+        "the first press after the step change runs No PIN instead of being dropped"
+    );
+}
+
+/// E. The End session confirmation starts on Cancel, as the Dioxus dialog does (its autofocus
+/// effect sees the already-focused Cancel and keeps it), so the destructive action needs a
+/// deliberate move.
+#[test]
+fn session_dialog_focuses_cancel_by_default() {
+    let mut rt = runtime();
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session"));
+    settle(&mut rt);
+    enter(&mut rt);
+    assert!(rt.state.shell.session_dialog);
+    settle(&mut rt);
+
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("shell/session/cancel"),
+        "End session starts on Cancel, not on the destructive action"
     );
 }
 
