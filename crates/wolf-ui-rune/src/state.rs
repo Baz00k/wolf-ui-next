@@ -17,6 +17,8 @@ pub enum Screen {
     FixturesDump,
     /// Icon/cover loading proof screen (`--scene images`). OWNER: images agent.
     Images,
+    /// Spatial-focus proof grid (`--scene focus-grid`). Owned by the focus agent.
+    FocusGrid,
 }
 
 #[derive(Default)]

@@ -17,6 +17,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::SettingsImageUpdates => image_updates::view(s, cx),
         Screen::FixturesDump => crate::domain::fixtures_dump::view(s, cx),
         Screen::Images => crate::images::demo_view(s, cx),
+        // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
+        Screen::FocusGrid => crate::focus::demo_view(s, cx),
     };
     col().w_full().h_full().fill(rune::Color::BLACK).child(body).child(crate::ui::toast::viewport(s))
 }

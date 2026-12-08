@@ -1,19 +1,678 @@
 //! The ONE focus system: spatial (2D) navigation between focusable elements for gamepad,
 //! arrow keys and remote. OWNER: focus agent. Signatures below are a contract — keep them.
-use rune::Tx;
-use crate::state::State;
+//!
+//! # How this ports `crates/wolf-ui/assets/focus-navigation.js`
+//!
+//! The Dioxus app runs ~520 lines of browser JS for this. The rules that matter, ported here:
+//!
+//! * Candidates are the *visible* focusable elements: nonzero rect, not disabled, not `inert`.
+//!   In Rune "focusable" is `El::focusable(true)`, and `ElementInfo` reports `focusable`,
+//!   `inert`, `exiting`, `key`, and the drawn `rect` `[x, y, w, h]` (scroll offsets and springs
+//!   included).
+//! * A candidate must lie meaningfully in the pressed direction: its center must move by at
+//!   least a quarter of the smaller element's size, and the direction to it must be within 60°
+//!   of the arrow. Score is distance along the travel axis plus twice the perpendicular drift,
+//!   so the visually nearest card in the row below wins over the next index. With no candidate
+//!   in that cone, a second 85° pass connects explicitly ordered areas (JS region fallback).
+//! * Focus is trapped in an open dialog. Rune does the trapping for us: `El::modal(true, ..)`
+//!   makes everything outside the dialog `inert`, and inert elements are not candidates.
+//! * Arrow movement is geometric, so crossing out of an area (header → grid) lands on the
+//!   nearest element in the new area, exactly as the JS region fallback does.
+//!
+//! Deliberate simplification: the JS engine also keeps a `data-focus-scope` per area (search
+//! inside the current scope first, then ordered regions). We search every non-inert focusable
+//! element by geometry instead. The observable behaviour the product needs — nearest neighbour
+//! in the direction, no wrapping at an edge, trapped in modals — is the same, and it needs no
+//! extra markup contract from the screen owners. Nested scopes can be added later by tagging
+//! keys.
+//!
+//! # Rune API notes (verified against the pinned rev)
+//!
+//! * `Tx::focus(key, ring)` focuses the first shown focusable element with that key and draws
+//!   the focus ring when `ring`; `Tx::focused()` reads the current focus key, so pointer-clicked
+//!   focus and gamepad-driven focus share one state. Rune focuses a focusable element on
+//!   pointer press, which is our pointer/touch parity for free.
+//! * `Tx::read_elements(|s, &[ElementInfo], tx| ..)` is the only way a handler can see geometry.
+//!   It is deferred: the callback runs after the handler, before this change's view commit, and
+//!   requests it makes (including `tx.focus`) land in the same commit. So a movement that has
+//!   no snapshot yet resolves in one frame instead of being dropped.
+//! * Rect reads are deferred, so `move_focus` keeps a small snapshot of focusable rects (keys
+//!   and rects only, refreshed on each focus action) and does the neighbour search
+//!   synchronously. Nothing runs per frame, so idle cost is zero.
+//! * `Tx::scroll_into_view(key)` reveals an element in its nearest vertical (and horizontal)
+//!   viewport, gliding on Rune's spring — the native replacement for `scroll-animation.js`'s
+//!   `easeOutCubic` rAF loop, with `Tx::instant()` / reduce-motion already honoured by Rune.
+//! * `Tx::send_key(KeyEvent)` delivers a key as if typed, routed through focus and the element's
+//!   `on_press`. Rune presses a focused control on Space (`Key::Text(" ")`), or Return for
+//!   text fields, so `activate_focused` synthesises that key rather than reaching into handlers
+//!   (which have no public "press" entry point). The sent key passes `App::on_key_capture`
+//!   again, so an `activating` latch swallows that echo exactly once.
+
+use std::collections::HashMap;
+
+use rune::{
+    Color, Cx, El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, row, text,
+};
+
+use crate::state::{Screen, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavDirection { Up, Down, Left, Right }
+pub enum NavDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// Give up on a synthetic activation echo after this long (seconds of the frame clock).
+const ACTIVATION_GUARD: f64 = 0.35;
+
+/// JS `MAX_NAVIGATION_ANGLE_RADIANS = 60°`.
+const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
+/// JS `MAX_REGION_FALLBACK_ANGLE_RADIANS = 85°`.
+const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
+
+/// One focusable element as of the last snapshot: its authored key and drawn rect.
+#[derive(Debug, Clone)]
+struct FocusItem {
+    key: String,
+    rect: [f32; 4],
+}
 
 #[derive(Default)]
-pub struct FocusState {}
+pub struct FocusState {
+    /// The last key focus moved to or was seen on. A mirror of Rune's focus, used when a
+    /// handler has no `Tx::focused()` (e.g. a background update right after a rebuild).
+    current: Option<String>,
+    /// Last focused key per screen (`format!("{:?}", State::screen)`), so Back restores focus.
+    remembered: HashMap<String, String>,
+    /// Focusable rects from the last snapshot, in tree order.
+    items: Vec<FocusItem>,
+    /// Whether `items` reflects a finished layout (false before the first snapshot).
+    snapped: bool,
+    /// Frame time of the last synthetic activation key, to swallow its echo.
+    activating: Option<f64>,
+    /// Frame time of the last focus this module asked Rune for. A snapshot taken at or before
+    /// it describes the frame *before* that focus, so it must not undo it.
+    requested_at: f64,
+    /// Whether the root has had a laid-out frame to focus from.
+    booted: bool,
+    /// Demo scene state for the `focus-grid` scene (owned here so no other file changes for it).
+    pub demo: DemoState,
+}
+
+impl FocusState {
+    /// The key focus is on, as far as this module knows. Views can style with it.
+    pub fn current(&self) -> Option<&str> {
+        self.current.as_deref()
+    }
+
+    /// Record `key` as focused without a `Tx`. For scenes (there is no frame to focus from
+    /// during scene setup) and tests; the interactive path is [`focus_key`].
+    pub fn seed(&mut self, key: impl Into<String>) {
+        self.current = Some(key.into());
+    }
+
+    /// Whether `activate_focused` just sent a synthetic key. Input code can skip a Confirm
+    /// arriving this frame to avoid a double press; `activate_focused` also self-guards.
+    pub fn activation_in_flight(&self, now: f64) -> bool {
+        self.activating
+            .is_some_and(|t| (now - t).abs() < ACTIVATION_GUARD)
+    }
+
+    fn store(&mut self, elements: &[ElementInfo], now: f64) {
+        self.items.clear();
+        for e in elements {
+            if !e.focusable || e.inert || e.exiting {
+                continue;
+            }
+            if !(e.rect[2] > 0.5 && e.rect[3] > 0.5) {
+                continue;
+            }
+            let Some(key) = e.key.as_deref() else {
+                continue;
+            };
+            self.items.push(FocusItem {
+                key: key.to_owned(),
+                rect: e.rect,
+            });
+        }
+        // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in
+        // the same change as our own `tx.focus` still describes the frame before it, so it must
+        // not undo the key this module just moved to.
+        if now > self.requested_at + 1e-9
+            && let Some(focused) = elements
+                .iter()
+                .find(|e| e.focused)
+                .and_then(|e| e.key.as_deref())
+            && self.current.as_deref() != Some(focused)
+        {
+            self.current = Some(focused.to_owned());
+        }
+        self.snapped = true;
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.items.iter().any(|i| i.key == key)
+    }
+
+    fn first(&self) -> Option<String> {
+        self.items.first().map(|i| i.key.clone())
+    }
+}
 
 /// Move focus to the geometric neighbour in `dir`. Returns false at an edge (nothing moved).
-pub fn move_focus(_s: &mut State, _tx: &mut Tx, _dir: NavDirection) -> bool { false }
+pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
+    let origin = tx
+        .focused()
+        .map(str::to_owned)
+        .or_else(|| s.focus.current.clone());
+
+    if let Some(origin) = origin {
+        if s.focus.snapped && s.focus.has(&origin) {
+            let target = nearest(&s.focus.items, &origin, dir).map(str::to_owned);
+            match target {
+                Some(key) => {
+                    land(s, tx, key);
+                    refresh(tx);
+                    return true;
+                }
+                None => {
+                    refresh(tx);
+                    return false;
+                }
+            }
+        }
+    }
+
+    // No usable snapshot yet (first input after a rebuild, or focus is on a key that no longer
+    // exists): resolve after this change's layout, then move in the same frame.
+    tx.read_elements(move |s: &mut State, elements, tx| {
+        s.focus.store(elements, tx.t());
+        let origin = s.focus.current.clone().filter(|k| s.focus.has(k));
+        let target = match origin {
+            Some(origin) => nearest(&s.focus.items, &origin, dir).map(str::to_owned),
+            None => s.focus.first(),
+        };
+        if let Some(key) = target {
+            land(s, tx, key);
+        }
+    });
+    true
+}
 
 /// Activate (press) the focused element, as Enter / gamepad A would. Returns false if none.
-pub fn activate_focused(_s: &mut State, _tx: &mut Tx) -> bool { false }
+pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
+    let now = tx.t();
+    if s.focus
+        .activating
+        .take()
+        .is_some_and(|t| (now - t).abs() < ACTIVATION_GUARD)
+    {
+        // The echo of the key we just sent: let Rune route it to the focused control.
+        return false;
+    }
+
+    let Some(key) = tx
+        .focused()
+        .map(str::to_owned)
+        .or_else(|| s.focus.current.clone())
+    else {
+        // Nothing focused: make the first candidate focusable instead of doing nothing.
+        tx.read_elements(|s: &mut State, elements, tx| {
+            s.focus.store(elements, tx.t());
+            if let Some(key) = s.focus.first() {
+                land(s, tx, key);
+            }
+        });
+        return false;
+    };
+
+    s.focus.current = Some(key);
+    s.focus.activating = Some(now);
+    // Return commits a text field; Space presses any other focused control (Rune's rule).
+    let key = if tx.text_focused() {
+        Key::Enter
+    } else {
+        Key::Text(" ".to_owned())
+    };
+    tx.send_key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    true
+}
 
 /// Call after changing `State::screen`: restores remembered focus or focuses the screen's default.
-pub fn on_screen_changed(_s: &mut State, _tx: &mut Tx) {}
+pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
+    let remembered = s.focus.remembered.get(&screen_id(&s.screen)).cloned();
+    tx.read_elements(move |s: &mut State, elements, tx| {
+        s.focus.store(elements, tx.t());
+        let target = remembered
+            .filter(|key| s.focus.has(key))
+            .or_else(|| s.focus.first());
+        match target {
+            Some(key) => land(s, tx, key),
+            None => s.focus.current = None,
+        }
+    });
+}
+
+/// Focus `key` explicitly (autofocus, a dialog opener, a list restoring its own row).
+/// Falls back to the host's first candidate when the key is not shown.
+pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
+    let key = key.into();
+    if s.focus.snapped && s.focus.has(&key) {
+        land(s, tx, key);
+        return;
+    }
+    tx.read_elements(move |s: &mut State, elements, tx| {
+        s.focus.store(elements, tx.t());
+        if s.focus.has(&key) {
+            land(s, tx, key);
+        } else if let Some(key) = s.focus.first() {
+            land(s, tx, key);
+        }
+    });
+}
+
+/// Ask for a fresh snapshot without moving focus, so [`FocusState::current`] catches up with
+/// focus this module did not move: Rune focuses a focusable element on pointer press, and Tab
+/// traversal is Rune's own too. Cheap: one deferred element read, only on the input that needs
+/// it, never per frame.
+pub fn refresh_snapshot(tx: &mut Tx) {
+    refresh(tx);
+}
+
+/// `El::on_any_press` observer for a screen root: a click or tap on a focusable makes it the
+/// focus origin for the next arrow press, and the styled one. Rune focuses a control on pointer
+/// press by itself; this only mirrors that into [`FocusState::current`], from the snapshot (the
+/// press runs before focus lands, so reading the frame here would still show the old focus).
+pub fn refresh_on_press(
+    s: &mut State,
+    _button: rune::PointerButton,
+    p: rune::PointerEvent,
+    _tx: &mut Tx,
+) {
+    let hit = s.focus.items.iter().rev().find(|item| {
+        let [x, y, w, h] = item.rect;
+        p.window_x >= x && p.window_x < x + w && p.window_y >= y && p.window_y < y + h
+    });
+    if let Some(key) = hit.map(|item| item.key.clone())
+        && s.focus.current.as_deref() != Some(key.as_str())
+    {
+        s.focus.current = Some(key);
+    }
+}
+
+fn land(s: &mut State, tx: &mut Tx, key: String) {
+    let screen = screen_id(&s.screen);
+    if s.focus.remembered.get(&screen) != Some(&key) {
+        s.focus.remembered.insert(screen, key.clone());
+    }
+    s.focus.current = Some(key.clone());
+    s.focus.requested_at = tx.t();
+    tx.focus(key.clone(), true);
+    // Smooth spring scroll of the nearest scroll viewport, nothing when already visible.
+    tx.scroll_into_view(key);
+}
+
+fn refresh(tx: &mut Tx) {
+    tx.read_elements(|s: &mut State, elements, tx| s.focus.store(elements, tx.t()));
+}
+
+fn screen_id(screen: &Screen) -> String {
+    // `Screen` derives Debug; going through it keeps this module independent of the enum's
+    // variant list while still giving each profile/settings page its own slot.
+    format!("{screen:?}")
+}
+
+// --- Geometry: a direct port of `directionScore` / `fallbackCandidate` from the JS engine. ---
+
+fn center(rect: [f32; 4]) -> (f32, f32) {
+    (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
+}
+
+fn direction_delta(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> Option<(f32, f32)> {
+    let (cx, cy) = center(current);
+    let (nx, ny) = center(cand);
+    let dx = nx - cx;
+    let dy = ny - cy;
+    let min_h = current[2].min(cand[2]) * 0.25;
+    let min_v = current[3].min(cand[3]) * 0.25;
+    let ahead = match dir {
+        NavDirection::Left => dx < -min_h,
+        NavDirection::Right => dx > min_h,
+        NavDirection::Up => dy < -min_v,
+        NavDirection::Down => dy > min_v,
+    };
+    ahead.then_some((dx, dy))
+}
+
+fn within_angle(dir: NavDirection, dx: f32, dy: f32, max_angle: f32) -> bool {
+    let (ux, uy) = match dir {
+        NavDirection::Left => (-1.0, 0.0),
+        NavDirection::Right => (1.0, 0.0),
+        NavDirection::Up => (0.0, -1.0),
+        NavDirection::Down => (0.0, 1.0),
+    };
+    let len = dx.hypot(dy);
+    if len <= f32::EPSILON {
+        return false;
+    }
+    let cosine = ((dx * ux + dy * uy) / len).clamp(-1.0, 1.0);
+    cosine.acos() <= max_angle
+}
+
+fn direction_score(
+    dir: NavDirection,
+    current: [f32; 4],
+    cand: [f32; 4],
+    max_angle: f32,
+) -> Option<f32> {
+    let (dx, dy) = direction_delta(dir, current, cand)?;
+    if !within_angle(dir, dx, dy, max_angle) {
+        return None;
+    }
+    Some(match dir {
+        NavDirection::Left | NavDirection::Right => dx.abs() + dy.abs() * 2.0,
+        NavDirection::Up | NavDirection::Down => dy.abs() + dx.abs() * 2.0,
+    })
+}
+
+/// Best candidate key in `dir` from `origin`, or `None` at an edge.
+fn nearest<'a>(items: &'a [FocusItem], origin: &str, dir: NavDirection) -> Option<&'a str> {
+    let origin_rect = items.iter().find(|i| i.key == origin)?.rect;
+    let pick = |max_angle: f32| {
+        let mut best: Option<(f32, &str)> = None;
+        for item in items {
+            if item.key == origin {
+                continue;
+            }
+            let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {
+                continue;
+            };
+            if best.is_none_or(|(b, _)| score < b) {
+                best = Some((score, item.key.as_str()));
+            }
+        }
+        best
+    };
+    pick(MAX_NAVIGATION_ANGLE)
+        .or_else(|| pick(MAX_REGION_FALLBACK_ANGLE))
+        .map(|(_, key)| key)
+}
+
+// --- Demo screen (`--scene focus-grid`): two header buttons over a wrapped, scrolling grid. ---
+
+/// Demo-only state for the `focus-grid` scene.
+#[derive(Default)]
+pub struct DemoState {
+    /// Whether the sample modal dialog is open.
+    pub dialog: bool,
+    /// The last card/button pressed through `activate_focused`, shown in the header.
+    pub pressed: Option<String>,
+}
+
+const DEMO_CARDS: [&str; 14] = [
+    "Hollow Knight",
+    "Hades",
+    "Celeste",
+    "Tunic",
+    "Dead Cells",
+    "Stardew Valley",
+    "Rogue Legacy 2",
+    "Ori and the Blind Forest",
+    "Cuphead",
+    "Bastion",
+    "Katana Zero",
+    "Super Meat Boy",
+    "Undertale",
+    "Shovel Knight",
+];
+
+/// Card widths cycle so the wrapped grid is not a perfectly uniform sheet: four cards fit a
+/// 1000 pt window (the size the tests use) and five fit the app's 1280 pt window.
+const CARD_WIDTHS: [f32; 4] = [216.0, 228.0, 204.0, 240.0];
+const CARD_HEIGHT: f32 = 220.0;
+
+// Linear sRGB literals (Rune's `Color` channels are linear), converted from the sRGB hex in
+// the comments so the demo reads like the rest of the launcher's dark surface.
+const fn lin(r: f32, g: f32, b: f32, a: f32) -> Color {
+    Color { r, g, b, a }
+}
+/// `#0e0f14`
+const BG: Color = lin(0.0044, 0.0048, 0.0070, 1.0);
+/// `#1f2129`
+const CARD: Color = lin(0.0137, 0.0152, 0.0222, 1.0);
+/// `#e8ecf5`
+const CARD_TEXT: Color = lin(0.8070, 0.8388, 0.9131, 1.0);
+/// `#8c93a8`
+const MUTED: Color = lin(0.2623, 0.2918, 0.3916, 1.0);
+/// `#73a8ff`
+const ACCENT: Color = lin(0.1714, 0.3916, 1.0, 1.0);
+/// `#293042`
+const CARD_FOCUSED: Color = lin(0.0222, 0.0296, 0.0545, 1.0);
+/// `#171a21`
+const DIALOG: Color = lin(0.0086, 0.0103, 0.0152, 1.0);
+/// A 6%-white hairline for unfocused cards.
+const HAIRLINE: Color = lin(1.0, 1.0, 1.0, 0.06);
+
+/// First laid-out frame: focus the remembered key or the first focusable. `on_mount` is too
+/// early (no layout yet, so nothing is focusable), and without focus no key reaches `on_key`.
+fn demo_boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+    if s.focus.booted {
+        return;
+    }
+    s.focus.booted = true;
+    // A scene may seed the key it wants on screen; the app's first launch has none.
+    match s.focus.current().map(str::to_owned) {
+        Some(key) => focus_key(s, tx, key),
+        None => on_screen_changed(s, tx),
+    }
+}
+
+fn demo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let dir = match ev.key {
+        Key::Up => Some(NavDirection::Up),
+        Key::Down => Some(NavDirection::Down),
+        Key::Left => Some(NavDirection::Left),
+        Key::Right => Some(NavDirection::Right),
+        _ => None,
+    };
+    if let Some(dir) = dir {
+        return move_focus(s, tx, dir);
+    }
+    if ev.key == Key::Enter || ev.key == Key::Text(" ".to_owned()) {
+        return activate_focused(s, tx);
+    }
+    if ev.key == Key::Tab {
+        // Rune's own Tab traversal moves focus after this handler; pick the result up.
+        refresh_snapshot(tx);
+    }
+    false
+}
+
+fn ring(focused: bool) -> Color {
+    if focused { ACCENT } else { HAIRLINE }
+}
+
+fn header_button(s: &State, key: &str, label: &str) -> El {
+    let focused = s.focus.current() == Some(key);
+    let key_owned = key.to_owned();
+    let label_owned = label.to_owned();
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(160.0, 48.0)
+        .radius(12.0)
+        .fill(CARD)
+        .border(2.0, ring(focused))
+        .center()
+        .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+        .child(
+            text(label_owned)
+                .font(TextStyle::new(18.0, 600.0))
+                .color(CARD_TEXT),
+        )
+}
+
+fn card(s: &State, i: usize) -> El {
+    let key = format!("grid/card-{i}");
+    let focused = s.focus.current() == Some(key.as_str());
+    let name = DEMO_CARDS[i % DEMO_CARDS.len()];
+    let width = CARD_WIDTHS[i % CARD_WIDTHS.len()];
+    let key_owned = key.clone();
+    el().key(key)
+        .role("button")
+        .label(name)
+        .focusable(true)
+        .size(width, CARD_HEIGHT)
+        .radius(16.0)
+        .fill(if focused { CARD_FOCUSED } else { CARD })
+        .border(3.0, ring(focused))
+        .padding(16.0)
+        .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+        .child(
+            col()
+                .justify_end()
+                .w_full()
+                .h_full()
+                .gap(6.0)
+                .child(
+                    text(name)
+                        .truncate()
+                        .font(TextStyle::new(20.0, 700.0))
+                        .color(CARD_TEXT),
+                )
+                .child(
+                    text(format!("Card {}", i + 1))
+                        .truncate()
+                        .font(TextStyle::new(14.0, 400.0))
+                        .color(MUTED),
+                ),
+        )
+}
+
+fn demo_dialog(s: &State) -> Option<El> {
+    if !s.focus.demo.dialog {
+        return None;
+    }
+    let button = |key: &'static str, label: &str| {
+        let focused = s.focus.current() == Some(key);
+        let key_owned = key.to_owned();
+        el().key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .size(180.0, 48.0)
+            .radius(12.0)
+            .fill(CARD)
+            .border(2.0, ring(focused))
+            .center()
+            .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key_owned.clone()))
+            .child(
+                text(label.to_owned())
+                    .font(TextStyle::new(17.0, 600.0))
+                    .color(CARD_TEXT),
+            )
+    };
+    Some(
+        col()
+            .key("dialog")
+            .role("dialog")
+            .label("Quit the game?")
+            .absolute(340.0, 150.0)
+            .size(600.0, 320.0)
+            .radius(20.0)
+            .padding(28.0)
+            .gap(20.0)
+            .fill(DIALOG)
+            .border(2.0, ACCENT)
+            // An open modal makes its outside ancestors inert, and keys only bubble to allowed
+            // ancestors, so the dialog carries the arrow handler itself. (The real app routes
+            // gamepad input from `App::on_key_capture`, which is outside this scope.)
+            .on_key(demo_key)
+            .modal(true, |s: &mut State| s.focus.demo.dialog = false)
+            .child(
+                text("Quit the game?")
+                    .font(TextStyle::new(24.0, 700.0))
+                    .color(CARD_TEXT),
+            )
+            .child(
+                text("Your session will end and the launcher will close.")
+                    .font(TextStyle::new(16.0, 400.0))
+                    .color(MUTED),
+            )
+            .child(
+                row()
+                    .gap(12.0)
+                    .child(button("dialog/quit", "Quit game"))
+                    .child(button("dialog/keep", "Keep playing")),
+            ),
+    )
+}
+
+/// The `focus-grid` proof scene: two header buttons over a wrapped grid of 14 cards inside a
+/// scroll viewport shorter than the grid, plus an optional modal dialog.
+pub fn demo_view(s: &State, _cx: &mut Cx<State>) -> El {
+    let status = match &s.focus.demo.pressed {
+        Some(pressed) => format!("Activated: {pressed}"),
+        None => "Enter / A activates the focused item".to_owned(),
+    };
+
+    let header = row()
+        .key("demo/header")
+        .w_full()
+        .h(56.0)
+        .gap(12.0)
+        .items_center()
+        .child(header_button(s, "header/profiles", "Profiles"))
+        .child(header_button(s, "header/settings", "Settings"))
+        .child(el().grow(1.0))
+        .child(text(status).font(TextStyle::new(16.0, 500.0)).color(MUTED));
+
+    let grid = row()
+        .key("demo/grid")
+        .w_full()
+        .gap(12.0)
+        .flex_wrap()
+        .children((0..DEMO_CARDS.len()).map(|i| card(s, i)));
+
+    let scroll = col()
+        .key("demo/scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(grid);
+
+    let mut root = col()
+        .key("demo/root")
+        .w_full()
+        .h_full()
+        .padding(20.0)
+        .gap(12.0)
+        .fill(BG)
+        .on_key(demo_key)
+        .on_any_press(refresh_on_press)
+        .on_layout_tx(demo_boot)
+        .child(header)
+        .child(scroll)
+        .child(
+            row().h(24.0).gap(16.0).child(
+                text("D-pad / arrows move · A / Enter activates")
+                    .font(TextStyle::new(14.0, 400.0))
+                    .color(MUTED),
+            ),
+        );
+
+    if let Some(dialog) = demo_dialog(s) {
+        root = root.child(dialog);
+    }
+    root
+}
+
+#[cfg(test)]
+mod tests;
