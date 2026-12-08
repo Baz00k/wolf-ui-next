@@ -192,6 +192,18 @@ fn status(s: &State, path: &str) -> Status {
     }
 }
 
+/// Test seam for the API's apply step: the bytes are in, off-thread decode starts, and the
+/// decode-completion waker commits the view later (see `wake_on_load`).
+#[cfg(test)]
+pub fn finish_fetch_for_test(
+    s: &State,
+    path: &str,
+    px: f32,
+    result: Result<Vec<u8>, wolf_api::ApiError>,
+) {
+    s.images.finish_fetch(&Arc::from(path), px, result);
+}
+
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {

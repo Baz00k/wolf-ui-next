@@ -116,6 +116,11 @@ pub struct FocusState {
     /// `Tx::focus` at the next commit, so within one frame this is newer than `tx.focused()`.
     /// Cleared as soon as the realized focus matches it.
     pending: Option<String>,
+    /// Whether `pending` was asked with `Tx::focus_when_shown`. Rune keeps such an ask through
+    /// any number of commits until the element shows, so it is still the product's intent even
+    /// when the screen's first laid-out frame only offers a placeholder (the loading header).
+    /// A screen-change fallback must not replace it with its first candidate.
+    pending_when_shown: bool,
     /// Last focused key per screen (`format!("{:?}", State::screen)`), so Back restores focus.
     remembered: HashMap<String, String>,
     /// Focusable rects from the last snapshot, in tree order.
@@ -161,7 +166,21 @@ impl FocusState {
     /// during scene setup) and tests; the interactive path is [`focus_key`].
     pub fn seed(&mut self, key: impl Into<String>) {
         self.current = Some(key.into());
+        self.clear_pending();
+    }
+
+    /// Record the key this module is asking Rune for. `when_shown` asks through
+    /// `Tx::focus_when_shown`, which survives commits until the element exists.
+    fn set_pending(&mut self, key: String, when_shown: bool, now: f64) {
+        self.current = Some(key.clone());
+        self.pending = Some(key);
+        self.pending_when_shown = when_shown;
+        self.requested_at = now;
+    }
+
+    fn clear_pending(&mut self) {
         self.pending = None;
+        self.pending_when_shown = false;
     }
 
     /// Settle a pending focus request against Rune. Within the change that asked, the ask is
@@ -178,9 +197,9 @@ impl FocusState {
             {
                 self.current = Some(focused.to_owned());
             }
-            self.pending = None;
+            self.clear_pending();
         } else if Some(pending) == tx.focused() {
-            self.pending = None;
+            self.clear_pending();
         }
     }
 
@@ -264,16 +283,20 @@ impl FocusState {
         }
         // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in
         // the same change as our own `tx.focus` still describes the frame before it, so it must
-        // not undo the key this module just moved to.
+        // not undo the key this module just moved to. A `focus_when_shown` ask still owed is
+        // also authoritative: Rune's fallback (the loading screen's header) is not the product's
+        // focus, and adopting it would replace the card the ask is waiting for. It is adopted
+        // once the ask itself lands.
         if now > self.requested_at + 1e-9
             && let Some(focused) = elements
                 .iter()
                 .find(|e| e.focused)
                 .and_then(|e| e.key.as_deref())
+            && (self.pending.as_deref() == Some(focused) || !self.pending_when_shown)
         {
             // The ask landed (or Rune focused something else instead): either way it is no
             // longer pending, and Rune's realized focus is the shared state's focus.
-            self.pending = None;
+            self.clear_pending();
             if self.current.as_deref() != Some(focused) {
                 self.current = Some(focused.to_owned());
             }
@@ -482,15 +505,22 @@ pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
             // from. `focus_when_shown` gives Rune the focused control and its ring as soon as the
             // screen that owns it is on screen (Dioxus' autofocus on remount), even when the
             // grid is still loading when Back arrives.
-            s.focus.current = Some(key.clone());
-            s.focus.pending = Some(key.clone());
-            s.focus.requested_at = tx.t();
+            s.focus.set_pending(key.clone(), true, tx.t());
             tx.focus_when_shown(key, true);
         }
         // A screen with no remembered focus starts on its first candidate, which needs a
         // laid-out frame to know.
         None => read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+            // A specific control can claim focus while the screen is still drawing: a library
+            // that lands before its first frame calls `focus_after_load`, whose
+            // `focus_when_shown` Rune keeps until the card mounts. The loading screen's first
+            // candidate (the header Back button) is only the fallback for a screen that has no
+            // such claim; landing it here replaces the ask and leaves focus on Back.
+            let claimed = s.focus.pending_when_shown;
             s.focus.store(&s.screen, elements, tx.t());
+            if claimed {
+                return;
+            }
             let allow_inert = !modal_open(s);
             match s.focus.first(allow_inert) {
                 Some(key) => land(s, tx, key),
@@ -503,9 +533,11 @@ pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
 /// Drop the cached element geometry because the screen is changing. [`on_screen_changed`] does
 /// this itself once the new screen lays out; [`crate::screens::navigate`] calls it the moment it
 /// switches, so a direction that arrives before that layout can never resolve against the
-/// previous screen's rects.
+/// previous screen's rects. A pending ask belongs to the screen being left and is dropped too:
+/// the new screen's own boot/first candidate claims focus.
 pub fn invalidate_snapshot(s: &mut State) {
     s.focus.invalidate();
+    s.focus.clear_pending();
 }
 
 /// Whether the current screen has a remembered control to come back to. [`on_screen_changed`]
@@ -561,9 +593,7 @@ pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// a dialog control is not where Back should return on this screen.
 pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.current = Some(key.clone());
-    s.focus.pending = Some(key.clone());
-    s.focus.requested_at = tx.t();
+    s.focus.set_pending(key.clone(), false, tx.t());
     tx.focus(key, true);
 }
 
@@ -572,9 +602,7 @@ pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// so the first card takes focus when the data lands instead of the header staying focused.
 pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.current = Some(key.clone());
-    s.focus.pending = Some(key.clone());
-    s.focus.requested_at = tx.t();
+    s.focus.set_pending(key.clone(), true, tx.t());
     tx.focus_when_shown(key, true);
 }
 
@@ -620,10 +648,8 @@ pub fn refresh_on_press(
 ) {
     let allow_inert = !modal_open(s);
     if let Some(key) = hit(&s.focus.items, p.window_x, p.window_y, allow_inert) {
-        if s.focus.current.as_deref() != Some(key) {
-            s.focus.current = Some(key.to_owned());
-            s.focus.pending = None;
-        }
+        s.focus.current = Some(key.to_owned());
+        s.focus.clear_pending();
         return;
     }
     // The very first press of a screen can arrive before any snapshot exists (nothing has asked
@@ -637,7 +663,7 @@ pub fn refresh_on_press(
         let allow_inert = !modal_open(s);
         if let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) {
             s.focus.current = Some(key);
-            s.focus.pending = None;
+            s.focus.clear_pending();
         }
     });
 }
@@ -653,9 +679,7 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     if s.focus.remembered.get(&screen) != Some(&key) {
         s.focus.remembered.insert(screen, key.clone());
     }
-    s.focus.current = Some(key.clone());
-    s.focus.pending = Some(key.clone());
-    s.focus.requested_at = tx.t();
+    s.focus.set_pending(key.clone(), false, tx.t());
     tx.focus(key.clone(), true);
     if reveal {
         // Dioxus `scroll-animation.js`: reveal the focused element on a 220 ms ease-out, just far

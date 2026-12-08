@@ -451,7 +451,12 @@ fn grid(cells: Vec<El>, layout: GridLayout) -> El {
         .gap(layout.gap)
         // Dioxus `CardGrid` padding, then the AppsContent `py-6 sm:py-8 md:py-10`.
         .padding(layout.pad)
-        .py(layout.py);
+        .py(layout.py)
+        // Loading skeletons and loaded cards can share the screen root's rect, so the root's
+        // observer does not fire when the library lands. This grid does change size (rows of
+        // real cards vs placeholder rows): refresh the focus snapshot here so the card that took
+        // focus also has its label/rect available to the footer and the next arrow.
+        .on_layout_tx(crate::focus::refresh_on_layout);
     for row_cells in cells.chunks(layout.columns) {
         grid = grid.child(
             row()

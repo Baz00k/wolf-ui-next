@@ -4,6 +4,8 @@
 //! capture hook `main.rs` installs, or through `input::dispatch` exactly as the gamepad thread
 //! does. No test screen bodies: a failure here is a failure a user would hit.
 
+use std::time::Duration;
+
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::dialogs::{self, Dialog};
@@ -1070,6 +1072,244 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
         );
         rt.frame(1.0 / 60.0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Late image decodes (the real app's async avatars and covers)
+// ---------------------------------------------------------------------------
+
+/// The app wired exactly like `main`: image decodes commit the view through
+/// `ImagesState::wake_on_load` (`state::initial_state`), not fixtures. Every icon therefore draws
+/// a placeholder first and the decoded pixels a later commit, as on a fresh launch against Wolf.
+fn decoding_runtime() -> Runtime<State> {
+    // The repro window: four persona cards fit the first grid row, so "Alice's lobby" is the
+    // first card of the second row. (At 1920 all five cards share one row.)
+    const REPRO: (f32, f32) = (1600.0, 900.0);
+    let spec = AppSpec {
+        setup: Some(crate::images::setup),
+        poll: Some(crate::ui::toast::poll),
+        ..AppSpec::new(
+            "integration-decode",
+            REPRO,
+            State::default,
+            crate::screens::view,
+        )
+    };
+    let app = App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture);
+    let handle = app.handle();
+    let mut rt = app
+        .init(move || crate::state::initial_state(handle))
+        .headless_runtime(REPRO, Env::new(true, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn alice_avatar_path() -> String {
+    fixtures::profiles()
+        .profiles
+        .into_iter()
+        .find(|profile| profile.id == ALICE)
+        .map(|profile| profile.icon_png_path)
+        .expect("Alice's avatar path")
+        .trim()
+        .to_owned()
+}
+
+fn fixture_bytes(name: &str) -> Vec<u8> {
+    std::fs::read(crate::images::fixture_dir().join(name)).expect("fixture image")
+}
+
+/// Wait for `expected` decodes to become drawable. The decode runs on Rune's worker threads; the
+/// test thread only reads the cache, and the completion update stays queued until a frame.
+fn wait_ready(rt: &mut Runtime<State>, expected: usize) -> bool {
+    for _ in 0..1000 {
+        if crate::images::stats(&rt.state).ready >= expected {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    false
+}
+
+/// Let the app apply the queued decode-completion updates (a headless frame drains them), as the
+/// real event loop does, until no new completion arrives for a few frames. Returns how many
+/// completions reached the app.
+fn apply_decodes(rt: &mut Runtime<State>) -> usize {
+    let mut completed = crate::images::stats(&rt.state).completed;
+    let mut idle = 0;
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(2));
+        rt.frame(1.0 / 60.0);
+        let now = crate::images::stats(&rt.state).completed;
+        idle = if now == completed { idle + 1 } else { 0 };
+        completed = now;
+        if idle >= 10 {
+            break;
+        }
+    }
+    completed
+}
+
+/// The fetch lands, bytes are in the decoder, and the decode finishes later: the real ordering
+/// for an avatar or a cover on a fresh launch.
+fn land_decode(rt: &mut Runtime<State>, path: &str, bytes: Vec<u8>, expected_ready: usize) {
+    rt.update(|s, tx| {
+        crate::images::finish_fetch_for_test(s, path, 267.0, Ok(bytes));
+        tx.instant();
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(
+        wait_ready(rt, expected_ready),
+        "{path} did not decode (stats: {:?})",
+        crate::images::stats(&rt.state)
+    );
+    apply_decodes(rt);
+}
+
+/// The real first launch: profiles and their avatar land, the decode finishes after the grid has
+/// settled (the 6 s idle wait in the repro), and only then does the user press Down. The late
+/// commit must not move focus or drop the layout snapshot.
+#[test]
+fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
+    let mut rt = decoding_runtime();
+
+    // The profiles fetch lands after the skeleton's first layout.
+    rt.update(|s, tx| {
+        fixtures::fill_profiles(s);
+        s.domain.settings_enabled = true;
+        tx.instant();
+    });
+    settle(&mut rt);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/card/alice"),
+        "the first profile takes focus when the list arrives"
+    );
+
+    // Alice's avatar bytes arrive, then her decode completes after the screen settled.
+    land_decode(
+        &mut rt,
+        &alice_avatar_path(),
+        fixture_bytes("test_ball_icon.png"),
+        1,
+    );
+    settle(&mut rt);
+
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/card/alice"),
+        "the avatar decode commit must not move focus off the card"
+    );
+    assert_eq!(
+        rt.state.focus.current(),
+        Some("profiles/card/alice"),
+        "the product focus agrees after the late commit"
+    );
+
+    // Down must still move from Alice to the "Alice's lobby" card on the second row.
+    key(&mut rt, Key::Down);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/lobby/fixture-lobby-coop"),
+        "Down after the avatar decode reaches Alice's lobby"
+    );
+}
+
+/// The real launch ordering, including the race the image-decode commits exposed: Enter opens
+/// Alice's library and the local Wolf request lands a frame later, while the new screen's first
+/// layout is still the loading skeleton. The library's `focus_when_shown` for its first card must
+/// survive that screen-change fallback (which only sees the header's Back button). Then the covers
+/// decode, and the next Enter must open the card's dialog instead of pressing Back.
+#[test]
+fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
+    let mut rt = decoding_runtime();
+    rt.update(|s, tx| {
+        fixtures::fill_profiles(s);
+        s.domain.settings_enabled = true;
+        tx.instant();
+    });
+    settle(&mut rt);
+    // The profile avatar decodes while the user is still on the grid, as in the repro.
+    land_decode(
+        &mut rt,
+        &alice_avatar_path(),
+        fixture_bytes("test_ball_icon.png"),
+        1,
+    );
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+
+    // Enter opens the library. One frame later it is still the loading skeleton: the new
+    // content wrapper has laid out, so the screen-change fallback is queued against header chrome.
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string()
+        }
+    );
+
+    // The apps request lands exactly like `load_apps`'s apply: the ready grid mounts in this
+    // change, and `focus_after_load` asks Rune for the first card with `focus_when_shown`.
+    let data = fixtures::apps_data(ALICE);
+    rt.update(|s, tx| {
+        if crate::domain::apps::store_apps_result(s, ALICE, Ok(data)) {
+            crate::screens::apps::focus_after_load(s, tx, ALICE);
+            tx.instant();
+        }
+    });
+    settle(&mut rt);
+
+    let cards = app_card_keys(&rt.state, ALICE);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[0].as_str()),
+        "the first app card takes focus when the library lands, not the loading screen's Back button"
+    );
+    assert_eq!(
+        rt.state.focus.current(),
+        Some(cards[0].as_str()),
+        "the product focus agrees with the drawn ring"
+    );
+    let first_label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(cards[0].as_str()))
+        .and_then(|e| e.label);
+    assert_eq!(
+        rt.state.focus.label_of(&cards[0]).map(str::to_owned),
+        first_label,
+        "the snapshot caught up with the loaded grid: the footer can name the focused card"
+    );
+
+    // Steam's cover fetches and decodes after that, on the settled apps screen. (Broken Pull
+    // shares the avatar's ball icon, already decoded above, so one late decode is the whole
+    // remaining async work here.)
+    land_decode(&mut rt, "icons/blue.png", fixture_bytes("blue.png"), 2);
+    settle(&mut rt);
+
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[0].as_str()),
+        "a late cover decode must not move focus to the header Back button"
+    );
+
+    // And the next Enter presses the first card, not Back.
+    enter(&mut rt);
+    assert!(
+        matches!(
+            rt.state.dialogs.open,
+            Some(Dialog::AppActions { ref app_id, .. }) if app_id == cards[0].trim_start_matches("apps/card/")
+        ),
+        "the second Enter opens the first card's actions dialog, not Back (open: {:?})",
+        rt.state.dialogs.open
+    );
 }
 
 /// Live Wolf: boot the real app against the dev Wolf socket, wait for profiles from the API,
