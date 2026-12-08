@@ -253,7 +253,7 @@ fn working_content(label: &'static str) -> El {
         .child(
             text(label)
                 .key("label")
-                .font(type_::BUTTON_LG)
+                .font(type_::BUTTON_XL)
                 .color(c.primary_foreground),
         )
 }
