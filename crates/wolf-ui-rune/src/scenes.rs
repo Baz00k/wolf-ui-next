@@ -87,12 +87,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("primitives", crate::ui::scene::showcase),
     ("primitives-plain", crate::ui::scene::showcase_plain),
     ("primitives-button", crate::ui::scene::showcase_button),
-    // Settings (settings agent): the index the shell's Settings screen shows, the image updates
-    // page loaded from fixtures, a pull mid-way, and a failed update.
+    // Settings (settings agent): the Dioxus sidebar + content layout (the sidebar section is the
+    // transient `/settings` route's autofocus) and every image-updates state.
     ("settings", crate::screens::settings::scene_settings),
     (
         "settings-image-updates",
         crate::screens::image_updates::scene_image_updates,
+    ),
+    (
+        "settings-image-updates-missing",
+        crate::screens::image_updates::scene_image_updates_missing,
+    ),
+    (
+        "settings-image-updates-downloaded",
+        crate::screens::image_updates::scene_image_updates_downloaded,
     ),
     (
         "settings-image-updates-pulling",
@@ -101,6 +109,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     (
         "settings-image-updates-failed",
         crate::screens::image_updates::scene_image_updates_failed,
+    ),
+    (
+        "settings-image-updates-loading",
+        crate::screens::image_updates::scene_image_updates_loading,
+    ),
+    (
+        "settings-image-updates-unavailable",
+        crate::screens::image_updates::scene_image_updates_unavailable,
     ),
     // Apps library (apps agent): the stress profile's 12 apps plus every loadable state and a
     // seeded scrolled grid. `apps-covers` proves the cover-image path with real fixture icons.

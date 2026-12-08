@@ -153,17 +153,20 @@ async fn pull_image(
 }
 
 /// Toast text for a finished pull. `None` means stay quiet.
+///
+/// Dioxus only has neutral and error toasts: downloads and updates report success with the
+/// default (info) variant, and the startup download stays on screen until dismissed.
 fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(ToastKind, String)> {
     match (kind, outcome) {
         (PullKind::Download, PullOutcome::Downloaded | PullOutcome::UpToDate) => {
-            Some((ToastKind::Success, format!("{title} downloaded.")))
+            Some((ToastKind::Info, format!("{title} downloaded.")))
         }
         (PullKind::Download, PullOutcome::Failed) => Some((
             ToastKind::Error,
             format!("{title} download failed. Try again."),
         )),
         (PullKind::Update, PullOutcome::Downloaded) => {
-            Some((ToastKind::Success, format!("{title} updated.")))
+            Some((ToastKind::Info, format!("{title} updated.")))
         }
         (PullKind::Update, PullOutcome::UpToDate) => {
             Some((ToastKind::Info, format!("{title} is up to date.")))
@@ -173,7 +176,7 @@ fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(Toas
             format!("{title} update failed. Try again."),
         )),
         (PullKind::StartupUpdate, PullOutcome::Downloaded) => Some((
-            ToastKind::Success,
+            ToastKind::Info,
             format!("A new {title} was downloaded. Restart to apply the update."),
         )),
         (PullKind::StartupUpdate, PullOutcome::UpToDate | PullOutcome::Failed) => None,
@@ -182,7 +185,12 @@ fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(Toas
 
 fn announce(s: &mut State, kind: PullKind, title: &str, outcome: PullOutcome) {
     if let Some((toast, message)) = pull_toast(kind, title, outcome) {
-        s.toasts.push(toast, message, None);
+        if kind == PullKind::StartupUpdate {
+            // `ToastOptions::default().persistent()` in Dioxus: no auto-hide.
+            s.toasts.push_with(toast, message, None, None);
+        } else {
+            s.toasts.push(toast, message, None);
+        }
     }
 }
 
@@ -276,7 +284,7 @@ mod tests {
 
         assert_eq!(
             pull_toast(download, title, PullOutcome::Downloaded),
-            Some((ToastKind::Success, "Wolf UI image downloaded.".to_string()))
+            Some((ToastKind::Info, "Wolf UI image downloaded.".to_string()))
         );
         assert_eq!(
             pull_toast(download, title, PullOutcome::Failed),
@@ -292,7 +300,7 @@ mod tests {
         assert_eq!(
             pull_toast(startup, title, PullOutcome::Downloaded),
             Some((
-                ToastKind::Success,
+                ToastKind::Info,
                 "A new Wolf UI image was downloaded. Restart to apply the update.".to_string(),
             ))
         );

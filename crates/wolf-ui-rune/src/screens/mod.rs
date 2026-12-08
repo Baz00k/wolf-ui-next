@@ -52,8 +52,9 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
 
     let to = match &s.screen {
         Screen::ProfileApps { .. } => Screen::Profiles,
-        Screen::SettingsImageUpdates => Screen::Settings,
-        Screen::Settings => Screen::Profiles,
+        // Dioxus pushes `/settings/image-updates` from the profiles cog (and `/settings`
+        // immediately replaces itself with that route), so Back pops straight to Profiles.
+        Screen::SettingsImageUpdates | Screen::Settings => Screen::Profiles,
         // Profiles is the root; debug/scene screens do not participate in app navigation.
         _ => return false,
     };
