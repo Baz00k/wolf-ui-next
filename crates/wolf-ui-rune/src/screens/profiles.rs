@@ -666,6 +666,9 @@ fn shoulders(cx: f32, base_y: f32, rx: f32, ry: f32, n: usize) -> Vec<[f32; 2]> 
 /// (`min-h-full`). Only commits when the height actually changed, so an idle screen stays at
 /// zero frames.
 fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.screen != Screen::Profiles {
+        return;
+    }
     let height = rect[3];
     if height > 0.0 && (s.profiles.body_height - height).abs() > 0.5 {
         s.profiles.body_height = height;
@@ -677,6 +680,11 @@ fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 /// after a successful Retry moved focus onto the now-unmounted button. Never fights focus the
 /// user (or an arrow press) already has.
 fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    // A layout report can arrive after this route was left (a screen switch commits first); a
+    // stale boot must not move the next screen's focus.
+    if s.screen != Screen::Profiles {
+        return;
+    }
     // Dioxus profile viewport padding (`scroll-py-8 sm:scroll-py-12`).
     let margin = if rect[2] >= 1280.0 {
         space::S12
@@ -702,7 +710,7 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 /// card as soon as it mounts). Take focus only when it is still on the header chrome; a card the
 /// user already focused (scene seeds, Back-restored focus) wins.
 fn boot_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    if s.profiles.focus_booted {
+    if s.screen != Screen::Profiles || s.profiles.focus_booted {
         return;
     }
     let Some(first) = first_focus_key(s) else {

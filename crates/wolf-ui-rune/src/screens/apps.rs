@@ -134,6 +134,10 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         s.focus.current().map(str::to_owned)
     };
 
+    // Guard against a layout report arriving after this route has been left. Rune queues the
+    // report for the node that laid out; a screen switch can commit first, and a stale boot must
+    // never move the new screen's focus (that is how an arrow press used to land on the header).
+    let boot_profile = profile_id.to_owned();
     let mut boot_target = String::new();
     // Dioxus `CardGridViewport` scroll padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
     let scroll_margin = if window_width >= 1536.0 {
@@ -171,7 +175,10 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .px(layout.gutter)
         .pt(pad_top)
         .fill(c.background)
-        .on_layout_tx(move |s, rect, tx| {
+        .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            if !matches!(&s.screen, Screen::ProfileApps { profile_id } if *profile_id == boot_profile) {
+                return;
+            }
             // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
             crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
             on_layout(s, tx, seed.as_deref(), &boot_target);
