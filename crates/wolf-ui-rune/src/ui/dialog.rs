@@ -158,25 +158,13 @@ fn panel_body(
 
 /// Two crossed bars: an ASCII-free close glyph that needs no icon font.
 fn close_icon(color: Color) -> El {
+    use super::glyph::bar;
+    let cross = bar(rune::Shape::new(), (9.0, 9.0), 16.0, 2.0, 0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
+    let cross = bar(cross, (9.0, 9.0), 16.0, 2.0, -0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
     el().key("glyph")
         .size(18.0, 18.0)
         .a11y_hidden()
-        .child(
-            el().key("bar-a")
-                .absolute(8.0, 1.0)
-                .size(2.0, 16.0)
-                .radius(1.0)
-                .fill(color)
-                .rotate(0.785_398_2),
-        )
-        .child(
-            el().key("bar-b")
-                .absolute(8.0, 1.0)
-                .size(2.0, 16.0)
-                .radius(1.0)
-                .fill(color)
-                .rotate(-0.785_398_2),
-        )
+        .child(super::glyph::layer("bars", 18.0, cross))
 }
 
 #[cfg(test)]

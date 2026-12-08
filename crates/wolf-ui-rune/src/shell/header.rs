@@ -168,38 +168,18 @@ fn sliders_glyph(color: Color, size: f32) -> El {
 
 /// A left-pointing chevron with a shaft.
 fn back_glyph(color: Color, size: f32) -> El {
-    let bar = |name: &'static str, x: f32, y: f32, w: f32, h: f32, angle: f32| {
-        el().key(name)
-            .absolute(x - w * 0.5, y - h * 0.5)
-            .size(w, h)
-            .radius(h * 0.5)
-            .fill(color)
-            .rotate(angle)
-    };
+    use crate::ui::glyph::bar;
+    let (w, h) = (size * 0.46, size * 0.11);
+    let arms = bar(rune::Shape::new(), (size * 0.43, size * 0.37), w, h, -0.66, color);
+    let arms = bar(arms, (size * 0.43, size * 0.63), w, h, 0.66, color);
     el().size(size, size)
         .a11y_hidden()
-        .child(bar(
-            "shaft",
-            size * 0.52,
-            size * 0.5,
-            size * 0.54,
-            size * 0.11,
-            0.0,
-        ))
-        .child(bar(
-            "arm-top",
-            size * 0.43,
-            size * 0.37,
-            size * 0.46,
-            size * 0.11,
-            -0.66,
-        ))
-        .child(bar(
-            "arm-bottom",
-            size * 0.43,
-            size * 0.63,
-            size * 0.46,
-            size * 0.11,
-            0.66,
-        ))
+        .child(
+            el().key("shaft")
+                .absolute(size * 0.52 - size * 0.27, size * 0.5 - h * 0.5)
+                .size(size * 0.54, h)
+                .radius(h * 0.5)
+                .fill(color),
+        )
+        .child(crate::ui::glyph::layer("arms", size, arms))
 }

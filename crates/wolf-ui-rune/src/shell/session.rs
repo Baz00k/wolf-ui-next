@@ -150,21 +150,13 @@ fn logout_glyph(color: rune::Color, size: f32) -> El {
                 .radius(size * 0.05)
                 .fill(color),
         )
-        .child(
-            el().key("head-top")
-                .absolute(size * 0.62, size * 0.34)
-                .size(size * 0.28, size * 0.1)
-                .radius(size * 0.05)
-                .fill(color)
-                .rotate(0.72),
+        .child(crate::ui::glyph::layer(
+            "head",
+            size,
+            [0.72f32, -0.72].into_iter().zip([0.39f32, 0.61]).fold(rune::Shape::new(), |shape, (angle, y)| {
+                crate::ui::glyph::bar(shape, (size * 0.76, size * y), size * 0.28, size * 0.1, angle, color)
+            }),
         )
-        .child(
-            el().key("head-bottom")
-                .absolute(size * 0.62, size * 0.56)
-                .size(size * 0.28, size * 0.1)
-                .radius(size * 0.05)
-                .fill(color)
-                .rotate(-0.72),
         );
     glyph
 }
