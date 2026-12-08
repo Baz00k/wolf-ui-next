@@ -30,4 +30,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("primitives", crate::ui::scene::showcase),
     ("primitives-plain", crate::ui::scene::showcase_plain),
     ("primitives-button", crate::ui::scene::showcase_button),
+    // Settings (settings agent): the index the shell's Settings screen shows, the image updates
+    // page loaded from fixtures, a pull mid-way, and a failed update.
+    ("settings", crate::screens::settings::scene_settings),
+    (
+        "settings-image-updates",
+        crate::screens::image_updates::scene_image_updates,
+    ),
+    (
+        "settings-image-updates-pulling",
+        crate::screens::image_updates::scene_image_updates_pulling,
+    ),
+    (
+        "settings-image-updates-failed",
+        crate::screens::image_updates::scene_image_updates_failed,
+    ),
 ];
