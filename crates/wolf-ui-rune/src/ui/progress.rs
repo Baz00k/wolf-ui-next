@@ -177,26 +177,32 @@ const PULSE: &[Beat] = &[
     Beat::new(2.0).opacity(1.0).easing(Easing::EASE_IN_OUT),
 ];
 
-/// A pulsing placeholder block, sized to stand in for the content it replaces.
-pub fn skeleton(width: f32, height: f32) -> El {
+/// The Dioxus `animate-pulse` curve on a whole surface (`Skeleton`'s base class, and the
+/// `animate-pulse` loading cards carry). The loop stops when the element leaves the tree, so a
+/// loaded screen draws no frames.
+pub fn pulse(el: El) -> El {
+    el.sequence(Sequence::new(PULSE).repeating())
+}
+
+/// A placeholder block. Still by default: screens that pulse the whole card put [`pulse`] on the
+/// card instead, so nested blocks don't multiply the opacity animation.
+pub fn skeleton_still(width: f32, height: f32) -> El {
     let c = palette();
     el().a11y_hidden()
         .w(width)
         .h(height)
         .radius(radius::MD)
         .fill(c.muted)
-        .sequence(Sequence::new(PULSE).repeating())
+}
+
+/// A pulsing placeholder block, sized to stand in for the content it replaces.
+pub fn skeleton(width: f32, height: f32) -> El {
+    pulse(skeleton_still(width, height))
 }
 
 /// A skeleton that fills its parent's width.
 pub fn skeleton_line(height: f32) -> El {
-    let c = palette();
-    el().a11y_hidden()
-        .w_full()
-        .h(height)
-        .radius(radius::MD)
-        .fill(c.muted)
-        .sequence(Sequence::new(PULSE).repeating())
+    pulse(skeleton_still(1.0, height).w_full())
 }
 
 #[cfg(test)]
@@ -263,7 +269,11 @@ mod tests {
             .iter()
             .find(|e| e.key.as_deref() == Some("label"))
             .expect("label");
-        assert_eq!(label.text_color, Some(c.warning_text_soft), "text-yellow-100");
+        assert_eq!(
+            label.text_color,
+            Some(c.warning_text_soft),
+            "text-yellow-100"
+        );
         let value = elements
             .iter()
             .find(|e| e.key.as_deref() == Some("value"))
