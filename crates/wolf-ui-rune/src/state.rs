@@ -48,6 +48,8 @@ pub fn start_services(handle: AppHandle<State>) {
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();
+        // Rune's `App::full_screen` doesn't send xdg_toplevel.set_fullscreen on Linux.
+        tx.set_full_screen(true);
         s.api = Some(api);
         crate::domain::on_services_started(s);
     });

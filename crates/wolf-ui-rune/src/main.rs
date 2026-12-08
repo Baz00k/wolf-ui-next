@@ -44,9 +44,10 @@ fn main() {
     let app = app
         .window_options(rune::WindowOptions {
             borderless: true,
-            resizable: false,
             ..rune::WindowOptions::default()
         })
+        // Only Windows/macOS honour this at creation; on Wayland `start_services` also asks via
+        // `tx.set_full_screen(true)` (Wolf's compositor only shows fullscreen toplevels).
         .full_screen(true);
 
     app.init(State::default)
