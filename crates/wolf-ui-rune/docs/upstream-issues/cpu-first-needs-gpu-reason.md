@@ -1,6 +1,6 @@
 # Launch marks say `cpu_first.needs_gpu` but not which `NeedsGpu` reason or element caused it
 
-<!-- Filed as https://github.com/anomalyco/rune/issues/4541. Review notes for us are at the bottom, below the line. -->
+<!-- Filed as https://github.com/anomalyco/rune/issues/4541; fixed upstream in #4544 (`eaaf368d2`), picked up with the bump to `554c6fd6`. Review notes for us are at the bottom, below the line. -->
 
 **Rev:** `35244aa0bb7c02251a071d966881741c55d17c58` (also unchanged at `40da3c0d`, the head of `dev` on 2026-12-09).
 **Platform:** Linux (Wayland), Windows; any platform with a CPU-first window.

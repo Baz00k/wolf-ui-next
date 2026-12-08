@@ -64,6 +64,9 @@ WIDTH=${MEASURE_WIDTH:-1920}
 HEIGHT=${MEASURE_HEIGHT:-1080}
 FPS=${MEASURE_FPS:-60}
 RENDER_NODE=${MEASURE_RENDER_NODE:-software}
+# With a real render node, hand /dev/dri to both containers like Wolf does for a GPU session.
+GPU_ARGS=()
+[ "$RENDER_NODE" != software ] && GPU_ARGS=(--device /dev/dri)
 WOLF_SOCK="$XDG/wolf.sock"
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -251,7 +254,7 @@ run_phase() {
   docker rm -f "$APP_CT" "$COMP_CT" >/dev/null 2>&1 || true
 
   log "[$MODE] starting Wolf compositor (${WIDTH}x${HEIGHT}@${FPS}, render-node=$RENDER_NODE)"
-  docker run -d --name "$COMP_CT" \
+  docker run -d --name "$COMP_CT" "${GPU_ARGS[@]}" \
     --entrypoint python3 \
     -e XDG_RUNTIME_DIR="$XDG" \
     -e MEASURE_OUT=/frames \
@@ -311,7 +314,7 @@ run_phase() {
   printf '%s\n' "$t0_ns" > "$FRAMES/app-start.tmp"
   mv "$FRAMES/app-start.tmp" "$FRAMES/app-start"
   t0=$((t0_ns / 1000000))
-  docker run -d --name "$APP_CT" \
+  docker run -d --name "$APP_CT" "${GPU_ARGS[@]}" \
     -e UNAME=root \
     -e PUID=0 \
     -e PGID=0 \
