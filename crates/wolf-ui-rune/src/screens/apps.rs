@@ -682,28 +682,23 @@ fn card_badge(
     dot: Option<rune::Color>,
 ) -> El {
     let c = palette();
-    let (fill, border, ink) = match variant {
+    // `PullBadge` is `Badge Warning` with `bg-black/55`: the warning border/ink over the dark veil.
+    // `HDR` (also Warning, no dot) keeps the amber tint.
+    let pull_warning = variant == BadgeVariant::Warning && dot.is_some();
+    let (mut fill, border, ink) = match variant {
         BadgeVariant::Neutral => (rune::Color::TRANSPARENT, c.border, c.muted_foreground),
         BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
         BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
-        // StatusBadge/PullBadge overrides: `bg-black/55` and no border for StatusBadge.
+        // StatusBadge: `bg-black/55`, transparent border.
         BadgeVariant::Overlay => (
             c.overlay_badge,
             rune::Color::TRANSPARENT,
             c.muted_foreground,
         ),
     };
-    // PullBadge keeps the warning border over the dark veil.
-    let border = if variant == BadgeVariant::Warning && dot.is_some() {
-        c.warning.alpha(0.3)
-    } else {
-        border
-    };
-    let ink = if variant == BadgeVariant::Warning && dot.is_some() {
-        c.warning_text
-    } else {
-        ink
-    };
+    if pull_warning {
+        fill = c.overlay_badge;
+    }
     let mut pill = row()
         .h_fit()
         .items_center()
