@@ -5089,6 +5089,7 @@ dependencies = [
  "futures-util",
  "gilrs",
  "rune",
+ "rune-media",
  "serde",
  "serde_json",
  "tokio",
