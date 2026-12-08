@@ -161,8 +161,11 @@ pub fn on_services_started(s: &mut State) {
     }
 }
 
-/// Entering a profile's apps screen: load its apps and watch its lobbies.
+/// Entering a profile's apps screen: reset its screen-local state, load its apps and watch its
+/// lobbies. The Dioxus route remounts `ProfileApps` on every visit, so sort, focus and scroll all
+/// start fresh instead of inheriting the previous visit.
 pub fn open_profile_apps(s: &mut State, profile_id: &str) {
+    crate::screens::apps::prepare_entry(s);
     apps::load_apps(s, profile_id);
     start_lobby_listener(s, LobbyScope::Profile(profile_id.to_string()));
 }

@@ -268,6 +268,15 @@ pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
     });
 }
 
+/// Forget the remembered focus for the current screen.
+///
+/// A route that remounts on every visit (the apps library) starts from its first card again in
+/// Dioxus, because the card's `autofocus` prop runs on the new mount. Without this the focus
+/// restore in [`on_screen_changed`] would put focus back on the last card of the previous visit.
+pub fn forget_screen(s: &mut State) {
+    s.focus.remembered.remove(&screen_id(&s.screen));
+}
+
 /// Focus `key` explicitly (autofocus, a dialog opener, a list restoring its own row).
 /// Falls back to the host's first candidate when the key is not shown.
 pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {

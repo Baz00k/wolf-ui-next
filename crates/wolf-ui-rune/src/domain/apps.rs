@@ -8,11 +8,18 @@ use wolf_api::lobbies::Lobby;
 use wolf_api::profiles::App;
 use wolf_api::types::{AppDocker, Runner};
 
+use crate::domain::Loadable;
 use crate::state::State;
 
 /// Shown when a profile's apps cannot be fetched. Same wording as the Dioxus app.
 pub const APPS_LOAD_ERROR: &str =
     "Apps could not be loaded. Check that Wolf is running, then try again.";
+
+/// Shown when Wolf answers the apps request with `success: false`. The Dioxus `AppsContent`
+/// draws an "Apps unavailable" alert for that response instead of the empty library, so the
+/// load carries it as a failure and the screen offers Retry.
+pub const APPS_UNSUCCESSFUL: &str =
+    "Wolf returned an unsuccessful app response. Try again once the service is ready.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppFilter {
@@ -127,17 +134,32 @@ pub async fn fetch_apps(api: &wolf_api::WolfApi, profile_id: &str) -> Result<App
         tracing::warn!(profile_id, %error, "failed to load profile apps");
         APPS_LOAD_ERROR.to_string()
     })?;
+    // Fail fast: an unsuccessful response is an error state, and there is no reason to inspect
+    // lobbies or Docker images to draw it.
+    let apps = checked_apps(response)?;
     let lobby_response = api.lobbies().list().await.map_err(|error| {
         tracing::warn!(profile_id, %error, "failed to load lobbies");
         APPS_LOAD_ERROR.to_string()
     })?;
-    let images = image_availability(api, &response.apps).await;
+    let images = image_availability(api, &apps).await;
 
     Ok(AppsData {
-        apps: response.apps,
+        apps,
         lobbies: lobby_response.lobbies,
         images,
     })
+}
+
+/// The apps half of an apps response: `success: false` is a load failure, not an empty library.
+///
+/// Dioxus's `AppsContent` has an explicit "Wolf returned an unsuccessful app response" alert, so
+/// treating it as `Ok(vec![])` would show the wrong message ("No apps found") to the user.
+pub fn checked_apps(response: wolf_api::profiles::AppListResponse) -> Result<Vec<App>, String> {
+    if response.success {
+        Ok(response.apps)
+    } else {
+        Err(APPS_UNSUCCESSFUL.to_string())
+    }
 }
 
 /// First load or retry for one profile's apps.
@@ -166,29 +188,27 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
             }
         },
         |s, tx, (profile_id, result)| {
-            match result {
-                Ok(data) => {
-                    s.domain
-                        .profile_apps
-                        .insert(profile_id, crate::domain::Loadable::Ready(data));
-                }
-                Err(message) => {
-                    s.domain
-                        .profile_apps
-                        .insert(profile_id, crate::domain::Loadable::Failed(message));
-                }
+            s.apps.poll_in_flight = false;
+            if store_apps_result(s, &profile_id, result) {
+                // The loading skeleton had no cards; the Dioxus grid remount autofocuses its
+                // first card (or the error alert's Retry) when the load lands.
+                crate::screens::apps::focus_after_load(s, tx, &profile_id);
+                tx.instant();
             }
-            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-            tx.instant();
         },
     );
 }
 
-/// Refresh after an action without showing the loading state again (keeps the screen stable).
-pub fn refresh_apps(s: &mut State, profile_id: &str) {
+/// Refresh after an action or on the apps screen's timer, without showing the loading state
+/// again (keeps the screen stable). Returns whether a request was started.
+///
+/// A failed refresh becomes the error state, like Dioxus restarting its resource: the user sees
+/// "Apps unavailable" with Retry rather than a stale library pretending Wolf is healthy. An
+/// identical result does not touch state, so a quiet library never redraws on the timer.
+pub fn refresh_apps(s: &mut State, profile_id: &str) -> bool {
     let profile_id = profile_id.to_string();
     let Some(api) = s.api.clone() else {
-        return;
+        return false;
     };
     api.run(
         move |client| {
@@ -199,20 +219,40 @@ pub fn refresh_apps(s: &mut State, profile_id: &str) {
             }
         },
         |s, tx, (profile_id, result)| {
-            match result {
-                Ok(data) => {
-                    s.domain
-                        .profile_apps
-                        .insert(profile_id, crate::domain::Loadable::Ready(data));
-                }
-                Err(message) => {
-                    tracing::warn!(profile_id, %message, "apps refresh failed");
-                }
+            s.apps.poll_in_flight = false;
+            if store_apps_result(s, &profile_id, result) {
+                // A focused card can vanish in a refresh; Dioxus moves focus to the first card.
+                crate::screens::apps::focus_after_refresh(s, tx, &profile_id);
+                tx.instant();
             }
-            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-            tx.instant();
         },
     );
+    true
+}
+
+/// Land one apps fetch/refresh result, but only when it differs from what the screen already
+/// shows. Returns whether state changed.
+///
+/// This is what keeps the timer from redrawing an idle library: an unchanged response is dropped
+/// before it bumps `apps_revision`, so the cached card view models are not invalidated either.
+pub fn store_apps_result(
+    s: &mut State,
+    profile_id: &str,
+    result: Result<AppsData, String>,
+) -> bool {
+    let next = match result {
+        Ok(data) => Loadable::Ready(data),
+        Err(message) => {
+            tracing::warn!(profile_id, %message, "apps request failed");
+            Loadable::Failed(message)
+        }
+    };
+    if s.domain.profile_apps.get(profile_id) == Some(&next) {
+        return false;
+    }
+    s.domain.profile_apps.insert(profile_id.to_owned(), next);
+    s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
+    true
 }
 
 /// Cards for a ready apps dataset, sorted by the active filter.
@@ -276,6 +316,11 @@ pub fn apply_profile_lobby_event(
 ) -> bool {
     match event {
         WolfEvent::LobbyCreated(lobby) if lobby.started_by_profile_id == profile_id => {
+            // Wolf can re-announce a lobby that is already listed; that is not a change, and
+            // redrawing the library for it would be idle work.
+            if lobbies.iter().any(|item| item == lobby.as_ref()) {
+                return false;
+            }
             lobbies.retain(|item| item.id != lobby.id);
             lobbies.push((**lobby).clone());
             true
@@ -399,7 +444,124 @@ pub fn runner_label(runner: &Runner) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wolf_api::profiles::AppListResponse;
     use wolf_api::types::{AppCmd, AppCmdType, AppDockerType};
+
+    #[test]
+    fn unsuccessful_apps_response_is_an_error_not_an_empty_library() {
+        let response = AppListResponse {
+            apps: Vec::new(),
+            success: false,
+        };
+        assert_eq!(
+            checked_apps(response).expect_err("success false is a failure"),
+            APPS_UNSUCCESSFUL
+        );
+
+        // A successful but empty response really is the empty library.
+        let empty = checked_apps(AppListResponse {
+            apps: Vec::new(),
+            success: true,
+        })
+        .expect("success true is ready");
+        assert!(empty.is_empty());
+
+        // A partial list (some apps, some images unresolved) is ready as-is.
+        let partial = checked_apps(AppListResponse {
+            apps: vec![
+                docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam"),
+                cmd_app("retroarch", "RetroArch", "retroarch"),
+            ],
+            success: true,
+        })
+        .expect("success true is ready");
+        assert_eq!(partial.len(), 2);
+    }
+
+    #[test]
+    fn an_unchanged_refresh_neither_swaps_state_nor_bumps_the_revision() {
+        let mut s = State::default();
+        crate::fixtures::fill(&mut s);
+        let profile_id = crate::fixtures::STRESS_PROFILE_ID;
+        let ready = s
+            .domain
+            .apps_ready(profile_id)
+            .expect("fixture apps are ready")
+            .clone();
+        let revision = s.domain.apps_revision;
+
+        assert!(
+            !store_apps_result(&mut s, profile_id, Ok(ready.clone())),
+            "the same response is dropped"
+        );
+        assert_eq!(s.domain.apps_revision, revision, "no redraw is requested");
+        assert_eq!(s.domain.apps_ready(profile_id), Some(&ready));
+
+        let mut changed = ready;
+        changed.apps.pop();
+        assert!(
+            store_apps_result(&mut s, profile_id, Ok(changed.clone())),
+            "a real change lands"
+        );
+        assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
+        assert_eq!(s.domain.apps_ready(profile_id), Some(&changed));
+    }
+
+    #[test]
+    fn a_failed_refresh_shows_the_error_state_once() {
+        let mut s = State::default();
+        crate::fixtures::fill(&mut s);
+        let profile_id = crate::fixtures::STRESS_PROFILE_ID;
+        let revision = s.domain.apps_revision;
+
+        assert!(store_apps_result(
+            &mut s,
+            profile_id,
+            Err(APPS_LOAD_ERROR.to_string())
+        ));
+        assert_eq!(
+            s.domain.apps(profile_id).and_then(Loadable::error),
+            Some(APPS_LOAD_ERROR)
+        );
+        assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
+
+        // The next identical failure is not another redraw.
+        assert!(!store_apps_result(
+            &mut s,
+            profile_id,
+            Err(APPS_LOAD_ERROR.to_string())
+        ));
+        assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
+    }
+
+    #[test]
+    fn a_reannounced_lobby_is_not_a_change_but_a_new_one_is() {
+        let mut lobbies = vec![lobby(
+            "lobby-1",
+            "profile-1",
+            "Steam",
+            docker_lobby_runner("steam"),
+            false,
+        )];
+
+        let same = lobbies[0].clone();
+        assert!(!apply_profile_lobby_event(
+            "profile-1",
+            &mut lobbies,
+            &WolfEvent::LobbyCreated(Box::new(same)),
+        ));
+        assert_eq!(lobbies.len(), 1);
+
+        let mut renamed = lobbies[0].clone();
+        renamed.name = "Steam (new)".to_string();
+        assert!(apply_profile_lobby_event(
+            "profile-1",
+            &mut lobbies,
+            &WolfEvent::LobbyCreated(Box::new(renamed.clone())),
+        ));
+        assert_eq!(lobbies.len(), 1);
+        assert_eq!(lobbies[0].name, renamed.name);
+    }
 
     #[test]
     fn sorted_apps_marks_running_and_missing_image_states() {
@@ -522,6 +684,39 @@ mod tests {
 
         assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
         assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
+    }
+
+    #[test]
+    fn alphabetical_sort_folds_case_while_available_keeps_api_order() {
+        let apps = vec![
+            cmd_app("banana", "banana", "banana"),
+            cmd_app("apple", "Apple", "apple"),
+            cmd_app("cherry", "cherry", "cherry"),
+        ];
+        let ids = |filter| {
+            sorted_apps(
+                "profile-1",
+                apps.clone(),
+                &[],
+                &HashMap::new(),
+                &HashMap::new(),
+                filter,
+            )
+            .into_iter()
+            .map(|card| card.id)
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            ids(AppFilter::Alphabetical),
+            vec!["apple", "banana", "cherry"],
+            "A-Z compares lowercased titles"
+        );
+        assert_eq!(
+            ids(AppFilter::Available),
+            vec!["banana", "apple", "cherry"],
+            "Available only moves non-ready apps down; ready ones keep Wolf's order"
+        );
     }
 
     #[test]

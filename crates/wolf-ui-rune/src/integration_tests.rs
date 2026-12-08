@@ -26,14 +26,15 @@ fn state() -> State {
 }
 
 fn runtime() -> Runtime<State> {
-    let app = App::new(AppSpec::new(
-        "integration",
-        SIZE,
-        state,
-        crate::screens::view,
-    ))
-    .on_key_capture(input::on_key_capture)
-    .on_key_up_capture(input::on_key_up_capture);
+    // Install the same poll hook the real app has, so the apps screen's refresh timer is part
+    // of what these end-to-end tests observe.
+    let spec = AppSpec {
+        poll: Some(crate::ui::toast::poll),
+        ..AppSpec::new("integration", SIZE, state, crate::screens::view)
+    };
+    let app = App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture);
     let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
     settle(&mut rt);
     rt
@@ -598,7 +599,8 @@ fn app_action_completion_closes_the_dialog_and_restores_focus() {
     );
 }
 
-/// A settled Profiles and apps screen must cost nothing: no scheduled wake, no redraw.
+/// A settled Profiles screen costs nothing. A settled apps screen keeps the Dioxus 15 s refresh
+/// timer armed, but draws nothing until the timer is due; leaving apps cancels it.
 #[test]
 fn profiles_and_apps_are_idle_after_settling() {
     let mut rt = runtime();
@@ -622,15 +624,26 @@ fn profiles_and_apps_are_idle_after_settling() {
         rt.frame(1.0 / 60.0);
     }
     assert!(
-        rt.wake_deadline().is_none(),
-        "a settled apps screen must not schedule a wake"
+        rt.state.apps.poll_due.is_some(),
+        "the apps screen arms its periodic refresh, like the Dioxus loop"
+    );
+    assert!(
+        rt.wake_deadline().is_some(),
+        "and keeps exactly that one timer wake armed"
     );
     for i in 0..120 {
         assert!(
             !rt.frame(1.0 / 60.0),
-            "apps frame {i}: an idle screen draws nothing"
+            "apps frame {i}: nothing redraws before the refresh is due"
         );
     }
+
+    back(&mut rt);
+    assert_eq!(rt.state.screen, Screen::Profiles);
+    assert!(
+        rt.wake_deadline().is_none(),
+        "leaving the apps screen cancels its refresh timer"
+    );
 }
 
 /// The card view models are built once per domain revision, not per focus move.
