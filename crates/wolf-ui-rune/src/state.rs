@@ -49,6 +49,15 @@ pub struct State {
     pub shell: crate::shell::ShellState,
 }
 
+/// The state `main` boots with: image decodes commit the view themselves
+/// ([`crate::images::ImagesState::wake_on_load`]), so a decode that lands after the placeholder
+/// was drawn still shows its image on a settled screen.
+pub fn initial_state(handle: AppHandle<State>) -> State {
+    let mut state = State::default();
+    state.images.wake_on_load(&handle);
+    state
+}
+
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
 pub fn start_services(handle: AppHandle<State>) {
     crate::startup_trace::mark("app.on_ready");
