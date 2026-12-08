@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use rune::{Beat, Color, Easing, El, Sequence, Shape, el, row, text};
+use rune::{Beat, Color, Easing, El, Sequence, Shape, col, el, row, text};
 
 use crate::theme::{motion, palette, radius, space, type_};
 
@@ -78,7 +78,7 @@ pub fn progress_panel(label: impl Into<String>, progress_value: u8, tone: Progre
     let value = progress_value.min(100);
     let c = palette();
     let label = label.into();
-    el().key(format!("progress-panel-{label}"))
+    col().key(format!("progress-panel-{label}"))
         .w_full()
         .radius(radius::LG)
         .border(1.0, tone.border())

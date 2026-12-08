@@ -102,9 +102,8 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
             crate::domain::load_profiles(s);
             crate::domain::start_lobby_listener(s, LobbyScope::Profiles);
         }
-        Screen::SettingsImageUpdates => {
-            crate::domain::load_wolf_ui_image(s);
-        }
+        Screen::Settings => settings::on_enter(s, tx),
+        Screen::SettingsImageUpdates => image_updates::on_enter(s, tx),
         _ => {}
     }
 
