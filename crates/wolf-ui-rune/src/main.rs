@@ -40,6 +40,7 @@ fn main() {
     };
     let app = App::new(spec);
     let handle = app.handle();
+    let services = handle.clone();
 
     // Wolf UI only ever runs inside Wolf's own Wayland compositor: always full screen, no
     // decorations. Headless snapshots/tests still use their own `--size`.
@@ -52,11 +53,11 @@ fn main() {
         // what Wolf's compositor needs to show the window (it only shows fullscreen toplevels).
         .full_screen(true);
 
-    app.init(State::default)
+    app.init(move || state::initial_state(handle))
         // Network, gamepad and audio start after the first frame; headless runs skip this.
         .on_key_capture(input::on_key_capture)
         .on_key_up_capture(input::on_key_up_capture)
-        .on_ready(move |_| state::start_services(handle.clone()))
+        .on_ready(move |_| state::start_services(services.clone()))
         .run();
 }
 
@@ -65,9 +66,16 @@ fn main() {
 /// then keeps its initial size, so start at the session size.
 fn session_size() -> (f32, f32) {
     let dim = |name: &str, fallback: f32| {
-        std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0).unwrap_or(fallback)
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| *v > 0.0)
+            .unwrap_or(fallback)
     };
-    (dim("GAMESCOPE_WIDTH", 1920.0), dim("GAMESCOPE_HEIGHT", 1080.0))
+    (
+        dim("GAMESCOPE_WIDTH", 1920.0),
+        dim("GAMESCOPE_HEIGHT", 1080.0),
+    )
 }
 
 fn init_logging() {

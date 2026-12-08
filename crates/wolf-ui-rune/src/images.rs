@@ -9,6 +9,9 @@
 //! - `ImageCache` (created lazily with the [`rune::Waker`] that `AppSpec::setup` hands us) decodes
 //!   on Rune's decoder threads and wakes the window when the pixels are ready. The UI thread never
 //!   decodes or blocks. The bytes are fetched by `Api::run` on the tokio runtime.
+//!   The waker is installed by [`ImagesState::wake_on_load`] (before `setup`): it applies an
+//!   `AppHandle::update` that commits the view, because a bare window wake on a settled screen is
+//!   only a poll and would leave the placeholder drawn. One decode, one commit; nothing polls.
 //! - `ImagesState` keeps one entry per path: `Ready { image, .. }`, `Failed`, or nothing plus an
 //!   in-flight marker. `icon()` is called from `view` and may only touch `&State`, so all of that
 //!   lives behind interior mutability; the first `icon()` call for a path spawns its fetch, and a
@@ -30,7 +33,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rune::tok::type_;
-use rune::{Color, Cx, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, col, el, row, text};
+use rune::{
+    AppHandle, Color, Cx, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, col, el, row, text,
+};
 
 use crate::api::Api;
 use crate::state::State;
@@ -98,9 +103,34 @@ pub struct ImagesState {
     loads: Cell<usize>,
     /// API icon fetches started. Proof for the dedupe tests.
     fetches: Cell<usize>,
+    /// Decodes that finished and woke the app. Proof for the redraw test.
+    completed: Cell<usize>,
+    /// `resolve` calls, i.e. view builds that asked for an icon. Proof that a decode's wake
+    /// re-ran the view rather than only repainting the placeholder.
+    #[cfg(test)]
+    resolves: Cell<usize>,
 }
 
 impl ImagesState {
+    /// The waker the decode threads call when an image becomes ready: it *commits* the view so
+    /// the element that was waiting on the decode draws the pixels.
+    ///
+    /// A plain window wake is not enough. On a settled screen Rune merges it into a poll and,
+    /// since the tree has not changed, decides there is nothing to draw; the placeholder stays
+    /// until unrelated input commits a frame. The decoded pixels are already in the cache, so
+    /// one `AppHandle::update` is all the repaint this needs — no timer, nothing while idle.
+    /// Install it before `setup` runs (`state::initial_state` does), so the lazily created
+    /// `ImageCache` gets it.
+    pub fn wake_on_load(&mut self, handle: &AppHandle<State>) {
+        let handle = handle.clone();
+        self.waker = Some(Arc::new(move || {
+            handle.update(|s, tx| {
+                s.images.completed.set(s.images.completed.get() + 1);
+                tx.instant();
+            });
+        }));
+    }
+
     fn cache(&self) -> &ImageCache {
         self.cache
             .get_or_init(|| ImageCache::new(self.waker.clone().unwrap_or_else(|| Arc::new(|| {}))))
@@ -142,7 +172,11 @@ impl ImagesState {
 pub fn setup(s: &mut State, waker: Waker) {
     // A scene that ran first may have asked for fixtures explicitly; never turn that back off.
     s.images.fixtures |= rune::is_headless();
-    s.images.waker = Some(waker);
+    // `main` installs the app-committing waker before this runs (see `wake_on_load`); the host
+    // waker is the fallback for tests and for a state built without services.
+    if s.images.waker.is_none() {
+        s.images.waker = Some(waker);
+    }
 }
 
 /// Was this icon path loaded (or refused) before, without asking the network?
@@ -184,6 +218,8 @@ pub struct Stats {
     pub loads: usize,
     /// API icon fetches started.
     pub fetches: usize,
+    /// Decode completions that woke the app to draw them.
+    pub completed: usize,
 }
 
 pub fn stats(s: &State) -> Stats {
@@ -192,6 +228,7 @@ pub fn stats(s: &State) -> Stats {
         entries: entries.len(),
         loads: s.images.loads.get(),
         fetches: s.images.fetches.get(),
+        completed: s.images.completed.get(),
         ..Stats::default()
     };
     let mut seen = HashSet::new();
@@ -341,6 +378,8 @@ enum Resolved {
 /// Resolve a path to drawable pixels, starting a fetch on the first request. Never called off the
 /// UI thread; the decode and the network both happen elsewhere.
 fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
+    #[cfg(test)]
+    s.images.resolves.set(s.images.resolves.get() + 1);
     let path = path.map(str::trim).filter(|p| !p.is_empty());
     let Some(path) = path else {
         return Resolved::Failed;
@@ -660,7 +699,7 @@ pub fn demo_view(s: &State, cx: &mut Cx<State>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use rune::{App, AppSpec, Env, Runtime};
 
     fn fixture_state() -> State {
         let mut s = State::default();
@@ -847,6 +886,203 @@ mod tests {
                 );
             }
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Decode completion after the placeholder was drawn
+    // -----------------------------------------------------------------------
+
+    fn ball_bytes() -> Vec<u8> {
+        std::fs::read(fixture_dir().join("test_ball_icon.png")).expect("ball fixture")
+    }
+
+    /// A runtime wired exactly like `main`: the image cache's decode waker is installed on the
+    /// handle before `setup`, so a finished decode commits the view.
+    fn runtime_with_decode_waker(view: fn(&State, &mut Cx<State>) -> El) -> Runtime<State> {
+        let spec = AppSpec {
+            setup: Some(setup),
+            ..AppSpec::new("decode-wake", (400.0, 600.0), State::default, view)
+        };
+        let app = App::new(spec);
+        let handle = app.handle();
+        let mut rt = app
+            .init(move || crate::state::initial_state(handle))
+            .headless_runtime((400.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    /// Wait for the cache's worker to decode `path` (no frames; the test thread only reads the
+    /// image handle), so the wake is the one thing under test.
+    fn wait_decoded(s: &State, path: &str) -> bool {
+        for _ in 0..1000 {
+            let done = match s.images.entries.borrow().get(path) {
+                Some(Entry::Ready { image, .. }) => image.size().is_some(),
+                _ => false,
+            };
+            if done {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        false
+    }
+
+    /// Let the app apply the queued decode-completion updates (a headless frame drains them).
+    /// Returns how many completions reached the app.
+    fn apply_decodes(rt: &mut Runtime<State>, expected: usize) -> usize {
+        for _ in 0..200 {
+            if rt.state.images.completed.get() >= expected {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            rt.frame(1.0 / 60.0);
+        }
+        rt.state.images.completed.get()
+    }
+
+    fn avatar_view(s: &State, cx: &mut Cx<State>) -> El {
+        col()
+            .size(400.0, 600.0)
+            .child(avatar(s, cx, Some(BALL), AVATAR, "Alice"))
+    }
+
+    /// The profiles avatar: the fetch lands while the screen is already settled, so the first
+    /// commit that sees it still has no pixels. The decode completes afterwards; its waker must
+    /// commit the view again, because a plain window wake on a resting screen only polls and the
+    /// grey placeholder would stay until the user presses something.
+    #[test]
+    fn a_decode_that_lands_after_the_placeholder_commit_repaints_the_avatar() {
+        let mut rt = runtime_with_decode_waker(avatar_view);
+        let key: Arc<str> = Arc::from(BALL);
+        let bytes = ball_bytes();
+        let px = AVATAR.max(ICON_MAX_PT).ceil();
+
+        // The API's apply: bytes in, decode started off-thread.
+        rt.update(|s, tx| {
+            s.images.finish_fetch(&key, px, Ok(bytes.clone()));
+            tx.instant();
+        });
+        assert!(
+            matches!(
+                resolve(&rt.state, Some(BALL), AVATAR, 1.0),
+                Resolved::Pending
+            ),
+            "the fetch landed, the decode has not: the view draws the placeholder"
+        );
+        rt.frame(1.0 / 60.0);
+
+        assert!(wait_decoded(&rt.state, BALL), "the decoder finished");
+        assert_eq!(
+            rt.state.images.completed.get(),
+            0,
+            "no frame since the decode"
+        );
+
+        let builds = rt.state.images.resolves.get();
+        assert_eq!(
+            apply_decodes(&mut rt, 1),
+            1,
+            "the decode completion committed the view (a bare window wake would not)"
+        );
+        assert!(
+            rt.state.images.resolves.get() > builds,
+            "the completion re-ran the view instead of only repainting the placeholder"
+        );
+        assert!(
+            matches!(
+                resolve(&rt.state, Some(BALL), AVATAR, 1.0),
+                Resolved::Ready(_)
+            ),
+            "the avatar now resolves to pixels"
+        );
+
+        // And it settles again: one commit for the decode, nothing after it.
+        for i in 0..30 {
+            assert!(
+                !rt.frame(1.0 / 60.0),
+                "frame {i}: a settled profile screen draws nothing"
+            );
+        }
+        assert!(rt.wake_deadline().is_none(), "no idle wake is left armed");
+    }
+
+    fn apps_view(s: &State, cx: &mut Cx<State>) -> El {
+        crate::screens::view(s, cx)
+    }
+
+    /// Alice's app covers: "Broken Pull" draws the remote icon with `grayscale brightness-40`
+    /// (`cover_unavailable`, only computable once the decode lands) and "Steam" draws its normal
+    /// `cover` from a local icon. Both had the identical race: the loading commit drew the
+    /// placeholder, and the decode's plain wake never made the view rebuild, so neither cover
+    /// appeared.
+    #[test]
+    fn a_decode_that_lands_after_the_loading_commit_repaints_the_app_covers() {
+        let spec = AppSpec {
+            setup: Some(setup),
+            ..AppSpec::new(
+                "decode-wake-covers",
+                (1920.0, 1080.0),
+                State::default,
+                apps_view,
+            )
+        };
+        let app = App::new(spec);
+        let handle = app.handle();
+        let mut rt = app
+            .init(move || {
+                let mut s = crate::state::initial_state(handle);
+                crate::fixtures::fill(&mut s);
+                s.images.fixtures = false;
+                s.screen = crate::state::Screen::ProfileApps {
+                    profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                };
+                s
+            })
+            .headless_runtime((1920.0, 1080.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        // "Broken Pull" is the missing Docker image (remote ball icon); "Steam" is installed and
+        // uses the local blue icon. Both fetches land before their decodes do.
+        let remote: Arc<str> = Arc::from(BALL);
+        let local: Arc<str> = Arc::from(BLUE);
+        let blue = std::fs::read(fixture_dir().join("blue.png")).expect("blue fixture");
+        let px = 267.0_f32;
+        rt.update(|s, tx| {
+            s.images.finish_fetch(&remote, px, Ok(ball_bytes()));
+            s.images.finish_fetch(&local, px, Ok(blue));
+            tx.instant();
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.images.dimmed.borrow().is_empty(),
+            "nothing to dim while the decode runs"
+        );
+
+        assert!(wait_decoded(&rt.state, BALL), "the remote decoder finished");
+        assert!(wait_decoded(&rt.state, BLUE), "the local decoder finished");
+        let builds = rt.state.images.resolves.get();
+        assert_eq!(
+            apply_decodes(&mut rt, 2),
+            2,
+            "each decode completion committed the view (a bare window wake would not)"
+        );
+        assert!(
+            rt.state.images.resolves.get() > builds,
+            "the cover view rebuilt on the completions"
+        );
+        assert_eq!(
+            rt.state.images.dimmed.borrow().len(),
+            1,
+            "the unavailable cover's grayscale+brightness copy was made"
+        );
+        assert!(
+            matches!(
+                resolve(&rt.state, Some(BLUE), COVER.1, 1.0),
+                Resolved::Ready(_)
+            ),
+            "the installed app's cover resolves to pixels"
+        );
     }
 
     /// The real path: bytes over the dev Wolf API socket, decoded off-thread, drawn by the view.
