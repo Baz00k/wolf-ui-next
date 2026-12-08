@@ -29,6 +29,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// OWNER: wave-2 shell agent.
 pub fn on_back(_s: &mut State, _tx: &mut rune::Tx) -> bool { false }
 
+/// The one way to change screens: starts/stops per-screen domain work (e.g.
+/// `domain::open_profile_apps` / `close_profile_apps`), then `focus::on_screen_changed`.
+/// OWNER: wave-2 shell agent.
+pub fn navigate(s: &mut State, _tx: &mut rune::Tx, to: Screen) { s.screen = to; }
+
 /// Placeholder until a screen is implemented.
 pub fn todo_screen(name: &str) -> El {
     col().w_full().h_full().center().child(text(name.to_owned()).font(type_::TITLE).color(rune::Color::WHITE))
