@@ -352,6 +352,9 @@ run_phase() {
     sleep 0.1
   done
 
+  # When the container's entrypoint started, to split docker overhead from app start.
+  docker inspect -f '{{.State.StartedAt}}' "$APP_CT" > "$LOGS/container-started-at" 2>/dev/null || true
+  printf '%s\n' "$t0_ns" > "$LOGS/app-start-ns"
   local first_pretty="n/a" content_pretty="n/a"
   PHASE_CONTENT_FOUND=0
   [ -n "$t_first" ] && first_pretty="$(elapsed "$t0" "$t_first") s"

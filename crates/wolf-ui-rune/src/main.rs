@@ -48,8 +48,8 @@ fn main() {
             borderless: true,
             ..rune::WindowOptions::default()
         })
-        // Only Windows/macOS honour this at creation; on Wayland `start_services` also asks via
-        // `tx.set_full_screen(true)` (Wolf's compositor only shows fullscreen toplevels).
+        // On Wayland winit sends xdg_toplevel.set_fullscreen before the first commit, which is
+        // what Wolf's compositor needs to show the window (it only shows fullscreen toplevels).
         .full_screen(true);
 
     app.init(State::default)

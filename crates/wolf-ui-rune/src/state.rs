@@ -49,8 +49,9 @@ pub fn start_services(handle: AppHandle<State>) {
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();
-        // Rune's `App::full_screen` doesn't send xdg_toplevel.set_fullscreen on Linux.
-        tx.set_full_screen(true);
+        // Fullscreen is requested at window creation (`App::full_screen` in main.rs: winit sends
+        // xdg_toplevel.set_fullscreen before the first commit); asking again here only cost Wolf's
+        // compositor an extra configure and a full repaint.
         s.api = Some(api);
         crate::domain::on_services_started(s);
     });
