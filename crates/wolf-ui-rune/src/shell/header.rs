@@ -16,7 +16,7 @@
 //! The titles are top-aligned (profiles `items-start`) or centred in the 64 pt row, and their
 //! line height matches the Dioxus `line-height: 1` so the ink lands where the browser puts it.
 
-use rune::{Color, Cx, El, Path, el, row, text};
+use rune::{Color, Cx, El, el, row, text};
 
 use crate::state::{Screen, State};
 use crate::theme::{bp, focus, motion, palette, radius, type_};
@@ -195,64 +195,18 @@ fn settings_button(width: f32) -> El {
         "shell/settings",
         "Open settings",
         false,
-        cog_glyph(palette().foreground, size),
+        crate::ui::glyph::heroicon(COG, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
         },
     )
 }
 
-/// `HiCog` (heroicons solid) as vector Shapes: an eight-tooth gear with a round hub hole.
-///
-/// Drawn as one compound path under the even-odd rule so the hub punches through, exactly what
-/// the solid heroicon looks like. No element rotation (see [`crate::ui::glyph`]).
-fn cog_glyph(color: Color, size: f32) -> El {
-    let center = size * 0.5;
-    let outer = size * 0.5;
-    let body = size * 0.375;
-    let hub = size * 0.15;
-    let teeth = 8usize;
-    let pitch = TAU / teeth as f32;
-
-    let mut path = Path::new();
-    for tooth in 0..teeth {
-        let start = tooth as f32 * pitch;
-        // Root, rise, flat tooth tip, fall: four points per pitch around the ring.
-        for (offset, radius) in [(0.0, body), (0.14, outer), (0.36, outer), (0.5, body)] {
-            let angle = start + pitch * offset;
-            let point = [center + radius * angle.cos(), center + radius * angle.sin()];
-            path = if tooth == 0 && offset == 0.0 {
-                path.move_to(point)
-            } else {
-                path.line_to(point)
-            };
-        }
-        // Round the body between teeth instead of cutting an octagon chord.
-        for step in 1..=3 {
-            let angle = start + pitch * (0.5 + 0.5 * step as f32 / 3.0);
-            path = path.line_to([center + body * angle.cos(), center + body * angle.sin()]);
-        }
-    }
-    path = path.close();
-
-    // Hub hole, wound the other way; even-odd makes the direction irrelevant.
-    for i in 0..24 {
-        let angle = i as f32 / 24.0 * TAU;
-        let point = [center + hub * angle.cos(), center + hub * angle.sin()];
-        path = if i == 0 {
-            path.move_to(point)
-        } else {
-            path.line_to(point)
-        };
-    }
-    path = path.close();
-
-    el().size(size, size)
-        .a11y_hidden()
-        .shape(rune::Shape::new().fill_path_with(&path, rune::FillRule::EvenOdd, color))
-}
-
-const TAU: f32 = std::f32::consts::TAU;
+/// `HiCog` (Heroicons solid) path data, copied verbatim from `hi_solid_icons` (20×20 view box,
+/// `fill_rule="evenodd"`): the eight-tooth gear with the hub punched out.
+const COG: &[&str] = &[
+    "M11.4892 3.17094C11.1102 1.60969 8.8898 1.60969 8.51078 3.17094C8.26594 4.17949 7.11045 4.65811 6.22416 4.11809C4.85218 3.28212 3.28212 4.85218 4.11809 6.22416C4.65811 7.11045 4.17949 8.26593 3.17094 8.51078C1.60969 8.8898 1.60969 11.1102 3.17094 11.4892C4.17949 11.7341 4.65811 12.8896 4.11809 13.7758C3.28212 15.1478 4.85218 16.7179 6.22417 15.8819C7.11045 15.3419 8.26594 15.8205 8.51078 16.8291C8.8898 18.3903 11.1102 18.3903 11.4892 16.8291C11.7341 15.8205 12.8896 15.3419 13.7758 15.8819C15.1478 16.7179 16.7179 15.1478 15.8819 13.7758C15.3419 12.8896 15.8205 11.7341 16.8291 11.4892C18.3903 11.1102 18.3903 8.8898 16.8291 8.51078C15.8205 8.26593 15.3419 7.11045 15.8819 6.22416C16.7179 4.85218 15.1478 3.28212 13.7758 4.11809C12.8896 4.65811 11.7341 4.17949 11.4892 3.17094ZM10 13C11.6569 13 13 11.6569 13 10C13 8.34315 11.6569 7 10 7C8.34315 7 7 8.34315 7 10C7 11.6569 8.34315 13 10 13Z",
+];
 
 /// A left-pointing chevron with a shaft.
 fn back_glyph(color: Color, size: f32) -> El {

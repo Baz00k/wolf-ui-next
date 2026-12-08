@@ -7,6 +7,24 @@
 
 use rune::{Color, El, LineCap, Shape, el};
 
+/// A Heroicons solid glyph drawn verbatim from its SVG `d` on the icon's own 20×20 view box and
+/// scaled to `size`, the shape Dioxus renders through `dioxus-free-icons` (`hi_solid_icons`).
+///
+/// Sub-paths share an even-odd fill, matching the icon's `fill_rule="evenodd"`, so cut-outs (the
+/// play wedge, the cog hub) stay transparent instead of painting over what is behind them.
+pub fn heroicon(paths: &[&str], size: f32, color: Color) -> El {
+    let mut shape = Shape::new().view_box(20.0, 20.0);
+    for path in paths {
+        shape = shape.fill_svg_with(path, rune::FillRule::EvenOdd, color);
+    }
+    el().key("icon").size(size, size).a11y_hidden().child(
+        el().key("glyph")
+            .size(size, size)
+            .a11y_hidden()
+            .shape(shape),
+    )
+}
+
 /// A pill `length` long and `width` thick, centred on (`cx`, `cy`) and turned `angle` radians
 /// clockwise: what `el().size(length, width).radius(width / 2).rotate(angle)` drew.
 pub fn bar(

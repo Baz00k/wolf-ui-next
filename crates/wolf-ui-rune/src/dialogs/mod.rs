@@ -65,18 +65,10 @@ pub(crate) fn icon_update() -> rune::Color {
 /// A filled Heroicons glyph on its own 20×20 view box, the shape Dioxus renders
 /// (`hi_solid_icons`, `h-5 w-5`). Sub-paths share an even-odd fill so cut-outs (the play
 /// wedge, the stop square) stay transparent instead of painting over the row.
+///
+/// Thin alias for [`crate::ui::glyph::heroicon`] at the dialog icon size.
 pub(crate) fn icon_glyph(paths: &[&str], color: rune::Color) -> El {
-    let mut shape = rune::Shape::new().view_box(20.0, 20.0);
-    for path in paths {
-        shape = shape.fill_svg_with(path, rune::FillRule::EvenOdd, color);
-    }
-    rune::el().key("icon").size(20.0, 20.0).a11y_hidden().child(
-        rune::el()
-            .key("glyph")
-            .size(20.0, 20.0)
-            .a11y_hidden()
-            .shape(shape),
-    )
+    crate::ui::glyph::heroicon(paths, 20.0, color)
 }
 
 // Heroicons solid 20×20 paths, copied verbatim from `hi_solid_icons` so the dialog rows draw
