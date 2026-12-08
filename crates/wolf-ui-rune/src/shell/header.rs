@@ -16,7 +16,7 @@
 //! The titles are top-aligned (profiles `items-start`) or centred in the 64 pt row, and their
 //! line height matches the Dioxus `line-height: 1` so the ink lands where the browser puts it.
 
-use rune::{Color, Cx, El, el, row, text};
+use rune::{Color, Cx, El, Path, el, row, text};
 
 use crate::state::{Screen, State};
 use crate::theme::{bp, focus, motion, palette, radius, type_};
@@ -34,7 +34,7 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => pad_top + type_::profile_page_title(width).size,
         Screen::ProfileApps { .. } => pad_top + CONTROL,
-        Screen::Settings | Screen::SettingsImageUpdates => pad_top + CONTROL + 24.0,
+        Screen::SettingsImageUpdates => pad_top + CONTROL + 24.0,
         _ => 0.0,
     }
 }
@@ -53,7 +53,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
     let pad = match &s.screen {
         Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0, 64.0, 64.0),
-        Screen::ProfileApps { .. } | Screen::Settings | Screen::SettingsImageUpdates => {
+        Screen::ProfileApps { .. } | Screen::SettingsImageUpdates => {
             bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0)
         }
         _ => 0.0,
@@ -65,7 +65,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Profiles => {
             let mut left = row().key("shell/header/left").grow(1.0).items_center();
             if s.domain.settings_enabled {
-                left = left.child(settings_button(s));
+                left = left.child(settings_button(width));
             }
             row()
                 .key("shell/header/row")
@@ -112,7 +112,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // drawn twice and the grid gets the whole body height.
             .child(crate::screens::apps::filter_control(s))
             .child(session::control(s)),
-        Screen::Settings | Screen::SettingsImageUpdates => row()
+        Screen::SettingsImageUpdates => row()
             .key("shell/header/row")
             .w_full()
             .h_full()
@@ -187,47 +187,72 @@ fn back_button() -> El {
 }
 
 /// `HiCog` in the Dioxus header: the app-level settings entry on the profiles screen.
-fn settings_button(_s: &State) -> El {
+///
+/// Dioxus sizes the icon `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
+fn settings_button(width: f32) -> El {
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
     icon_button(
         "shell/settings",
         "Open settings",
         false,
-        sliders_glyph(palette().foreground, 26.0),
+        cog_glyph(palette().foreground, size),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
         },
     )
 }
 
-/// Three sliders. Drawn from elements so it needs no icon font, and reads at couch distance.
-fn sliders_glyph(color: Color, size: f32) -> El {
-    let track = size * 0.78;
-    let knob = size * 0.24;
-    let mut glyph = el().size(size, size).a11y_hidden();
-    for (index, (y, x)) in [0.26f32, 0.5, 0.74]
-        .iter()
-        .zip([0.62f32, 0.34, 0.52])
-        .enumerate()
-    {
-        let track_y = size * y;
-        glyph = glyph
-            .child(
-                el().key(format!("track-{index}"))
-                    .absolute((size - track) * 0.5, track_y - 1.0)
-                    .size(track, 2.0)
-                    .radius(1.0)
-                    .fill(color),
-            )
-            .child(
-                el().key(format!("knob-{index}"))
-                    .absolute(size * x - knob * 0.5, track_y - knob * 0.5)
-                    .size(knob, knob)
-                    .radius(radius::FULL)
-                    .fill(color),
-            );
+/// `HiCog` (heroicons solid) as vector Shapes: an eight-tooth gear with a round hub hole.
+///
+/// Drawn as one compound path under the even-odd rule so the hub punches through, exactly what
+/// the solid heroicon looks like. No element rotation (see [`crate::ui::glyph`]).
+fn cog_glyph(color: Color, size: f32) -> El {
+    let center = size * 0.5;
+    let outer = size * 0.5;
+    let body = size * 0.375;
+    let hub = size * 0.15;
+    let teeth = 8usize;
+    let pitch = TAU / teeth as f32;
+
+    let mut path = Path::new();
+    for tooth in 0..teeth {
+        let start = tooth as f32 * pitch;
+        // Root, rise, flat tooth tip, fall: four points per pitch around the ring.
+        for (offset, radius) in [(0.0, body), (0.14, outer), (0.36, outer), (0.5, body)] {
+            let angle = start + pitch * offset;
+            let point = [center + radius * angle.cos(), center + radius * angle.sin()];
+            path = if tooth == 0 && offset == 0.0 {
+                path.move_to(point)
+            } else {
+                path.line_to(point)
+            };
+        }
+        // Round the body between teeth instead of cutting an octagon chord.
+        for step in 1..=3 {
+            let angle = start + pitch * (0.5 + 0.5 * step as f32 / 3.0);
+            path = path.line_to([center + body * angle.cos(), center + body * angle.sin()]);
+        }
     }
-    glyph
+    path = path.close();
+
+    // Hub hole, wound the other way; even-odd makes the direction irrelevant.
+    for i in 0..24 {
+        let angle = i as f32 / 24.0 * TAU;
+        let point = [center + hub * angle.cos(), center + hub * angle.sin()];
+        path = if i == 0 {
+            path.move_to(point)
+        } else {
+            path.line_to(point)
+        };
+    }
+    path = path.close();
+
+    el().size(size, size)
+        .a11y_hidden()
+        .shape(rune::Shape::new().fill_path_with(&path, rune::FillRule::EvenOdd, color))
 }
+
+const TAU: f32 = std::f32::consts::TAU;
 
 /// A left-pointing chevron with a shaft.
 fn back_glyph(color: Color, size: f32) -> El {

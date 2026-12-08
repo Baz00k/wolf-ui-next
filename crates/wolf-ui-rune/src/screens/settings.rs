@@ -1,16 +1,17 @@
 //! Settings layout: the sidebar of sections and the content pane it frames.
 //! OWNER: settings agent.
 //!
-//! Port of `crates/wolf-ui/src/views/settings/layout.rs`. The Dioxus settings layout wraps both
-//! `/settings` (which immediately redirects to the one section) and `/settings/image-updates`;
-//! it draws a sidebar `nav` card with one labelled button per section and the section's page in
-//! a scrollable pane beside it. The app shell already draws the layout's header (Back + the
-//! "Settings" heading), exactly like `SettingsLayout`'s `header`.
+//! Port of `crates/wolf-ui/src/views/settings/layout.rs`. Dioxus has no settings index page:
+//! `/settings` immediately replaces itself with `/settings/image-updates` (`views/settings/index.rs`)
+//! and the profiles cog pushes `/settings/image-updates` directly, so entering settings always
+//! lands on the one section inside this layout. [`crate::screens::image_updates`] therefore draws
+//! its page through [`layout`]; there is no separate Rune settings screen and Back leaves settings
+//! in one step, exactly like popping the Dioxus route.
 //!
-//! [`layout`] is shared by [`crate::screens::image_updates`] and the transient settings route, so
-//! both of the Dioxus settings routes render the same sidebar + content composition. Focus is the
-//! shared geometric system: Left/Right moves between the sidebar and the content, Back (shell)
-//! leaves settings.
+//! Focus is the shared geometric system: Left/Right moves between the sidebar and the content,
+//! Back (shell) leaves settings. Dioxus autofocuses the selected sidebar item
+//! (`SettingsNavItem`'s `autofocus: selected`), so entering settings focuses
+//! [`IMAGE_UPDATES_ENTRY`], not the page action.
 
 use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
 
@@ -30,7 +31,7 @@ pub struct SettingsState {
     /// The shell has entered the image updates page at least once (diagnostics/test seam).
     pub image_updates_entered: bool,
     /// Focus to resolve on the next layout: the screen's autofocus control (Dioxus
-    /// `data-autofocus`). `None` falls back to the shared remembered/first-focusable rule.
+    /// `autofocus`). `None` falls back to the shared remembered/first-focusable rule.
     pub entry_focus: Option<String>,
     /// The entry focus above was already resolved for this visit.
     pub focus_resolved: bool,
@@ -50,14 +51,15 @@ impl SettingsState {
     }
 }
 
-/// The transient `/settings` route from Dioxus (`Settings` in `views/settings/index.rs`): it
-/// immediately shows the one section, inside the same layout.
-pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let content = crate::screens::image_updates::body(s, cx);
-    layout(s, cx, content)
+/// Entering settings: the selected sidebar section is the autofocus target, like the Dioxus
+/// `SettingsNavItem`'s `autofocus: selected`. Both Dioxus settings routes mount this layout, so
+/// there is no other entry point.
+pub fn on_enter(s: &mut State, _tx: &mut Tx) {
+    s.settings.focus_on_entry(IMAGE_UPDATES_ENTRY);
 }
 
-/// The settings layout around `content`: Dioxus `SettingsLayout` minus its header.
+/// The settings layout around `content`: Dioxus `SettingsLayout` minus its header (the app shell
+/// draws that).
 ///
 /// Dioxus classes:
 /// `flex h-full min-h-0 flex-col bg-background px-6 pt-6 sm:px-12 sm:pt-10` (page),
@@ -121,25 +123,29 @@ fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
 }
 
 /// `nav` card of section buttons: `rounded-xl border border-border bg-card p-2 mb-4 sm:w-72`.
+///
+/// The row's default cross-axis stretch gives the sidebar the body height minus its `mb-4`
+/// bottom margin, exactly like the Dioxus flex row (`x=48–335`, ending 16 pt above the footer).
 fn sidebar(scale: f32, width: Option<f32>) -> El {
     let c = palette();
     let mut nav = col()
         .key("settings/sidebar")
         .padding(space::S2 * scale)
-        // `mb-4`, and the Dioxus sidebar stretches to the body height.
+        // `mb-4`, with the body's stretch supplying the height.
         .mb(space::S4 * scale)
         .radius(radius::XL)
         .border(1.0, c.border)
         .fill(c.card);
     nav = match width {
-        Some(width) => nav.w(width).h_full(),
+        Some(width) => nav.w(width),
         None => nav.w_full(),
     };
     nav.child(nav_item(scale))
 }
 
-/// One sidebar section button, the active section rendered as Dioxus `ButtonVariant::Default`
-/// (solid primary) and the rest as `ButtonVariant::Outline`.
+/// One sidebar section button: the active section is Dioxus `ButtonVariant::Default` (solid
+/// primary), and a focused solid button turns into `focus-visible:bg-primary/90`. That 90 %
+/// primary over the card is the #e2e2e2-ish fill the Dioxus screenshot shows, not plain primary.
 fn nav_item(scale: f32) -> El {
     let c = palette();
 
@@ -169,22 +175,10 @@ fn nav_item(scale: f32) -> El {
     .px(space::S8 * scale)
     .radius(radius::LG)
     .fill(c.primary)
+    // `focus-visible:bg-primary/90` = 90 % primary over the card. Rune paints `focus_fill` over
+    // the element, so the equivalent overlay is the card colour at 10 %: 0.9·250 + 0.1·7 = 226.
+    .focus_fill(c.card.alpha(0.1))
     .border(1.0, rune::Color::TRANSPARENT)
-}
-
-/// Entering the transient settings route: the selected sidebar section is the autofocus target.
-pub fn on_enter(s: &mut State, _tx: &mut Tx) {
-    s.settings.focus_on_entry(IMAGE_UPDATES_ENTRY);
-}
-
-/// `--scene settings`: the sidebar + content layout, focus on the selected section.
-pub fn scene_settings(s: &mut State) {
-    crate::fixtures::fill(s);
-    s.screen = Screen::Settings;
-    s.settings.focus_handled();
-    s.shell.focus_pending = false;
-    s.focus.seed(IMAGE_UPDATES_ENTRY);
-    rune::scene_focus(IMAGE_UPDATES_ENTRY, true);
 }
 
 #[cfg(test)]
@@ -285,27 +279,77 @@ mod tests {
     }
 
     #[test]
-    fn selecting_the_section_enters_the_image_updates_page() {
+    fn sidebar_stretches_to_the_body_minus_its_bottom_margin() {
         let mut rt = Runtime::new(
-            fixture_state(Screen::Settings),
+            fixture_state(Screen::SettingsImageUpdates),
             crate::screens::view,
-            (1280.0, 720.0),
+            (1920.0, 1080.0),
             Env::new(true, 1.0),
         );
         settle(&mut rt);
-
-        rt.click(IMAGE_UPDATES_ENTRY);
-        settle(&mut rt);
-        assert_eq!(rt.state.screen, Screen::SettingsImageUpdates);
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some(crate::screens::image_updates::UPDATE_KEY),
-            "navigating from the sidebar focuses the page action"
+        let rect = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} missing"))
+                .rect
+        };
+        let sidebar = rect("settings/sidebar");
+        let pane = rect("settings/content");
+        assert_eq!(sidebar[2], 288.0, "sm:w-72");
+        assert_eq!(sidebar[1], pane[1], "the sidebar starts at the body top");
+        assert!(
+            (sidebar[1] + sidebar[3] + space::S4 - (pane[1] + pane[3])).abs() < 0.5,
+            "the sidebar ends mb-4 above the body (Dioxus sidebar bottom border at y=1007): \
+             sidebar {sidebar:?}, pane {pane:?}"
         );
     }
 
     #[test]
-    fn back_returns_to_profiles() {
+    fn entering_settings_lands_on_the_image_updates_page() {
+        let mut rt = Runtime::new(
+            fixture_state(Screen::Profiles),
+            crate::screens::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::SettingsImageUpdates));
+        settle(&mut rt);
+
+        assert_eq!(
+            rt.state.screen,
+            Screen::SettingsImageUpdates,
+            "Dioxus pushes /settings/image-updates directly: there is no settings index"
+        );
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(IMAGE_UPDATES_ENTRY),
+            "the selected sidebar item is the Dioxus autofocus target"
+        );
+
+        // Spend focus in the content, leave, and come back: Dioxus remounts the route and its
+        // autofocus runs again, so the sidebar item wins over the remembered page action.
+        rt.update(|s, tx| {
+            crate::focus::focus_key(s, tx, crate::screens::image_updates::UPDATE_KEY);
+        });
+        settle(&mut rt);
+        rt.update(|s, tx| assert!(crate::screens::on_back(s, tx)));
+        settle(&mut rt);
+        assert_eq!(rt.state.screen, Screen::Profiles);
+
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::SettingsImageUpdates));
+        settle(&mut rt);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(IMAGE_UPDATES_ENTRY),
+            "re-entering settings autofocuses the sidebar item again"
+        );
+    }
+
+    #[test]
+    fn back_leaves_settings_in_one_step() {
         let mut rt = Runtime::new(
             fixture_state(Screen::SettingsImageUpdates),
             crate::screens::view,
@@ -315,6 +359,7 @@ mod tests {
         settle(&mut rt);
 
         rt.update(|s, tx| assert!(crate::screens::on_back(s, tx)));
+        settle(&mut rt);
         assert_eq!(
             rt.state.screen,
             Screen::Profiles,

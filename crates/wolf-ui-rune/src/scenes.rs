@@ -118,9 +118,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("primitives-status", crate::ui::scene::showcase_status),
     ("primitives-skeletons", crate::ui::scene::showcase_skeletons),
     ("primitives-progress", crate::ui::scene::showcase_progress),
-    // Settings (settings agent): the Dioxus sidebar + content layout (the sidebar section is the
-    // transient `/settings` route's autofocus) and every image-updates state.
-    ("settings", crate::screens::settings::scene_settings),
+    // Settings (settings agent): the Dioxus sidebar + image-updates content layout. Dioxus has no
+    // settings index (`/settings` replaces itself with `/settings/image-updates`), so this one
+    // screen is also the state entering settings shows, with its sidebar item autofocused.
     (
         "settings-image-updates",
         crate::screens::image_updates::scene_image_updates,

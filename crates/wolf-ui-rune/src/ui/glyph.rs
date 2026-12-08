@@ -44,8 +44,14 @@ mod tests {
     /// first screen (profiles loads with skeletons).
     #[test]
     fn no_element_rotation_outside_the_spinner() {
+        // Concatenated at compile time so this test's own scan line never contains the needle
+        // (rustfmt splits long conditions onto their own lines).
+        let needle = concat!(".rot", "ate(");
         let mut offenders = Vec::new();
-        let mut stack = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        let mut stack = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -55,12 +61,18 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 for (n, line) in text.lines().enumerate() {
-                    if line.contains(".rotate(") && !line.contains("Beat::new") && !line.trim_start().starts_with("//") && !line.contains("contains(\".rotate(\")") {
+                    if line.contains(needle)
+                        && !line.contains("Beat::new")
+                        && !line.trim_start().starts_with("//")
+                    {
                         offenders.push(format!("{}:{}", path.display(), n + 1));
                     }
                 }
             }
         }
-        assert!(offenders.is_empty(), "El::rotate forces the GPU first frame: {offenders:?}");
+        assert!(
+            offenders.is_empty(),
+            "El::rotate forces the GPU first frame: {offenders:?}"
+        );
     }
 }

@@ -32,9 +32,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 ///
 /// The shell's `navigate` calls this after switching to [`Screen::SettingsImageUpdates`];
 /// a view cannot start an `api.run`. Scenes set `s.domain.wolf_ui_image` directly instead.
-pub fn on_enter(s: &mut State, _tx: &mut Tx) {
+pub fn on_enter(s: &mut State, tx: &mut Tx) {
     s.settings.image_updates_entered = true;
-    s.settings.focus_on_entry(UPDATE_KEY);
+    // Dioxus autofocuses the selected sidebar item, not the page action.
+    crate::screens::settings::on_enter(s, tx);
     // Dioxus settings layout scroll padding (`scroll-py-4`).
     crate::focus::set_scroll_margin(s, "settings-image-updates/scroll", space::S4);
     // Dioxus remounts the page resource on every visit: re-read the image state, but never
@@ -64,15 +65,16 @@ fn loading_view() -> El {
         .items_center()
         .justify_center()
         .padding(space::S8)
-        .child(ui::spinner(32.0, c.muted_foreground))
+        // Dioxus `Spinner` paints in `currentColor`, which the page inherits as `--foreground`.
+        .child(ui::spinner(32.0, c.foreground))
 }
 
 fn error_view(message: &str) -> El {
-    // Dioxus renders the StatusAlert directly in the content pane (no wrapper).
+    // Dioxus renders the StatusAlert directly in the content pane: top-aligned, `mx-auto`
+    // horizontally, no extra padding of its own.
     col()
         .key("settings/image-updates/error")
         .w_full()
-        .pt(space::S6)
         .child(ui::status_alert(
             Some("Update settings unavailable".to_string()),
             message.to_string(),
@@ -261,6 +263,10 @@ fn working_content(label: &'static str) -> El {
 }
 
 /// `rounded-lg border border-border/80 bg-background/35 p-5` with a label and a value.
+///
+/// `border-border/80` is the 15 % white border token at 80 % → 12 % white (`border_strong`), not
+/// `Color::alpha(0.8)`, which would replace the token's alpha and paint an 80 % white ring. The
+/// border takes layout space, like CSS, so the label starts 1 pt inside the tile.
 fn info_tile(key: &str, label: &str, value: String, failed: bool) -> El {
     let c = palette();
     col()
@@ -268,7 +274,8 @@ fn info_tile(key: &str, label: &str, value: String, failed: bool) -> El {
         .padding(space::S5)
         .gap(space::S3)
         .radius(radius::LG)
-        .border(1.0, c.border.alpha(0.8))
+        .border(1.0, c.border_strong)
+        .border_layout()
         .fill(c.background.alpha(0.35))
         .child(
             text(label.to_string())
@@ -308,20 +315,20 @@ fn scene_common(s: &mut State) {
     crate::fixtures::fill(s);
     s.screen = Screen::SettingsImageUpdates;
     s.settings.focus_handled();
-    // Scenes resolve focus themselves; the shell's first-layout hook would otherwise pick the
-    // first focusable (the sidebar section) over the seeded page action.
+    // Dioxus mounts the layout with the selected sidebar item autofocused, so that is the state
+    // every settings scene starts in (Arrow Right then reaches the page action).
+    let entry = crate::screens::settings::IMAGE_UPDATES_ENTRY;
     s.shell.focus_pending = false;
-    s.focus.seed(UPDATE_KEY);
-    rune::scene_focus(UPDATE_KEY, true);
+    s.focus.seed(entry);
+    rune::scene_focus(entry, true);
 }
 
 fn clear_fixture_pulls(s: &mut State) {
-    s.domain.pulls.active.clear();
-    s.domain.pulls.progress.clear();
+    s.domain.pulls = crate::domain::ImagePullsState::default();
 }
 
-/// `--scene settings-image-updates`: the loaded page, nothing in flight (the fixture Wolf UI
-/// pull already reported the image up to date).
+/// `--scene settings-image-updates`: the loaded page with nothing in flight, the state Dioxus
+/// mounts (`Installed`, no pull outcome).
 pub fn scene_image_updates(s: &mut State) {
     scene_common(s);
     clear_fixture_pulls(s);
@@ -334,10 +341,6 @@ pub fn scene_image_updates_missing(s: &mut State) {
     if let Some(image) = s.domain.wolf_ui_image.ready_mut() {
         image.installed = false;
     }
-    s.domain
-        .pulls
-        .outcomes
-        .remove(crate::fixtures::WOLF_UI_IMAGE);
 }
 
 /// `--scene settings-image-updates-downloaded`: a new image is on disk, restart pending.
@@ -393,8 +396,6 @@ pub fn scene_image_updates_unavailable(s: &mut State) {
         "Update settings could not load Moonlight apps from Wolf. Check that Wolf is running, then try again."
             .to_string(),
     );
-    s.focus.seed(RETRY);
-    rune::scene_focus(RETRY, true);
 }
 
 #[cfg(test)]
@@ -458,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn entering_focuses_the_update_action() {
+    fn entering_focuses_the_selected_sidebar_item() {
         let mut s = State::default();
         crate::fixtures::fill(&mut s);
         clear_fixture_pulls(&mut s);
@@ -476,7 +477,11 @@ mod tests {
             crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
         });
         settle(&mut rt);
-        assert_eq!(rt.state.focus.current(), Some(UPDATE_KEY));
+        assert_eq!(
+            rt.state.focus.current(),
+            Some(crate::screens::settings::IMAGE_UPDATES_ENTRY),
+            "Dioxus autofocuses the selected sidebar item, not the page action"
+        );
     }
 
     #[test]
@@ -494,7 +499,45 @@ mod tests {
             rt.state.domain.wolf_ui_image.is_ready(),
             "fixture data is not clobbered: no API means no reload"
         );
-        assert_eq!(rt.state.settings.entry_focus.as_deref(), Some(UPDATE_KEY));
+        assert_eq!(
+            rt.state.settings.entry_focus.as_deref(),
+            Some(crate::screens::settings::IMAGE_UPDATES_ENTRY)
+        );
+    }
+
+    #[test]
+    fn info_tiles_match_the_dioxus_border_fill_and_column_widths() {
+        let mut rt = Runtime::new(
+            fixture_state(),
+            crate::screens::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+        let tile = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key} missing"))
+        };
+        let c = palette();
+        let source = tile("settings/image-updates/source");
+        let version = tile("settings/image-updates/version");
+        let status = tile("settings/image-updates/status");
+
+        // `border-border/80` on the card fill samples #232323 (35/255) in the Dioxus still.
+        assert_eq!(
+            source.border_color,
+            Some(c.border_strong),
+            "12 % white, not Color::alpha(0.8)"
+        );
+        assert_eq!(source.fill, c.background.alpha(0.35), "bg-background/35");
+        // The Dioxus grid at 1920: 706 / 345 / 345 in a 4-track `gap-4` grid (source spans 2).
+        assert_eq!(source.rect[2], 706.0);
+        assert_eq!(version.rect[2], 345.0);
+        assert_eq!(status.rect[2], 345.0);
+        // Border takes layout space (Dioxus `border`), so the tile is inset inside the card.
+        assert_eq!(source.rect[0], 402.0, "card border-2 + px-10");
     }
 
     #[test]
