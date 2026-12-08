@@ -15,6 +15,8 @@ pub enum Screen {
     SettingsImageUpdates,
     /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
     FixturesDump,
+    /// Icon/cover loading proof screen (`--scene images`). OWNER: images agent.
+    Images,
 }
 
 #[derive(Default)]
@@ -31,6 +33,7 @@ pub struct State {
     pub settings: crate::screens::settings::SettingsState,
     pub dialogs: crate::dialogs::DialogState,
     pub toasts: crate::ui::toast::Toasts,
+    pub images: crate::images::ImagesState,
 }
 
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.

@@ -10,4 +10,5 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("fixtures-dump", fixtures::scene_fixtures_dump),
     ("fixtures-profiles", fixtures::scene_profiles),
     ("fixtures-apps", fixtures::scene_apps),
+    ("images", crate::images::demo_scene),
 ];
