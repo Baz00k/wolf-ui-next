@@ -20,6 +20,8 @@ use state::State;
 
 fn main() {
     init_logging();
+    // Wayland app_id, matching the Dioxus build, so compositor window rules can find us.
+    rune::set_app_id("wolf-ui");
 
     let spec = AppSpec {
         scenes: scenes::SCENES,

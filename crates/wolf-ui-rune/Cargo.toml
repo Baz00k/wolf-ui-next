@@ -9,7 +9,10 @@ edition = "2024"
 publish = false
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+# Wolf-only build: Wolf UI always runs inside Wolf's own Wayland compositor (issue #45).
+# No X11, no client-side window frame/title, no D-Bus, no spellcheck, no bundled fallback fonts
+# (we ship Bai Jamjuree), no SVG. Kept: PNG icons, Ogg UI sounds.
+rune = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58", default-features = false, features = ["png", "audio-decode"] }
 # Audio backend + Ogg Vorbis decoder for UI sounds. Already in `rune`'s dependency graph
 # (default features `audio-decode`/`ogg-audio`), so no new crates or compile time — only the
 # previously dead-stripped decode/worker code gets linked.
@@ -24,15 +27,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"
 futures-util = "0.3"
 
 [patch.crates-io]
+# Only the patches the Wolf-only feature set pulls in (no accesskit, no sctk-adwaita CSD frame).
 winit = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 parley_engine = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
 
 # Spike: keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
 [profile.dev]
