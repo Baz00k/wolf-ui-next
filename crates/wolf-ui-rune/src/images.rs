@@ -90,6 +90,10 @@ pub struct ImagesState {
     entries: RefCell<HashMap<Arc<str>, Entry>>,
     /// Paths with a fetch or decode in flight, so concurrent `view` builds do not spawn twice.
     inflight: RefCell<HashSet<Arc<str>>>,
+    /// Grayscale + dim variants for app cards whose image is not installed (Dioxus
+    /// `grayscale brightness-40`). One entry per source image signature: a focus rebuild must
+    /// never rescan the pixels.
+    dimmed: RefCell<HashMap<(u64, u64), rune::Pixels>>,
     /// Decodes handed to `ImageCache` (fixture or API bytes). Proof for the dedupe tests.
     loads: Cell<usize>,
     /// API icon fetches started. Proof for the dedupe tests.
@@ -238,6 +242,55 @@ pub fn avatar(s: &State, cx: &Cx<State>, path: Option<&str>, diameter: f32, labe
 /// An app cover (`aspect-[3/4]`, `rounded-lg`), cover-fit like `object-cover`.
 pub fn cover(s: &State, cx: &Cx<State>, path: Option<&str>, size: (f32, f32), label: &str) -> El {
     icon(s, cx, path, size, label)
+}
+
+/// An app cover for an app whose Docker image is not installed: the Dioxus card draws it with
+/// `grayscale brightness-40`. The filter runs once per source image and is cached; a focus or
+/// hover rebuild reuses the same handle.
+pub fn cover_unavailable(
+    s: &State,
+    cx: &Cx<State>,
+    path: Option<&str>,
+    size: (f32, f32),
+    label: &str,
+) -> El {
+    let (w, h) = size;
+    match resolve(s, path, w.max(h), cx.env().scale) {
+        Resolved::Ready(pixels) => el()
+            .size(w, h)
+            .radius(COVER_RADIUS)
+            .role("img")
+            .label(label)
+            .pixels_fit(&s.images.dimmed(&pixels), SurfaceFit::Fill),
+        // Loading and failure draw the ordinary placeholder / monogram.
+        _ => tile(s, cx, path, size, label, COVER_RADIUS),
+    }
+}
+
+impl ImagesState {
+    /// The `grayscale(1) brightness(0.4)` copy of `pixels`, computed once per decoded source.
+    fn dimmed(&self, pixels: &rune::Pixels) -> rune::Pixels {
+        let signature = pixels.signature();
+        if let Some(cached) = self.dimmed.borrow().get(&signature) {
+            return cached.clone();
+        }
+        let Some((width, height, mut rgba)) = pixels.to_rgba() else {
+            return pixels.clone();
+        };
+        for px in rgba.as_chunks_mut::<4>().0 {
+            // CSS grayscale's luminance weights on the sRGB channels, then brightness(0.4).
+            let luma =
+                (0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2]))
+                    * 0.4;
+            let luma = luma.clamp(0.0, 255.0) as u8;
+            px[0] = luma;
+            px[1] = luma;
+            px[2] = luma;
+        }
+        let dimmed = rune::Pixels::from_rgba(width, height, rgba);
+        self.dimmed.borrow_mut().insert(signature, dimmed.clone());
+        dimmed
+    }
 }
 
 fn tile(
@@ -683,6 +736,27 @@ mod tests {
         assert_eq!(stats.failed, 1);
         assert_eq!(stats.loads, 0, "nothing to decode");
         assert_eq!(status(&s, MISSING), Status::Failed);
+    }
+
+    #[test]
+    fn a_missing_image_cover_is_grayed_once_per_source() {
+        let s = fixture_state();
+        let pixels = match resolve(&s, Some(GREEN), COVER.1, 1.0) {
+            Resolved::Ready(px) => px,
+            _ => panic!("green fixture did not resolve"),
+        };
+        let dimmed = s.images.dimmed(&pixels);
+        let (w, h, rgba) = dimmed.to_rgba().expect("dimmed copy is an RGBA image");
+        assert_eq!((w, h), pixels.size());
+        for px in rgba.chunks_exact(4).take(64) {
+            assert_eq!(px[0], px[1], "red == green (grayscale)");
+            assert_eq!(px[1], px[2], "green == blue (grayscale)");
+        }
+        // Dioxus `brightness-40` on top of `grayscale`: the green fixture lands dark.
+        assert!(rgba[1] < 60, "brightness(0.4): {}", rgba[1]);
+        // A focus rebuild asks again; the cached handle is reused, not rescanned.
+        let again = s.images.dimmed(&pixels);
+        assert_eq!(again.signature(), dimmed.signature(), "one copy per source");
     }
 
     #[test]
