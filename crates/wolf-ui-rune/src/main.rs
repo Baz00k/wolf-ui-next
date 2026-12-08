@@ -7,6 +7,7 @@ mod dialogs;
 mod domain;
 mod fixtures;
 mod focus;
+mod images;
 mod input;
 mod scenes;
 mod screens;
@@ -29,6 +30,7 @@ fn main() {
     let handle = app.handle();
     app.init(State::default)
         // Network, gamepad and audio start after the first frame; headless runs skip this.
+        .on_key_capture(input::on_key_capture)
         .on_ready(move |_| state::start_services(handle.clone()))
         .run();
 }
