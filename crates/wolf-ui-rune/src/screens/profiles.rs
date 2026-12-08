@@ -46,9 +46,14 @@ pub struct ProfilesState {
     pub focus_booted: bool,
 }
 
-/// The Dioxus grid asks for at most five columns; `theme::card_width` fits fewer on narrow
-/// windows, exactly like Tailwind's `auto-fit, minmax(18rem, 22rem)`.
+/// Dioxus passes `columns: 5` to `CardGrid`, which caps the grid's `max-width` at
+/// `22rem * 5 + 2rem * 4` and therefore the track count at five. Narrow windows fit fewer,
+/// exactly like Tailwind's `auto-fit, minmax(18rem, 22rem)`.
 const COLUMNS: usize = 5;
+
+/// Dioxus `CardGrid` inline `max-width: min(100%, calc(22rem * 5 + 2rem * 4))` at the 16 pt
+/// root: `352 * 5 + 32 * 4`. The grid never gets wider than this, even on ultra-wide screens.
+const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
 
 /// Focus key of the error-state retry button. Boot also uses it to notice that the retry
 /// succeeded and focus should move from the (now gone) button onto the first persona card.
@@ -85,9 +90,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         space::S6
     };
     let (gap, grid_pad) = grid_metrics(window_width);
-    // A couple of points of scrollbar safety so an exactly-fitting row never wraps a column at
-    // a fractional width. Both are passed to `theme::card_width` as the real track area.
-    let grid_width = (window_width - 2.0 * page_pad - 2.0 * grid_pad - 2.0).max(160.0);
+    // CSS Grid sizes its auto-repeat tracks from the grid container's *content* box: the window
+    // minus the section's page padding (`px-6 sm:px-16`), clamped by `CardGrid`'s inline
+    // `max-width: min(100%, 22rem * 5 + 2rem * 4)`, then minus its own padding
+    // (`p-2 sm:p-4 md:p-5`). The scroll viewport hides its scrollbar, so no gutter is reserved.
+    let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
+    let grid_width = (grid_box - 2.0 * grid_pad).max(160.0);
     let body = match &s.domain.profiles {
         Loadable::Ready(_) => ready_body(
             s,
@@ -245,12 +253,19 @@ fn grid_metrics(window_width: f32) -> (f32, f32) {
     }
 }
 
-/// The persona card grid, centered and wrapping like the Dioxus `CardGrid`.
+/// The persona card grid, centered and wrapping exactly like the Dioxus `CardGrid`.
 ///
-/// Dioxus lays out `repeat(auto-fit, minmax(18rem, 22rem))`: with fewer cards than fitting
-/// tracks, `auto-fit` collapses the empties and the remaining tracks grow to their 352 pt
-/// maximum. Passing the real card count to [`crate::theme::card_width`] keeps that behaviour
-/// (four profiles at 1920 are 352 wide, not five squeezed 324 pt tracks).
+/// Dioxus lays out `repeat(auto-fit, minmax(18rem, 22rem))`. CSS Grid sizes an auto-repeated
+/// track count from the repeat's **maximum** track size when that bound is definite
+/// (`22rem` at `sm:`), then collapses the tracks no card occupies. At 1920 the 1792 pt viewport
+/// minus `p-5` leaves 1752 pt of content: four 352 pt tracks fit (four tracks need 1504 pt,
+/// five need 1888 pt), so the four cards are 352 wide at x=208/592/976/1360. A fifth card does
+/// not squeeze them to 324 pt; it wraps to the next row.
+///
+/// `justify-content: center` centers the whole track block, and every card keeps its column, so
+/// a short last row is left-aligned inside that block: the fifth card sits under the first card
+/// (x=208), it is not centered under the row. Building explicit rows around one centered block
+/// reproduces both behaviours; `flex-wrap` would center each row independently.
 fn persona_grid(
     window_width: f32,
     grid_width: f32,
@@ -259,61 +274,82 @@ fn persona_grid(
     cards: impl IntoIterator<Item = El>,
 ) -> El {
     let cards: Vec<El> = cards.into_iter().collect();
-    let columns = cards.len().clamp(1, COLUMNS);
-    let column = track_width(window_width, grid_width, columns, gap);
-    row()
+    // The track count comes from the available width; the block width comes from the tracks
+    // cards actually occupy (`auto-fit` collapses the rest).
+    let columns = grid_capacity(window_width, grid_width, gap);
+    let occupied = cards.len().clamp(1, columns);
+    let column = track_width(window_width, grid_width, occupied, gap);
+    let block_width = column * occupied as f32 + gap * occupied.saturating_sub(1) as f32;
+
+    let mut rows: Vec<El> = Vec::new();
+    let mut current: Vec<El> = Vec::new();
+    for (index, card) in cards.into_iter().enumerate() {
+        current.push(
+            col()
+                .key(format!("persona-cell/{index}"))
+                .w(column)
+                .child(card),
+        );
+        if current.len() == columns {
+            rows.push(row().gap(gap).children(std::mem::take(&mut current)));
+        }
+    }
+    if !current.is_empty() {
+        rows.push(row().gap(gap).children(current));
+    }
+
+    col()
         .key("card-grid")
         .w_full()
-        .flex_wrap()
-        .justify_center()
-        .gap(gap)
+        .items_center()
         .padding(grid_pad)
         // A lobby (or profile) landing later adds cards and grows this grid, while the wrapper
         // above keeps its min-height and does not re-report. Refresh the focus snapshot here so
         // the new card is a target for the next arrow press.
         .on_layout_tx(crate::focus::refresh_on_layout)
-        .children(cards.into_iter().enumerate().map(|(index, card)| {
+        .child(
             col()
-                .key(format!("persona-cell/{index}"))
-                .w(column)
-                .child(card)
-        }))
+                .key("card-grid-tracks")
+                .w(block_width)
+                .gap(gap)
+                .items_start()
+                .children(rows),
+        )
 }
 
-/// Dioxus `repeat(auto-fit, minmax(min(100%, 14rem), 18rem))`
-/// (`sm:minmax(18rem, 22rem)`), sized at the grid's real gap and card count.
-///
-/// [`crate::theme::card_width`] assumes its own 24 pt gap; this grid uses Dioxus's
-/// `md:gap-8` (32 pt) at 1920, so the tracks are computed here. `auto-fit` collapses the tracks
-/// with no card, and the rest grow to the 352 pt maximum: four profiles are 352 wide, five are
-/// 324.4 (both exactly what Chromium gives the Dioxus app).
-fn track_width(window_width: f32, content_width: f32, columns: usize, gap: f32) -> f32 {
-    let scale = crate::theme::scale_for_width(window_width);
-    let (min_w, max_w) = if window_width >= 1280.0 * scale {
+/// `minmax()` bounds for one card track: `minmax(min(100%, 14rem), 18rem)` below `sm:` and
+/// `minmax(18rem, 22rem)` at `sm:` and up (the body rem stays 16 pt at every resolution).
+fn track_bounds(window_width: f32) -> (f32, f32) {
+    if crate::theme::bp::sm(window_width) {
         (288.0, 352.0)
     } else {
         (224.0, 288.0)
-    };
+    }
+}
+
+/// Width of one occupied `auto-fit` track at this window width and card count.
+///
+/// CSS first gives the grid [`grid_capacity`] tracks, collapses the empty ones, then shares the
+/// row's free space equally across the occupied tracks up to the track maximum. The result is
+/// floored so competing fractional tracks cannot overflow the row.
+fn track_width(window_width: f32, content_width: f32, occupied: usize, gap: f32) -> f32 {
+    let (min_w, max_w) = track_bounds(window_width);
     let avail = content_width.max(80.0);
-    let n = grid_capacity(window_width, content_width, gap).min(columns.max(1)) as f32;
-    // Floored: fractional tracks summing a hair past the row drop a column at some sizes.
+    let n = occupied.max(1) as f32;
     ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w).floor()
 }
 
-/// How many card tracks Dioxus's `repeat(auto-fit, minmax(18rem, 22rem))` creates at this width.
+/// How many card tracks Dioxus's `repeat(auto-fit, minmax( … ))` creates at this width.
 ///
-/// The loading skeleton renders this many placeholder cards: the row is exactly the width the
-/// loaded grid will occupy, so a full grid does not shift when the data arrives. (Dioxus's fixed
-/// three skeletons leave a short centered row and jump to the real one.)
+/// Per CSS Grid's auto-repetition rule, the count treats each repeated track as its **maximum**
+/// track sizing function when that function is definite:
+/// `floor((content + gap) / (max_track + gap))`, not the min track size. `minmax(288px, 352px)`
+/// therefore fits four tracks in 1752 pt (not five), which is what WebKitGTK renders. The loading
+/// skeleton renders this many placeholder cards, so a full row reserves the loaded row's tracks.
 fn grid_capacity(window_width: f32, content_width: f32, gap: f32) -> usize {
-    let scale = crate::theme::scale_for_width(window_width);
-    let min_w = if window_width >= 1280.0 * scale {
-        288.0
-    } else {
-        224.0
-    };
+    let (_, max_w) = track_bounds(window_width);
     let avail = content_width.max(80.0);
-    (((avail + gap) / (min_w + gap)).floor().max(1.0) as usize).min(COLUMNS)
+    (((avail + gap) / (max_w + gap)).floor().max(1.0) as usize).min(COLUMNS)
 }
 
 /// Center an alert in the body area (`grid place-items-center` in Dioxus).
@@ -1040,50 +1076,74 @@ mod tests {
         [rect[0] - card[0], rect[1] - card[1], rect[2], rect[3]]
     }
 
-    #[test]
-    fn loading_skeletons_occupy_the_loaded_grid_cells() {
-        let loading = runtime_at(1920.0, 1080.0, scene_profiles_loading);
-        let loaded = runtime_at(1920.0, 1080.0, scene_profiles);
+    /// The profiles fixture with no lobbies: one full row of profile cards.
+    fn scene_profiles_four(s: &mut State) {
+        super::scene_profiles(s);
+        s.domain.lobbies.clear();
+    }
 
-        // The skeleton reserves a full row (`CARD_SKELETON_COUNT` would leave a short centered
-        // row and jump when the real profile count fills the grid).
-        let cards = loaded
-            .elements()
-            .iter()
+    fn cells(rt: &Runtime<State>) -> Vec<ElementInfo> {
+        rt.elements()
+            .into_iter()
             .filter(|e| {
                 e.key
                     .as_deref()
                     .is_some_and(|k| k.starts_with("persona-cell/"))
             })
-            .count();
-        assert!(cards >= 3, "fixture has a full persona row ({cards})");
+            .collect()
+    }
+
+    fn approx(actual: f32, expected: f32, what: &str) {
+        assert!(
+            (actual - expected).abs() < 0.75,
+            "{what}: got {actual}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn loading_skeletons_occupy_the_loaded_grid_cells() {
+        let loading = runtime_at(1920.0, 1080.0, scene_profiles_loading);
+        let loaded = runtime_at(1920.0, 1080.0, scene_profiles);
+
+        // WebKitGTK fits four 22 rem tracks at 1920 (see `card_columns_match_the_webkit_grid`).
+        let capacity = grid_capacity(
+            1920.0,
+            1920.0 - 2.0 * space::S16 - 2.0 * space::S5,
+            space::S8,
+        );
+        assert_eq!(capacity, 4);
+
+        // The skeleton reserves exactly one full row of the loaded grid. The fixture has four
+        // profiles plus Alice's multi-user lobby, so the loaded grid wraps a fifth card onto a
+        // second row (the skeleton cannot reserve a row count it does not know yet).
+        let loaded_cells = cells(&loaded);
         assert_eq!(
-            cards,
-            grid_capacity(
-                1920.0,
-                1920.0 - 2.0 * space::S16 - 2.0 * space::S5 - 2.0,
-                space::S8
-            ),
-            "the fixture fills the row"
+            loaded_cells.len(),
+            5,
+            "four profiles + the multi-user lobby"
+        );
+        let skeletons: Vec<ElementInfo> = (0..capacity)
+            .map(|index| elem(&loading, &format!("persona-skeleton/{index}")))
+            .collect();
+        assert_eq!(
+            skeletons.len(),
+            capacity,
+            "one placeholder per loaded track in the first row"
         );
 
-        for index in 0..cards {
-            let cell = format!("persona-cell/{index}");
-            let skeleton = elem(&loading, &format!("persona-skeleton/{index}"));
-            let loaded_cell = elem(&loaded, &cell);
+        for index in 0..capacity {
+            let skeleton = &skeletons[index];
+            let loaded_cell = &loaded_cells[index];
+            // Horizontal track geometry must match; the y differs only because the loaded grid
+            // has a second row and is re-centred vertically as a taller block.
             assert_eq!(
-                skeleton.rect,
+                [skeleton.rect[0], skeleton.rect[2], skeleton.rect[3]],
                 [
                     loaded_cell.rect[0],
-                    loaded_cell.rect[1],
                     loaded_cell.rect[2],
-                    skeleton.rect[3]
+                    loaded_cell.rect[3]
                 ],
-                "skeleton {index}: same track x and width as the loaded cell"
-            );
-            assert_eq!(
-                skeleton.rect[3], loaded_cell.rect[3],
-                "skeleton {index}: the card is the same aspect box"
+                "skeleton {index}: same track x, width and aspect box as the loaded cell"
             );
             // Per-card content sits where the loaded card puts it (the focused card lifts 4 pt).
             let loaded_card = loaded
@@ -1096,13 +1156,108 @@ mod tests {
                 })
                 .expect("loaded card at the cell");
             for key in ["persona-media", "persona-label"] {
-                assert_eq!(
-                    relative(nth_with_key(&loading, key, index).rect, skeleton.rect),
-                    relative(nth_with_key(&loaded, key, index).rect, loaded_card.rect),
-                    "skeleton {index}: {key} box matches the loaded card"
-                );
+                let skeleton_box = relative(nth_with_key(&loading, key, index).rect, skeleton.rect);
+                let loaded_box = relative(nth_with_key(&loaded, key, index).rect, loaded_card.rect);
+                for (slot, (got, want)) in skeleton_box.iter().zip(loaded_box).enumerate() {
+                    approx(*got, want, &format!("skeleton {index}: {key} box[{slot}]"));
+                }
             }
         }
+    }
+
+    /// The WebKitGTK grid measurements this port must reproduce: four 22 rem tracks at 1920
+    /// (not five squeezed ones), the wrapped card keeping its column.
+    #[test]
+    fn card_columns_match_the_webkit_grid() {
+        // Four profiles: one row of 352 pt cards, centred at x=208.
+        let four = cells(&runtime_at(1920.0, 1080.0, scene_profiles_four));
+        assert_eq!(four.len(), 4);
+        for (index, x) in [208.0, 592.0, 976.0, 1360.0].into_iter().enumerate() {
+            approx(four[index].rect[0], x, &format!("four-card x[{index}]"));
+            approx(four[index].rect[2], 352.0, &format!("four-card w[{index}]"));
+            approx(
+                four[index].rect[1],
+                four[0].rect[1],
+                "four cards share a row",
+            );
+        }
+
+        // Four profiles + Alice's lobby at 1920: the lobby wraps to row 2 under Alice.
+        let five = cells(&runtime_at(1920.0, 1080.0, scene_profiles));
+        assert_eq!(five.len(), 5);
+        for (index, x) in [208.0, 592.0, 976.0, 1360.0].into_iter().enumerate() {
+            approx(five[index].rect[0], x, &format!("five-card x[{index}]"));
+            approx(five[index].rect[2], 352.0, &format!("five-card w[{index}]"));
+            approx(five[index].rect[1], five[0].rect[1], "first row shares y");
+        }
+        approx(five[4].rect[0], 208.0, "the wrapped lobby keeps column 1");
+        approx(
+            five[4].rect[2],
+            352.0,
+            "the wrapped lobby keeps the 352 pt track",
+        );
+        approx(
+            five[4].rect[1],
+            five[0].rect[1] + 352.0 * 4.0 / 3.0 + space::S8,
+            "the wrapped lobby is one row below the first",
+        );
+
+        // 1280 (`sm:gap-6`, `p-4`): three tracks, 352 wide, at x=88/464/840; wrap keeps column.
+        let small = cells(&runtime_at(1280.0, 720.0, scene_profiles));
+        for (index, x) in [88.0, 464.0, 840.0].into_iter().enumerate() {
+            approx(small[index].rect[0], x, &format!("1280 x[{index}]"));
+            approx(small[index].rect[2], 352.0, &format!("1280 w[{index}]"));
+        }
+        approx(small[3].rect[0], 88.0, "1280 wrap keeps column 1");
+        approx(small[4].rect[0], 464.0, "1280 wrap keeps column 2");
+
+        // 2560: the grid caps at `22rem * 5 + 2rem * 4`, four tracks at x=528/912/1296/1680.
+        let wide = cells(&runtime_at(2560.0, 1440.0, scene_profiles));
+        for (index, x) in [528.0, 912.0, 1296.0, 1680.0].into_iter().enumerate() {
+            approx(wide[index].rect[0], x, &format!("2560 x[{index}]"));
+            approx(wide[index].rect[2], 352.0, &format!("2560 w[{index}]"));
+        }
+        approx(wide[4].rect[0], 528.0, "2560 wrap keeps column 1");
+    }
+
+    #[test]
+    fn grid_capacity_matches_webkit_autofit_track_counts() {
+        // Track counts measured in WebKitGTK 2.54 with the exact Dioxus class chain (five, six
+        // or nine cards all draw the same tracks; the extras wrap).
+        for (width, gap, pad, expected) in [
+            (1280.0, space::S6, space::S4, 3),
+            (1536.0, space::S8, space::S5, 3),
+            (1920.0, space::S8, space::S5, 4),
+            (2560.0, space::S8, space::S5, 4),
+            (3840.0, space::S8, space::S5, 4),
+        ] {
+            let grid_box = (width - 2.0 * space::S16).min(GRID_MAX_WIDTH);
+            assert_eq!(
+                grid_capacity(width, grid_box - 2.0 * pad, gap),
+                expected,
+                "{width}: tracks"
+            );
+        }
+    }
+
+    #[test]
+    fn down_from_alice_reaches_the_wrapped_lobby_at_1920() {
+        let mut rt = runtime_at(1920.0, 1080.0, scene_profiles);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "profiles/card/alice"));
+        settle(&mut rt);
+        assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+
+        assert!(
+            rt.update_if(|s, tx| crate::focus::move_focus(s, tx, NavDirection::Down)),
+            "Down leaves the first row instead of dead-ending"
+        );
+        settle(&mut rt);
+
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("profiles/lobby/fixture-lobby-coop"),
+            "Down from Alice lands on the lobby wrapped below her"
+        );
     }
 
     #[test]

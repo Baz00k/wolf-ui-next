@@ -1074,14 +1074,22 @@ mod tests {
         assert!(wait_decoded(&rt.state, BALL), "the remote decoder finished");
         assert!(wait_decoded(&rt.state, BLUE), "the local decoder finished");
         let builds = rt.state.images.resolves.get();
-        assert_eq!(
-            apply_decodes(&mut rt, 2),
-            2,
-            "each decode completion committed the view (a bare window wake would not)"
+        let completions = apply_decodes(&mut rt, 2);
+        assert!(
+            completions >= 2,
+            "each decode completion committed the view (a bare window wake would not); \
+             got {completions}"
         );
         assert!(
             rt.state.images.resolves.get() > builds,
             "the cover view rebuilt on the completions"
+        );
+        // The real 1920 apps grid asks for a bigger cover than `COVER.1`, so the rebuilt view
+        // upgrades both decodes. Wait for that upgrade too: a later frame may replace the entry
+        // with a larger, still-pending image.
+        assert!(
+            wait_decoded(&rt.state, BALL) && wait_decoded(&rt.state, BLUE),
+            "the upgraded cover decodes finished"
         );
         assert_eq!(
             rt.state.images.dimmed.borrow().len(),

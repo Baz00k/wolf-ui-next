@@ -1081,16 +1081,21 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
 /// The app wired exactly like `main`: image decodes commit the view through
 /// `ImagesState::wake_on_load` (`state::initial_state`), not fixtures. Every icon therefore draws
 /// a placeholder first and the decoded pixels a later commit, as on a fresh launch against Wolf.
-fn decoding_runtime() -> Runtime<State> {
-    // The repro window: four persona cards fit the first grid row, so "Alice's lobby" is the
-    // first card of the second row. (At 1920 all five cards share one row.)
-    const REPRO: (f32, f32) = (1600.0, 900.0);
+/// The repro window for the decode races: `auto-fit` fits three tracks here, but these tests
+/// only care about the image commits and focus restoration, not the persona columns.
+const REPRO: (f32, f32) = (1600.0, 900.0);
+
+/// The 1920 window where Dioxus fits four 22 rem tracks, so four profiles fill row 1 and
+/// "Alice's lobby" wraps beneath Alice on row 2.
+const LOBBY_REPRO: (f32, f32) = (1920.0, 1080.0);
+
+fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
     let spec = AppSpec {
         setup: Some(crate::images::setup),
         poll: Some(crate::ui::toast::poll),
         ..AppSpec::new(
             "integration-decode",
-            REPRO,
+            size,
             State::default,
             crate::screens::view,
         )
@@ -1101,9 +1106,13 @@ fn decoding_runtime() -> Runtime<State> {
     let handle = app.handle();
     let mut rt = app
         .init(move || crate::state::initial_state(handle))
-        .headless_runtime(REPRO, Env::new(true, 1.0));
+        .headless_runtime(size, Env::new(true, 1.0));
     settle(&mut rt);
     rt
+}
+
+fn decoding_runtime() -> Runtime<State> {
+    decoding_runtime_at(REPRO)
 }
 
 fn alice_avatar_path() -> String {
@@ -1173,7 +1182,7 @@ fn land_decode(rt: &mut Runtime<State>, path: &str, bytes: Vec<u8>, expected_rea
 /// commit must not move focus or drop the layout snapshot.
 #[test]
 fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
-    let mut rt = decoding_runtime();
+    let mut rt = decoding_runtime_at(LOBBY_REPRO);
 
     // The profiles fetch lands after the skeleton's first layout.
     rt.update(|s, tx| {
@@ -1441,7 +1450,7 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
 /// Alice reaches "Alice's lobby" exactly as in Dioxus.
 #[test]
 fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
-    let mut rt = decoding_runtime();
+    let mut rt = decoding_runtime_at(LOBBY_REPRO);
     rt.update(|s, tx| {
         fixtures::fill_profiles(s);
         s.domain.lobbies.clear();

@@ -612,9 +612,12 @@ pub fn card_width_for(window_width: f32, content_width: f32, columns: usize, ite
     let items = items.max(1);
     let (gap, min_w, max_w) = card_grid_metrics(window_width);
     let avail = content_width.max(80.0);
-    let fit = ((avail + gap) / (min_w + gap)).floor().max(1.0);
-    // CSS auto-fit creates `fit` tracks, collapses the empty ones and caps every occupied
-    // track at `max_w`; occupied tracks share the row's free space up to that cap.
+    // CSS auto-repeats `minmax(min, max)` by the repeat's **max** track size when that size is
+    // definite (`treating each track as its max track sizing function if that is definite`), so
+    // `minmax(288px, 352px)` fits four tracks — not five — in 1752 pt at 1920.
+    let fit = ((avail + gap) / (max_w + gap)).floor().max(1.0);
+    // Then auto-fit collapses the tracks no item occupies; the occupied tracks share the row's
+    // free space up to `max_w`, and the leftover is centred by `justify-content: center`.
     let n = fit.min(columns as f32).min(items as f32);
     ((avail - gap * (n - 1.0)) / n)
         .min(max_w)
@@ -748,14 +751,15 @@ mod tests {
 
     #[test]
     fn card_width_collapses_empty_autofit_tracks() {
-        // 1920: profiles has 4 items and room for 5 tracks; Dioxus auto-fit collapses the empty
-        // track and every card reaches the 22 rem cap.
-        assert_eq!(card_width_for(1920.0, 1784.0, 5, 4), 352.0);
-        // With 5 items the same row has to share its width (`md:gap-8`).
-        assert_eq!(card_width_for(1920.0, 1784.0, 5, 5), 331.0);
+        // 1920: the 1752 pt grid content fits four 22 rem tracks, so every card reaches the cap
+        // and a fifth card wraps instead of squeezing the row.
+        assert_eq!(card_width_for(1920.0, 1752.0, 5, 4), 352.0);
+        assert_eq!(card_width_for(1920.0, 1752.0, 5, 5), 352.0);
         // 1280 uses `sm:gap-6`; below `sm:` the tracks are the 14–18 rem ramp.
-        assert!(card_width_for(1280.0, 1184.0, 5, 5) > 224.0);
+        assert!(card_width_for(1280.0, 1120.0, 5, 5) > 224.0);
         assert!(card_width_for(800.0, 712.0, 5, 3) <= 288.0);
+        // auto-fit still collapses to `max_w` when fewer items occupy the row.
+        assert_eq!(card_width_for(1920.0, 1752.0, 5, 2), 352.0);
     }
 
     #[test]
