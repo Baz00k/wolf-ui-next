@@ -13,6 +13,8 @@ pub enum Screen {
     ProfileApps { profile_id: String },
     Settings,
     SettingsImageUpdates,
+    /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
+    FixturesDump,
 }
 
 #[derive(Default)]

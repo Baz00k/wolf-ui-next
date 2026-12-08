@@ -15,6 +15,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
         Screen::Settings => settings::view(s, cx),
         Screen::SettingsImageUpdates => image_updates::view(s, cx),
+        Screen::FixturesDump => crate::domain::fixtures_dump::view(s, cx),
     };
     col().w_full().h_full().fill(rune::Color::BLACK).child(body).child(crate::ui::toast::viewport(s))
 }
