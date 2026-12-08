@@ -136,7 +136,11 @@ DIOXUS_APPS='sleep:6000 Enter sleep:4500'
 RUNE_APPS='sleep:6000 Down Left Left Left Enter sleep:4500'
 
 plan_for() {
+  # Parity mode (default): Rune replays the Dioxus key sequence, so any frame that differs
+  # because focus landed elsewhere is an input-parity bug, not a script quirk.
+  # GALLERY_RUNE_PLANS=1 restores the Rune-specific walks below.
   local app=$1 pass=$2
+  [ "$app" = rune ] && [ "${GALLERY_RUNE_PLANS:-0}" != 1 ] && app=dioxus
   case "$pass:$app" in
     main:dioxus)
       cat <<'EOF'
