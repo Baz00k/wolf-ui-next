@@ -27,4 +27,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.screen = Screen::FocusGrid;
         s.focus.seed("grid/card-12");
     }),
+    ("primitives", crate::ui::scene::showcase),
+    ("primitives-plain", crate::ui::scene::showcase_plain),
+    ("primitives-button", crate::ui::scene::showcase_button),
 ];

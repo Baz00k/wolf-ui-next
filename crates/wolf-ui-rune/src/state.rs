@@ -19,6 +19,8 @@ pub enum Screen {
     Images,
     /// Spatial-focus proof grid (`--scene focus-grid`). Owned by the focus agent.
     FocusGrid,
+    /// Design-system showcase (`crate::ui::scene`), scene-only.
+    Primitives,
 }
 
 #[derive(Default)]
