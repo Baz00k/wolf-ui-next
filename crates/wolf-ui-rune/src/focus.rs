@@ -145,7 +145,14 @@ impl FocusState {
 
     fn store(&mut self, elements: &[ElementInfo], now: f64) {
         self.items.clear();
-        for (index, e) in elements.iter().enumerate() {
+        // `ElementInfo::parent` indexes the tree, not this filtered slice, so ancestor walks go
+        // by the unique element path instead.
+        let by_path: HashMap<&str, usize> = elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| (element.path.as_str(), index))
+            .collect();
+        for e in elements {
             if !e.focusable || e.inert || e.exiting {
                 continue;
             }
@@ -158,7 +165,7 @@ impl FocusState {
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
-                scroll: reveal_target(elements, index, &self.scroll_margins),
+                scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
             });
         }
         // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in
@@ -393,18 +400,17 @@ pub fn set_scroll_margin(s: &mut State, viewport: impl Into<String>, margin: f32
 /// without jitter: each press asks from the element's own place, not from a stale offset.
 fn reveal_target(
     elements: &[ElementInfo],
-    index: usize,
+    by_path: &HashMap<&str, usize>,
+    element: &ElementInfo,
     margins: &HashMap<String, f32>,
 ) -> Option<ScrollTarget> {
-    let element = elements.get(index)?;
-    let mut parent = element.parent;
+    let mut path = element.path.as_str();
     let viewport = loop {
-        let p = parent?;
-        let node = elements.get(p)?;
+        path = path.rsplit_once('/')?.0;
+        let node = elements.get(*by_path.get(path)?)?;
         if node.scroll_axes[0] || node.scroll_axes[1] {
             break node;
         }
-        parent = node.parent;
     };
     let viewport_key = viewport
         .key
