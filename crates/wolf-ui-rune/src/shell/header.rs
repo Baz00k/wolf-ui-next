@@ -21,7 +21,9 @@ use super::session;
 pub fn height(screen: &Screen, scale: f32) -> f32 {
     let (pad_top, pad_bottom, title) = match screen {
         Screen::Profiles => (40.0, 16.0, 60.0),
-        Screen::ProfileApps { .. } => (40.0, 12.0, 48.0),
+        // No bottom padding below the apps title: Dioxus's apps header has none, and every
+        // point here comes straight out of the card grid's height.
+        Screen::ProfileApps { .. } => (40.0, 0.0, 48.0),
         Screen::Settings | Screen::SettingsImageUpdates => (40.0, 16.0, 48.0),
         _ => return 0.0,
     };
@@ -79,6 +81,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .color(c.foreground),
             )
             .child(el().key("shell/header/spacer").grow(1.0))
+            // Dioxus keeps the Available / A-Z segment in the apps page header, beside the
+            // session control. The body below it is only the grid, so "Applications" is never
+            // drawn twice and the grid gets the whole body height.
+            .child(crate::screens::apps::filter_control(s))
             .child(session::control(s)),
         Screen::Settings | Screen::SettingsImageUpdates => row()
             .key("shell/header/row")

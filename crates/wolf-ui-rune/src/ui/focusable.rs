@@ -8,48 +8,23 @@ use rune::{El, Tx, el};
 
 use crate::theme::{motion, palette, radius};
 
-/// A focusable wrapper around `content`. Callers size and fill it.
-pub fn focusable<S: 'static>(
-    key: impl Into<String>,
-    action_label: impl Into<String>,
-    on_press: impl Fn(&mut S) + 'static,
-    content: El,
-) -> El {
-    base(key, action_label, false)
-        .on_press(on_press)
-        .child(content)
-}
-
-/// [`focusable`] with [`Tx`].
+/// A focusable wrapper around `content` (custom rows, tiles, list items). Callers size and fill
+/// it; the press handler gets [`Tx`] for dialogs, focus moves and instant commits.
 pub fn focusable_tx<S: 'static>(
     key: impl Into<String>,
     action_label: impl Into<String>,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
     content: El,
 ) -> El {
-    base(key, action_label, false)
-        .on_press_tx(on_press)
-        .child(content)
+    base(key, action_label).on_press_tx(on_press).child(content)
 }
 
-/// A non-interactive twin: same look, no focus/press. For placeholders.
-pub fn focusable_disabled(
-    key: impl Into<String>,
-    action_label: impl Into<String>,
-    content: El,
-) -> El {
-    base(key, action_label, true)
-        .disabled(true)
-        .layer_opacity(0.5)
-        .child(content)
-}
-
-fn base(key: impl Into<String>, action_label: impl Into<String>, disabled: bool) -> El {
+fn base(key: impl Into<String>, action_label: impl Into<String>) -> El {
     let c = palette();
     el().key(key)
         .role("button")
         .label(action_label)
-        .focusable(!disabled)
+        .focusable(true)
         .focus_on_press()
         .press_on_return()
         .motion(motion::STATE)
@@ -66,10 +41,10 @@ mod tests {
     #[test]
     fn bare_focusable_is_a_button() {
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            el().size(200.0, 80.0).child(focusable(
+            el().size(200.0, 80.0).child(focusable_tx(
                 "row",
                 "Open profile",
-                |_: &mut ()| {},
+                |_: &mut (), _: &mut Tx| {},
                 el().size(100.0, 40.0),
             ))
         }

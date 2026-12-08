@@ -5,9 +5,9 @@
 //! at a 4 pt offset, a warm fill wash, a spring `press_scale`, and a keyboard/gamepad press
 //! path identical to the pointer path.
 
-use rune::{Cx, El, Tx, col, el, row, text};
+use rune::{El, Tx, el};
 
-use crate::theme::{motion, palette, radius, space, type_};
+use crate::theme::{motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
 pub fn card(key: impl Into<String>, content: El) -> El {
@@ -20,70 +20,13 @@ pub fn card(key: impl Into<String>, content: El) -> El {
         .child(content)
 }
 
-/// Card header: title, optional description and optional trailing action.
-pub fn card_header(
-    title: impl Into<String>,
-    description: Option<String>,
-    action: Option<El>,
-) -> El {
-    let c = palette();
-    let mut heading = col().key("heading").grow(1.0).min_w(0.0).gap(space::S1);
-    heading = heading.child(
-        text(title)
-            .key("title")
-            .font(type_::CARD_TITLE)
-            .color(c.card_foreground),
-    );
-    if let Some(description) = description {
-        heading = heading.child(
-            text(description)
-                .key("description")
-                .font(type_::BODY_SM)
-                .color(c.muted_foreground)
-                .wrap(),
-        );
-    }
-    let mut header = row()
-        .key("card-header")
-        .w_full()
-        .items_center()
-        .gap(space::S3)
-        .px(space::S6)
-        .py(space::S6)
-        .border_sides([0.0, 0.0, 2.0, 0.0], c.border.alpha(0.7))
-        .child(heading);
-    if let Some(action) = action {
-        header = header.child(action);
-    }
-    header
-}
-
-/// Padded card body.
-pub fn card_content(content: El) -> El {
-    el().key("card-content")
-        .w_full()
-        .px(space::S4)
-        .py(space::S4)
-        .child(content)
-}
-
-/// Card footer with the top hairline.
-pub fn card_footer(content: El) -> El {
-    let c = palette();
-    el().key("card-footer")
-        .w_full()
-        .padding(space::S4)
-        .border_sides([2.0, 0.0, 0.0, 0.0], c.border.alpha(0.7))
-        .child(content)
-}
-
 /// The focus/press behaviour shared by every grid card.
-fn trigger_base(key: impl Into<String>, action_label: impl Into<String>, disabled: bool) -> El {
+fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
     let c = palette();
     el().key(key)
         .role("button")
         .label(action_label)
-        .focusable(!disabled)
+        .focusable(true)
         .focus_on_press()
         .press_on_return()
         .motion(motion::LIFT)
@@ -107,7 +50,7 @@ pub fn card_trigger<S: 'static>(
     on_press: impl Fn(&mut S) + 'static,
     content: El,
 ) -> El {
-    trigger_base(key, action_label, false)
+    trigger_base(key, action_label)
         .on_press(on_press)
         .child(content)
 }
@@ -119,58 +62,16 @@ pub fn card_trigger_tx<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
     content: El,
 ) -> El {
-    trigger_base(key, action_label, false)
+    trigger_base(key, action_label)
         .on_press_tx(on_press)
         .child(content)
 }
 
-/// A card that cannot be pressed (loading placeholder, disabled app). Not a Tab stop.
-pub fn card_trigger_disabled(
-    key: impl Into<String>,
-    action_label: impl Into<String>,
-    content: El,
-) -> El {
-    trigger_base(key, action_label, true)
-        .disabled(true)
-        .layer_opacity(0.5)
-        .child(content)
-}
-
-/// Responsive, centered card grid: `flex-wrap` tracks sized like Dioxus's
-/// `repeat(auto-fit, minmax(min(100%, 14rem), 18rem))` / `sm:minmax(18rem, 22rem)`.
-///
-/// `columns` caps the row so it stays centered on ultra-wide screens; `fit` is accepted for
-/// parity with the Dioxus API (Rune's flex-wrap already collapses empty tracks).
-pub fn card_grid<S>(
-    cx: &mut Cx<S>,
-    columns: usize,
-    fit: bool,
-    cards: impl IntoIterator<Item = El>,
-) -> El {
-    let _ = fit;
-    let width = cx.window_size().0;
-    let column_width = crate::theme::card_width(width, columns);
-    let gap = if width >= 1280.0 {
-        space::S6
-    } else {
-        space::S4
-    };
-    row()
-        .key("card-grid")
-        .w_full()
-        .flex_wrap()
-        .justify_center()
-        .gap(gap)
-        .padding(space::S2)
-        .children(
-            cards
-                .into_iter()
-                .map(|c| col().key("cell").w(column_width).child(c)),
-        )
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::theme::space;
+    use rune::{col, row};
+
     use super::*;
 
     #[test]
@@ -179,15 +80,17 @@ mod tests {
         struct S {
             n: usize,
         }
-        fn view(_: &S, cx: &mut Cx<S>) -> El {
-            el().key("root").size(400.0, 400.0).child(card_grid(
-                cx,
-                4,
-                true,
-                (0..4).map(|i| {
-                    card_trigger(format!("card-{i}"), "Launch", |s: &mut S| s.n += 1, el())
-                }),
-            ))
+        fn view(_: &S, _cx: &mut rune::Cx<S>) -> El {
+            el().key("root")
+                .size(400.0, 400.0)
+                .child(row().w_full().gap(space::S4).children((0..4).map(|i| {
+                    col().key(format!("cell-{i}")).w(96.0).child(card_trigger(
+                        format!("card-{i}"),
+                        "Launch",
+                        |s: &mut S| s.n += 1,
+                        el(),
+                    ))
+                })))
         }
         let mut rt = rune::Runtime::new(
             S::default(),

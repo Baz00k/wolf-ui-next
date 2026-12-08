@@ -50,9 +50,11 @@ Register a scene in `src/scenes.rs` for every screen/state you build. Prefer hea
 Read the module doc comments for details; the main entry points:
 
 - **Theme** `src/theme.rs`: `theme::palette()`, `theme::type_::*`, `theme::radius::*`, `theme::space::*`,
-  `theme::motion::*`, `theme::scale(cx)`, `theme::card_width(..)`. Never hard-code colours.
-- **Primitives** `src/ui/`: `Button::new(..)` builder / `ui::button`, `ui::card*`, `ui::card_trigger*`,
-  `ui::card_grid`, `ui::badge`, `ui::dialog*` (Rune modal, traps focus, Escape closes), `ui::numpad`,
+  `theme::motion::*`, `theme::scale(cx)`, `theme::card_width(window_width, content_width, columns)`
+  (both card grids use it; pass the width the grid lays out in, not the window). Never hard-code
+  colours.
+- **Primitives** `src/ui/`: `Button::new(..)`, `ui::card*`, `ui::card_trigger*`,
+  `ui::badge`, `ui::dialog*` (Rune modal, traps focus, Escape closes), `ui::numpad`,
   `ui::progress*`, `ui::spinner`, `ui::skeleton*`, `ui::status_alert`, toasts via `s.toasts.push(..)`.
   Gotcha: `.clip_rounded(..)` on a focusable element clips its own focus ring — clip an inner child instead.
 - **Focus** `src/focus.rs`: geometric neighbour search over every focusable `key`. Give every

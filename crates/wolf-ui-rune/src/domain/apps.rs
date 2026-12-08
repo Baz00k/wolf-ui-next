@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use wolf_api::events::WolfEvent;
 use wolf_api::lobbies::Lobby;
-use wolf_api::profiles::{App, AppListResponse};
+use wolf_api::profiles::App;
 use wolf_api::types::{AppDocker, Runner};
 
 use crate::state::State;
@@ -29,17 +29,13 @@ impl AppFilter {
         }
     }
 
+    #[cfg(test)]
     pub fn next(self) -> Self {
         match self {
             Self::Available => Self::Alphabetical,
             Self::Alphabetical => Self::Available,
         }
     }
-}
-
-/// Ported from the Dioxus `filter_label` helper.
-pub fn filter_label(filter: AppFilter) -> &'static str {
-    filter.label()
 }
 
 /// What the app card shows.
@@ -123,16 +119,6 @@ pub struct AppsData {
     pub images: HashMap<String, bool>,
 }
 
-impl AppsData {
-    pub fn is_empty(&self) -> bool {
-        self.apps.is_empty()
-    }
-
-    pub fn find(&self, app_id: &str) -> Option<&App> {
-        self.apps.iter().find(|app| app.id == app_id)
-    }
-}
-
 /// Fetch a profile's apps and lobbies and check every Docker image once.
 ///
 /// Image inspection failures count as "present" so an unreachable Docker daemon never hides apps.
@@ -192,6 +178,7 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
                         .insert(profile_id, crate::domain::Loadable::Failed(message));
                 }
             }
+            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
             tx.instant();
         },
     );
@@ -222,17 +209,10 @@ pub fn refresh_apps(s: &mut State, profile_id: &str) {
                     tracing::warn!(profile_id, %message, "apps refresh failed");
                 }
             }
+            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
             tx.instant();
         },
     );
-}
-
-/// `s.domain.profile_apps` entry for `profile_id`, if ready.
-pub fn ready<'a>(s: &'a State, profile_id: &str) -> Option<&'a AppsData> {
-    s.domain
-        .profile_apps
-        .get(profile_id)
-        .and_then(|loadable| loadable.ready())
 }
 
 /// Cards for a ready apps dataset, sorted by the active filter.
@@ -413,14 +393,6 @@ pub fn runner_label(runner: &Runner) -> &'static str {
     match runner {
         Runner::Docker(_) => "Docker",
         Runner::Cmd(_) => "Process",
-    }
-}
-
-/// A profile's apps without a `ProfileListResponse` wrapper, for screens that only need the list.
-pub fn app_list_response(data: &AppsData) -> AppListResponse {
-    AppListResponse {
-        success: true,
-        apps: data.apps.clone(),
     }
 }
 

@@ -232,7 +232,7 @@ fn activate_focused_presses_the_focused_card() {
 fn no_commit_or_frame_work_when_idle() {
     // Nothing may poll or redraw while the user is not touching the app: a settled runtime
     // reports no drawn frame and no queued work.
-    let mut rt = runtime();
+    let rt = runtime();
     assert!(
         rt.wake_deadline().is_none(),
         "a settled runtime must not schedule a wake"

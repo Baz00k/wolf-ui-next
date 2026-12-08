@@ -1,5 +1,4 @@
 //! Wolf UI on Rune — spike for issue #45. See ../README.md for the agent conventions.
-#![allow(dead_code)] // spike: modules land in parallel
 
 mod api;
 mod audio;
@@ -9,6 +8,8 @@ mod fixtures;
 mod focus;
 mod images;
 mod input;
+#[cfg(test)]
+mod integration_tests;
 mod scenes;
 mod screens;
 mod shell;

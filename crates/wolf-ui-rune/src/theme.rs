@@ -45,11 +45,9 @@ pub struct Palette {
     pub primary: Color,
     pub primary_foreground: Color,
     pub secondary: Color,
-    pub secondary_foreground: Color,
     pub muted: Color,
     pub muted_foreground: Color,
     pub accent: Color,
-    pub accent_foreground: Color,
     pub destructive: Color,
     pub destructive_foreground: Color,
     pub border: Color,
@@ -87,11 +85,9 @@ impl Palette {
             primary: oklch(0.985, 0.0, 0.0),
             primary_foreground: oklch(0.08, 0.0, 0.0),
             secondary: oklch(0.2, 0.0, 0.0),
-            secondary_foreground: oklch(0.985, 0.0, 0.0),
             muted: oklch(0.18, 0.0, 0.0),
             muted_foreground: oklch(0.68, 0.0, 0.0),
             accent: oklch(0.25, 0.0, 0.0),
-            accent_foreground: oklch(0.985, 0.0, 0.0),
             destructive: oklch(0.62, 0.19, 24.0),
             destructive_foreground: oklch(0.985, 0.0, 0.0),
             border: oklcha(1.0, 0.0, 0.0, 0.15),
@@ -111,11 +107,6 @@ impl Palette {
             track: rgba(0.0, 0.0, 0.0, 0.80),
         }
     }
-
-    /// A translucent version of a token, as CSS `color-mix`/`/50` does.
-    pub fn alpha(&self, c: Color, a: f32) -> Color {
-        c.alpha(a)
-    }
 }
 
 static PALETTE: LazyLock<Palette> = LazyLock::new(Palette::wolf);
@@ -128,13 +119,10 @@ pub fn palette() -> &'static Palette {
 
 /// Corner radii: Tailwind `rounded-*` derived from `--radius: 0.5rem` (8 pt).
 pub mod radius {
-    pub const SM: f32 = 4.8;
     pub const MD: f32 = 6.4;
     pub const LG: f32 = 8.0;
     pub const XL: f32 = 11.2;
     pub const R2XL: f32 = 14.4;
-    pub const R3XL: f32 = 17.6;
-    pub const R4XL: f32 = 20.8;
     /// Fully round (badges, spinner, progress bars).
     pub const FULL: f32 = 999.0;
 }
@@ -240,20 +228,29 @@ pub fn scale<S>(cx: &mut Cx<S>) -> f32 {
     scale_for_width(cx.window_size().0)
 }
 
-/// The layout width for one grid card at this window width: Dioxus's
-/// `minmax(min(100%, 14rem), 18rem)` / `sm:minmax(18rem, 22rem)` auto-fit tracks.
-pub fn card_width(width: f32, columns: usize) -> f32 {
+/// The layout width for one wrapped card-grid track (Dioxus's
+/// `repeat(auto-fit, minmax(min(100%, 14rem), 18rem))` / `sm:minmax(18rem, 22rem)`).
+///
+/// `window_width` picks the responsive ramp; `content_width` is the width the grid actually has
+/// to lay out in, after the screen's gutters and the grid's own padding. Pass the real content
+/// width: sizing from the window overflows any screen that reserves side padding. Both the
+/// profiles and apps grids use this with their own gutters (and the same gap: 24 pt wide,
+/// 16 pt narrow), so the columns never disagree with the row they sit in.
+///
+/// The result is floored: fractional track widths sum past the available row by a rounding
+/// epsilon and drop a whole column at some sizes (800 pt did).
+pub fn card_width(window_width: f32, content_width: f32, columns: usize) -> f32 {
     let columns = columns.max(1) as f32;
-    let scale = scale_for_width(width);
-    let (pad, gap, min_w, max_w) = if width >= 1280.0 * scale {
-        (16.0, 24.0, 288.0, 352.0)
+    let scale = scale_for_width(window_width);
+    let (gap, min_w, max_w) = if window_width >= 1280.0 * scale {
+        (24.0, 288.0, 352.0)
     } else {
-        (8.0, 16.0, 224.0, 288.0)
+        (16.0, 224.0, 288.0)
     };
-    let avail = (width - 2.0 * pad).max(160.0);
+    let avail = content_width.max(80.0);
     let fit = ((avail + gap) / (min_w + gap)).floor().max(1.0);
     let n = fit.min(columns);
-    ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w)
+    ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w).floor()
 }
 
 /// Set the app's global element defaults on every frame: text colour, the focus ring, the

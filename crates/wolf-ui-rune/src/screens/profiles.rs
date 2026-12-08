@@ -85,7 +85,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let grid_width = (window_width - 2.0 * page_pad - 8.0).max(160.0);
     let body = match &s.domain.profiles {
-        Loadable::Ready(_) => ready_body(s, cx, min_height, page_pad, grid_width),
+        Loadable::Ready(_) => ready_body(s, cx, window_width, min_height, page_pad, grid_width),
         Loadable::Failed(message) => alert_body(error_alert(
             Some("Profiles unavailable".to_owned()),
             message.clone(),
@@ -93,7 +93,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )),
         // `NotLoaded` is the first frame before services start: the same skeleton state as a
         // loading fetch, exactly like Dioxus's `None` resource arm.
-        Loadable::NotLoaded | Loadable::Loading => loading_body(min_height, page_pad, grid_width),
+        Loadable::NotLoaded | Loadable::Loading => {
+            loading_body(window_width, min_height, page_pad, grid_width)
+        }
     };
 
     col()
@@ -109,12 +111,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn ready_body(
     s: &State,
     cx: &mut Cx<State>,
+    window_width: f32,
     min_height: f32,
     page_pad: f32,
     grid_width: f32,
 ) -> El {
     let Some(data) = s.domain.profiles.ready() else {
-        return loading_body(min_height, page_pad, grid_width);
+        return loading_body(window_width, min_height, page_pad, grid_width);
     };
     if !data.response.success {
         // Dioxus `ProfilesContent`: a 200 with `success: false` is still an error, no retry.
@@ -160,11 +163,11 @@ fn ready_body(
                 .justify_center()
                 .px(page_pad)
                 .py(space::S6)
-                .child(persona_grid(grid_width, cards)),
+                .child(persona_grid(window_width, grid_width, cards)),
         )
 }
 
-fn loading_body(min_height: f32, page_pad: f32, grid_width: f32) -> El {
+fn loading_body(window_width: f32, min_height: f32, page_pad: f32, grid_width: f32) -> El {
     let skeletons = (0..SKELETON_COUNT).map(|_| skeleton_card());
     col()
         .key("profiles-body")
@@ -181,24 +184,22 @@ fn loading_body(min_height: f32, page_pad: f32, grid_width: f32) -> El {
                 .justify_center()
                 .px(page_pad)
                 .py(space::S6)
-                .child(persona_grid(grid_width, skeletons)),
+                .child(persona_grid(window_width, grid_width, skeletons)),
         )
 }
 
 /// The persona card grid, centered and wrapping like the Dioxus `CardGrid`.
 ///
-/// Same column width, gap and padding as [`crate::ui::card_grid`], with two local differences:
-/// the column width is floored (a fractional width such as 250.66 pt sums past the row by a
-/// rounding epsilon and drops a whole column at 800 pt), and the cells are unkeyed (the shared
-/// helper gives every cell the key `"cell"`). Fold both back into `ui::card_grid` when the theme
-/// owner is free.
-fn persona_grid(grid_width: f32, cards: impl IntoIterator<Item = El>) -> El {
-    let gap = if grid_width >= 1280.0 {
+/// The track width comes from [`crate::theme::card_width`] with the width this screen actually
+/// has to lay out in (window minus the page gutters), so it never overflows or wraps ragged.
+/// Cells are keyed individually: the shared grid helper used to give every cell the same key.
+fn persona_grid(window_width: f32, grid_width: f32, cards: impl IntoIterator<Item = El>) -> El {
+    let gap = if window_width >= 1280.0 {
         space::S6
     } else {
         space::S4
     };
-    let column = crate::theme::card_width(grid_width, COLUMNS).floor();
+    let column = crate::theme::card_width(window_width, grid_width, COLUMNS);
     row()
         .key("card-grid")
         .w_full()
@@ -206,7 +207,12 @@ fn persona_grid(grid_width: f32, cards: impl IntoIterator<Item = El>) -> El {
         .justify_center()
         .gap(gap)
         .padding(space::S2)
-        .children(cards.into_iter().map(|card| col().w(column).child(card)))
+        .children(cards.into_iter().enumerate().map(|(index, card)| {
+            col()
+                .key(format!("persona-cell/{index}"))
+                .w(column)
+                .child(card)
+        }))
 }
 
 /// Center an alert in the body area (`grid place-items-center` in Dioxus).

@@ -6,7 +6,6 @@ use crate::ui::toast::ToastKind;
 
 pub const WOLF_SESSION_ID_ENV: &str = "WOLF_SESSION_ID";
 
-pub const SESSION_MISSING_ERROR: &str = "WOLF_SESSION_ID is not set.";
 pub const STOP_SESSION_ERROR: &str = "The session could not be ended. Try again.";
 
 /// Reads the session id through an injectable env getter so it is testable.

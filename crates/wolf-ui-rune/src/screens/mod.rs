@@ -4,8 +4,7 @@ pub mod image_updates;
 pub mod profiles;
 pub mod settings;
 
-use rune::tok::type_;
-use rune::{Cx, El, col, text};
+use rune::{Cx, El, col};
 
 use crate::domain::LobbyScope;
 use crate::state::{Screen, State};
@@ -22,9 +21,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
         Screen::FocusGrid => crate::focus::demo_view(s, cx),
         Screen::Primitives => crate::ui::scene::view(s, cx),
-        // Dialogs agent proof scene (temporary route; the shell will draw `dialogs::view` over
-        // every screen instead).
-        Screen::Dialogs => crate::dialogs::scene::scene_view(s, cx),
     };
 
     // The app frame goes around the routed body; dialogs and toasts paint above it.
@@ -50,8 +46,7 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
     if crate::dialogs::close(s, tx) {
         return true;
     }
-    if s.shell.session_dialog {
-        s.shell.session_dialog = false;
+    if crate::shell::session::close(s, tx) {
         return true;
     }
 
@@ -92,7 +87,7 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     }
     // A dialog belongs to the screen it was opened from.
     let _ = crate::dialogs::close(s, tx);
-    s.shell.session_dialog = false;
+    crate::shell::session::dismiss(s);
 
     s.screen = to;
     // Starting a screen runs the same domain work its Dioxus route did.
@@ -118,15 +113,6 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     } else {
         crate::focus::on_screen_changed(s, tx);
     }
-}
-
-/// Placeholder until a screen is implemented.
-pub fn todo_screen(name: &str) -> El {
-    col().w_full().h_full().center().child(
-        text(name.to_owned())
-            .font(type_::TITLE)
-            .color(rune::Color::WHITE),
-    )
 }
 
 #[cfg(test)]

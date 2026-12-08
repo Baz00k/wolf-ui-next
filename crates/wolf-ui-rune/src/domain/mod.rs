@@ -69,6 +69,10 @@ pub struct DomainState {
     pub pending_lobby_action: Option<PendingLobbyAction>,
     /// Docker image pulls (download / update) and their progress.
     pub pulls: ImagePullsState,
+    /// Bumped whenever data that changes an app card changes: a profile's apps response, its
+    /// lobby list, or a finished image pull. The apps screen keys its cached card view models on
+    /// it, so focus moves never rebuild the list and real changes always do.
+    pub apps_revision: u64,
     /// The Wolf UI image shown on the update screen.
     pub wolf_ui_image: Loadable<WolfUiImageState>,
     /// Bumped whenever the lobby listener is replaced, so stale tasks never write state.
@@ -90,6 +94,7 @@ impl Default for DomainState {
             pending_app_action: None,
             pending_lobby_action: None,
             pulls: ImagePullsState::default(),
+            apps_revision: 0,
             wolf_ui_image: Loadable::NotLoaded,
             lobby_generation: 0,
             lobby_task: None,
@@ -124,11 +129,13 @@ impl DomainState {
     }
 
     /// Whole-percent progress for an active pull.
+    #[cfg(test)]
     pub fn pull_progress(&self, image: &str) -> u8 {
         self.pulls.progress(image)
     }
 
     /// Latest outcome for an image, if it was ever pulled.
+    #[cfg(test)]
     pub fn pull_outcome(&self, image: &str) -> Option<PullOutcome> {
         self.pulls.outcome(image)
     }
@@ -210,6 +217,7 @@ pub fn start_lobby_listener(s: &mut State, scope: LobbyScope) {
                                 }),
                         };
                         if changed {
+                            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
                             tx.instant();
                         }
                     });
@@ -234,7 +242,8 @@ pub fn stop_lobby_listener(s: &mut State) {
     s.domain.lobby_task = None;
 }
 
-/// Bumped by [`start_lobby_listener`] / [`stop_lobby_listener`]; tests and screens can read it.
+/// Bumped by [`start_lobby_listener`] / [`stop_lobby_listener`]; read by tests.
+#[cfg(test)]
 pub fn lobby_generation(s: &State) -> u64 {
     s.domain.lobby_generation
 }

@@ -68,6 +68,7 @@ impl ImagePullsState {
         self.outcomes.get(image).copied()
     }
 
+    #[cfg(test)]
     pub fn is_active(&self) -> bool {
         !self.active.is_empty()
     }
@@ -124,6 +125,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
             if outcome.is_success() {
                 mark_pulled_everywhere(s, &task_image);
             }
+            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
             announce(s, kind, &title, outcome);
             tx.instant();
         });

@@ -10,7 +10,6 @@ use std::collections::HashMap;
 
 use wolf_api::lobbies::Lobby;
 use wolf_api::profiles::{App, AppListResponse, ProfileListResponse};
-use wolf_api::sessions::Session;
 use wolf_api::types::{AppCmd, AppCmdType, AppDocker, AppDockerType, Runner};
 
 use crate::domain::Loadable;
@@ -21,9 +20,6 @@ use crate::domain::settings::WolfUiImageState;
 use crate::state::{Screen, State};
 
 pub const PROFILES_JSON: &str = include_str!("../fixtures/profiles.json");
-pub const APPS_JSON: &str = include_str!("../fixtures/apps.json");
-pub const LOBBIES_JSON: &str = include_str!("../fixtures/lobbies.json");
-pub const SESSIONS_JSON: &str = include_str!("../fixtures/sessions.json");
 
 /// Profile protected by a PIN (`[1, 2, 3, 4]` in the dev Wolf config).
 pub const PIN_PROFILE_ID: &str = "bob";
@@ -41,11 +37,6 @@ pub const WOLF_UI_IMAGE: &str = "wolf-ui-next:dev";
 /// The live `GET /api/v1/profiles` response.
 pub fn profiles() -> ProfileListResponse {
     serde_json::from_str(PROFILES_JSON).expect("captured profiles fixture is valid")
-}
-
-/// The live `GET /api/v1/apps` response (Wolf UI + test ball), used by the update settings scene.
-pub fn apps() -> AppListResponse {
-    serde_json::from_str(APPS_JSON).expect("captured apps fixture is valid")
 }
 
 /// One profile's apps, straight from the captured profile list.
@@ -101,23 +92,6 @@ pub fn lobbies() -> Vec<Lobby> {
             stop_when_everyone_leaves: false,
         },
     ]
-}
-
-/// A session shaped like `GET /api/v1/sessions` (the live one was empty).
-pub fn session() -> Session {
-    Session {
-        aes_iv: "fixture-iv".to_string(),
-        aes_key: "fixture-key".to_string(),
-        app_id: Some(apps_for(STRESS_PROFILE_ID).apps[0].id.clone()),
-        audio_channel_count: 2,
-        client_id: Some("fixture-session-1".to_string()),
-        client_ip: "127.0.0.1".to_string(),
-        client_settings: None,
-        rtsp_fake_ip: "127.0.0.1".to_string(),
-        video_height: 1080,
-        video_refresh_rate: 60,
-        video_width: 1920,
-    }
 }
 
 /// Ready apps data for a profile, with image availability and lobbies pre-filled.
@@ -444,19 +418,6 @@ mod tests {
             profiles
                 .iter()
                 .any(|profile| profile.id == STRESS_PROFILE_ID && profile.apps.len() >= 12)
-        );
-    }
-
-    #[test]
-    fn captured_apps_fixture_contains_the_wolf_ui_launcher() {
-        let apps = apps().apps;
-
-        assert!(!apps.is_empty(), "apps fixture parsed");
-        assert!(apps.iter().any(|app| app.title == "Wolf UI"));
-        assert!(
-            apps.iter()
-                .any(|app| app.id == "378473508" || app.title == "Test ball"),
-            "the capture includes the test ball process app"
         );
     }
 

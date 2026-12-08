@@ -10,7 +10,9 @@ use crate::api::Api;
 pub enum Screen {
     #[default]
     Profiles,
-    ProfileApps { profile_id: String },
+    ProfileApps {
+        profile_id: String,
+    },
     Settings,
     SettingsImageUpdates,
     /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
@@ -21,9 +23,6 @@ pub enum Screen {
     FocusGrid,
     /// Design-system showcase (`crate::ui::scene`), scene-only.
     Primitives,
-    /// Dialog proof scenes (`--scene dialog-*`). Scene-only variant added by the dialogs agent
-    /// until the shell draws `dialogs::view` above every route; safe to remove then.
-    Dialogs,
 }
 
 #[derive(Default)]

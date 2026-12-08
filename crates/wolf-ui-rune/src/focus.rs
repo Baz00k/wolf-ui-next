@@ -101,6 +101,10 @@ pub struct FocusState {
     booted: bool,
     /// Demo scene state for the `focus-grid` scene (owned here so no other file changes for it).
     pub demo: DemoState,
+    /// How many synthetic activation keys this module has sent. A test seam: one physical
+    /// Confirm must produce exactly one, on every screen and inside dialogs.
+    #[cfg(test)]
+    pub activations: u64,
 }
 
 impl FocusState {
@@ -232,6 +236,10 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
 
     s.focus.current = Some(key);
     s.focus.activating = Some(now);
+    #[cfg(test)]
+    {
+        s.focus.activations += 1;
+    }
     // Return commits a text field; Space presses any other focused control (Rune's rule).
     let key = if tx.text_focused() {
         Key::Enter

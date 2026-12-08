@@ -38,8 +38,6 @@ pub enum ButtonSize {
     Xl,
     /// Square `sm:h-12 w-12`, round.
     IconSm,
-    /// Square `sm:h-14 w-14`, round.
-    Icon,
     /// Square `sm:h-16 w-16`, round.
     IconLg,
 }
@@ -52,7 +50,6 @@ fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle, f32, bool) {
         ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG, radius::LG, false),
         ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL, radius::LG, false),
         ButtonSize::IconSm => (48.0, 0.0, type_::BUTTON, radius::FULL, true),
-        ButtonSize::Icon => (56.0, 0.0, type_::BUTTON, radius::FULL, true),
         ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG, radius::FULL, true),
     }
 }
@@ -68,7 +65,6 @@ pub struct Button {
     autofocus: bool,
     content: Option<El>,
     font: Option<rune::TextStyle>,
-    width: Option<f32>,
     grow: bool,
 }
 
@@ -86,7 +82,6 @@ impl Button {
             autofocus: false,
             content: None,
             font: None,
-            width: None,
             grow: false,
         }
     }
@@ -136,12 +131,6 @@ impl Button {
         self
     }
 
-    /// Fixed width instead of `min-width` hugging. Use for keypads and equal action rows.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
     /// Fill the free space of a row (equal-width keypad cells).
     pub fn grow(mut self) -> Self {
         self.grow = true;
@@ -183,8 +172,6 @@ impl Button {
             b.w(height)
         } else if self.grow {
             b.grow(1.0)
-        } else if let Some(width) = self.width {
-            b.w(width)
         } else {
             b.px(pad).w_fit().min_w(height)
         };
@@ -258,15 +245,6 @@ impl Button {
     pub fn build(self) -> El {
         self.base()
     }
-}
-
-/// Shortcut for the common default-variant button.
-pub fn button<S: 'static>(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    on_press: impl Fn(&mut S) + 'static,
-) -> El {
-    Button::new(label).key(key).on_press(on_press)
 }
 
 #[cfg(test)]

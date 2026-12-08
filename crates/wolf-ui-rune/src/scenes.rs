@@ -22,7 +22,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.screen = Screen::ProfileApps {
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
-        s.focus.seed("apps/card/first");
+        s.focus.seed("apps/filter/available");
     }),
     // Touch mode: the footer keeps one tappable Back chip (apps is one level down).
     ("shell-touch", |s| {
@@ -31,7 +31,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
         crate::input::set_input_mode(s, InputMode::Touch);
-        s.focus.seed("apps/card/first");
+        s.focus.seed("apps/filter/available");
     }),
     // The End session confirmation (shell-owned dialog), for a static proof of the dialog.
     ("shell-session-dialog", |s| {
@@ -40,6 +40,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
         s.shell.session_dialog = true;
+        // Same focus path as opening it: the dialog's first layout focuses its confirm action.
+        s.shell.session_opener = Some("shell/session".to_owned());
+        s.shell.session_focus_pending = true;
         s.focus.seed("shell/session/confirm");
     }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.

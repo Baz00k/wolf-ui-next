@@ -75,10 +75,6 @@ impl Toasts {
         id
     }
 
-    pub fn dismiss(&mut self, id: u64) {
-        self.items.retain(|toast| toast.id != id);
-    }
-
     pub fn clear(&mut self) {
         self.items.clear();
     }
@@ -87,6 +83,7 @@ impl Toasts {
         &self.items
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }

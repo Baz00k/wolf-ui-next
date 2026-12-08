@@ -113,6 +113,22 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
     s.dialogs.open = Some(dialog);
 }
 
+/// The domain finished (or failed) an app action. Dioxus closes the app-actions menu at that
+/// point, success or failure, so the library is visible again with its toast. Pulls close
+/// immediately instead (`app_actions::run`), before the request resolves.
+pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id: &str) {
+    let is_the_open_one = matches!(
+        &s.dialogs.open,
+        Some(Dialog::AppActions {
+            profile_id: open_profile,
+            app_id: open_app,
+        }) if open_profile == profile_id && open_app == app_id
+    );
+    if is_the_open_one {
+        close(s, tx);
+    }
+}
+
 /// Close the open dialog; returns false if none was open. Used by Back.
 pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
     close_state(s)

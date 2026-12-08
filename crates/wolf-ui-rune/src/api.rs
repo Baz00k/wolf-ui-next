@@ -106,13 +106,6 @@ pub struct Task {
     abort: tokio::task::AbortHandle,
 }
 
-impl Task {
-    pub fn cancel(&self) {
-        self.cancel.cancel();
-        self.abort.abort();
-    }
-}
-
 impl Drop for Task {
     fn drop(&mut self) {
         self.cancel.cancel();

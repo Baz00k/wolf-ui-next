@@ -31,6 +31,10 @@ use crate::state::{Screen, State};
 pub struct ShellState {
     /// The "End session?" confirmation is open.
     pub session_dialog: bool,
+    /// Control that opened the session dialog; focus returns to it when it closes.
+    pub session_opener: Option<String>,
+    /// Focus the dialog's confirm action once it has laid out.
+    pub session_focus_pending: bool,
     /// A screen change (or the first frame) asked for focus to be resolved once the new layout
     /// exists. Navigation happens before the new elements have rects, so `focus::on_screen_changed`
     /// is applied from the shell's next layout callback instead of inside the handler.
@@ -42,6 +46,8 @@ impl Default for ShellState {
         // The first frame resolves the app's initial focus, like the Dioxus autofocus card.
         Self {
             session_dialog: false,
+            session_opener: None,
+            session_focus_pending: false,
             focus_pending: true,
         }
     }

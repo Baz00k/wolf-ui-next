@@ -12,6 +12,7 @@ pub enum Loadable<T> {
 }
 
 impl<T> Loadable<T> {
+    #[cfg(test)]
     pub fn is_not_loaded(&self) -> bool {
         matches!(self, Self::NotLoaded)
     }
@@ -20,6 +21,7 @@ impl<T> Loadable<T> {
         matches!(self, Self::Loading)
     }
 
+    #[cfg(test)]
     pub fn is_ready(&self) -> bool {
         matches!(self, Self::Ready(_))
     }
@@ -40,15 +42,12 @@ impl<T> Loadable<T> {
     }
 
     /// The error message, when failed.
+    #[cfg(test)]
     pub fn error(&self) -> Option<&str> {
         match self {
             Self::Failed(message) => Some(message),
             _ => None,
         }
-    }
-
-    pub fn get(&self) -> Option<&T> {
-        self.ready()
     }
 
     pub fn set_ready(&mut self, value: T) {
@@ -63,6 +62,7 @@ impl<T> Loadable<T> {
         *self = Self::Loading;
     }
 
+    #[cfg(test)]
     pub fn map<U>(self, map: impl FnOnce(T) -> U) -> Loadable<U> {
         match self {
             Self::NotLoaded => Loadable::NotLoaded,

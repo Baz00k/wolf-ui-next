@@ -3,21 +3,31 @@
 //! Port of `crates/wolf-ui/src/views/profiles/apps.rs`,
 //! `components/profile_apps.rs` and `components/app_card.rs` without Dioxus.
 //!
-//! The screen body renders:
+//! # The shell contract
 //!
-//! - a heading with the profile name and the Dioxus `Available` / `A-Z` filter segment,
+//! The Dioxus `AppsHeader` is the page's only top bar: Back, "Applications", the Available / A-Z
+//! filter and the End session control. The body below it has no heading of its own. This screen
+//! follows the same split: `shell::header` draws the title and this module contributes the filter
+//! ([`filter_control`]); [`view`] draws only the grid and its loading / error / empty states.
+//! That keeps "Applications" on screen once and gives the grid the whole body height.
+//!
+//! The body renders:
+//!
 //! - the loading skeleton grid, the error alert with Retry, the empty-library alert,
 //! - the responsive poster grid (`images::cover` + title + status badges + pull progress),
 //! - focusable cards keyed `apps/card/<app_id>` that open `Dialog::AppActions` on press.
 //!
-//! It does not draw the app chrome (back button, footer hints): the shell agent owns that.
 //! Sizing follows the Dioxus `CardGridViewport` rules: the column is bounded, the grid lives in
 //! one vertical scroll viewport with `scroll_margin`, and every flex column between the bounded
 //! root and the viewport has `min_h(0.0)` so focus reveal (Rune's `scroll_into_view` on the
 //! nearest viewport) actually scrolls instead of growing the page.
 //!
+//! Card view models are cached per profile / filter / domain revision, so moving focus around a
+//! loaded library never rebuilds or clones the app list.
+//!
 //! Nothing here polls or redraws while idle: all animation is Rune motion on state changes.
 
+use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
@@ -42,8 +52,6 @@ pub const SCROLL_KEY: &str = "apps/scroll";
 /// Card key prefix. Cards are `apps/card/<app_id>`.
 const CARD_PREFIX: &str = "apps/card/";
 
-const HEADING: TextStyle = TextStyle::new(48.0, 700.0).lh(52.0).tracking(-1.2);
-const HEADING_SM: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
 const CAPTION: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
 
 /// Screen-local state (stored on `State::apps` by `state.rs`).
@@ -53,22 +61,40 @@ pub struct AppsState {
     pub filter: AppFilter,
     /// Whether the first laid-out frame has placed focus (first card / seeded card / shell).
     pub booted: bool,
+    /// View models for the loaded library, reused across focus/pointer commits.
+    cards: RefCell<Option<CardCache>>,
 }
 
-/// The apps screen body.
+/// Card view models plus the inputs they were built from.
+struct CardCache {
+    profile_id: String,
+    filter: AppFilter,
+    /// `DomainState::apps_revision` when the cache was built. Any load, lobby event or finished
+    /// image pull bumps it, which is the only way the card data can change.
+    revision: u64,
+    cards: Vec<AppCardData>,
+}
+
+/// The apps screen body (grid or one of its load states, no heading).
 pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     let c = palette();
     let scale = theme::scale(cx);
-    let (column, gap, pad_x, grid_pad) = grid_layout(cx.window_size().0);
+    let window_width = cx.window_size().0;
+    let (column, gap, gutter, grid_pad) = grid_layout(window_width);
     let poster = (column, column / CARD_ASPECT);
     let grid_pad_y = space::S10 * scale;
+    // Dioxus `px-6 pt-6 sm:px-12 sm:pt-10`, then `section pt-4 sm:pt-6`. The shell already
+    // reserves the header height above this body.
+    let pad_top = if window_width >= 1280.0 {
+        space::S6 * scale
+    } else {
+        space::S4 * scale
+    };
 
     let mut boot_target = String::new();
-    let mut card_count = 0usize;
     let body = match s.domain.apps(profile_id) {
         Some(Loadable::Ready(data)) => {
             let cards = cards_for(s, profile_id, data);
-            card_count = cards.len();
             if let Some(first) = cards.first() {
                 boot_target = card_key(first);
             }
@@ -88,55 +114,16 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         _ => loading_body(column, poster, gap, grid_pad, grid_pad_y),
     };
 
-    let profile_name = s
-        .domain
-        .profiles_ready()
-        .and_then(|profiles| profiles.find(profile_id))
-        .map(|profile| profile.name.clone())
-        .unwrap_or_else(|| profile_id.to_owned());
-    let subtitle = if card_count > 0 {
-        format!("{profile_name} · {card_count} apps")
-    } else {
-        profile_name
-    };
-
-    let heading = if cx.window_size().0 < 1280.0 {
-        HEADING_SM
-    } else {
-        HEADING
-    };
-    let header = row()
-        .key("apps/header")
-        .w_full()
-        .items_end()
-        .gap(space::S4)
-        .justify_between()
-        .child(
-            col()
-                .min_w(0.0)
-                .gap(space::S1)
-                .child(text("Applications").font(heading).color(c.foreground))
-                .child(
-                    text(subtitle)
-                        .font(type_::BODY)
-                        .color(c.muted_foreground)
-                        .truncate(),
-                ),
-        )
-        .child(filter_control(s, profile_id));
-
     col()
         .key("apps/screen")
         .w_full()
-        .h_full()
-        .px(pad_x)
-        .pt(space::S10 * scale)
-        .pb(space::S6)
-        .gap(space::S5)
+        .grow(1.0)
+        .min_h(0.0)
+        .px(gutter)
+        .pt(pad_top)
         .fill(c.background)
         .on_layout_tx(move |s, _rect, tx| boot(s, tx, &boot_target))
         .on_any_press(crate::focus::refresh_on_press)
-        .child(header)
         .child(body)
 }
 
@@ -169,7 +156,9 @@ pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
 // Layout pieces
 // ---------------------------------------------------------------------------
 
-fn filter_control(s: &State, profile_id: &str) -> El {
+/// The Available / A-Z segment. It lives in the shell header (Dioxus `AppsHeader`), so the
+/// shell calls this; the screen body stays a pure grid.
+pub fn filter_control(s: &State) -> El {
     let c = palette();
     row()
         .key("apps/filter")
@@ -180,17 +169,16 @@ fn filter_control(s: &State, profile_id: &str) -> El {
         .border(1.0, c.border)
         .fill(c.card.alpha(0.7))
         .padding(space::S1)
-        .child(filter_button(s, profile_id, AppFilter::Available))
-        .child(filter_button(s, profile_id, AppFilter::Alphabetical))
+        .child(filter_button(s, AppFilter::Available))
+        .child(filter_button(s, AppFilter::Alphabetical))
 }
 
-fn filter_button(s: &State, profile_id: &str, item: AppFilter) -> El {
+fn filter_button(s: &State, item: AppFilter) -> El {
     let active = s.apps.filter == item;
     let key = match item {
         AppFilter::Available => "apps/filter/available",
         AppFilter::Alphabetical => "apps/filter/alphabetical",
     };
-    let profile = profile_id.to_owned();
     Button::new(item.label())
         .key(key)
         .variant(if active {
@@ -202,13 +190,19 @@ fn filter_button(s: &State, profile_id: &str, item: AppFilter) -> El {
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             s.apps.filter = item;
             // The Dioxus filter resets `selected_index` and focuses the first app afterwards.
-            let first = s
-                .domain
-                .apps(&profile)
-                .and_then(Loadable::ready)
-                .and_then(|data| cards_for(s, &profile, data).first().map(card_key));
-            if let Some(first) = first {
-                crate::focus::focus_key(s, tx, first);
+            let profile = match &s.screen {
+                Screen::ProfileApps { profile_id } => Some(profile_id.clone()),
+                _ => None,
+            };
+            if let Some(profile) = profile {
+                let first = s
+                    .domain
+                    .apps(&profile)
+                    .and_then(Loadable::ready)
+                    .and_then(|data| cards_for(s, &profile, data).first().map(card_key));
+                if let Some(first) = first {
+                    crate::focus::focus_key(s, tx, first);
+                }
             }
             // The Dioxus filter also brings the first row back into view.
             tx.scroll_to_instant(SCROLL_KEY, 0.0, 0.0);
@@ -243,19 +237,18 @@ fn grid_body(
 
 /// Dioxus `CardGrid` track sizing, fitted to the width the screen gutter actually leaves.
 ///
-/// `theme::card_width` assumes the grid spans the whole window (16 pt side padding); the apps
-/// screen has `sm:px-12` around it, so sizing from the raw window would overflow and wrap ragged.
-/// Same breakpoints and `minmax(18rem, 22rem)` / `minmax(min(100%,14rem), 18rem)` bounds.
+/// `theme::card_width` takes the real content width; this screen has `sm:px-12` around the grid
+/// and the grid has its own `CardGrid` padding, so both are subtracted first. Same breakpoints
+/// and `minmax(18rem, 22rem)` / `minmax(min(100%,14rem), 18rem)` bounds.
 fn grid_layout(window: f32) -> (f32, f32, f32, f32) {
     let scale = theme::scale_for_width(window);
-    let (gutter, pad, gap, min_w, max_w) = if window >= 1280.0 * scale {
-        (space::S12 * scale, space::S5, space::S8, 288.0, 352.0)
+    let (gutter, pad, gap) = if window >= 1280.0 * scale {
+        (space::S12 * scale, space::S5, space::S8)
     } else {
-        (space::S6 * scale, space::S2, space::S4, 224.0, 288.0)
+        (space::S6 * scale, space::S2, space::S4)
     };
-    let inner = (window - 2.0 * gutter - 2.0 * pad).max(120.0);
-    let columns = (((inner + gap) / (min_w + gap)).floor() as usize).clamp(1, APP_GRID_COLUMNS);
-    let column = ((inner - gap * (columns - 1) as f32) / columns as f32).clamp(min_w, max_w);
+    let content = (window - 2.0 * gutter - 2.0 * pad).max(120.0);
+    let column = theme::card_width(window, content, APP_GRID_COLUMNS);
     (column, gap, gutter, pad)
 }
 
@@ -355,18 +348,59 @@ fn card_key(card: &AppCardData) -> String {
     format!("{CARD_PREFIX}{}", card.id)
 }
 
-fn cards_for(s: &State, profile_id: &str, data: &AppsData) -> Vec<AppCardData> {
-    // The Dioxus app marks images whose latest pull succeeded as present before sorting.
-    let mut images = data.images.clone();
-    s.domain.pulls.mark_pulled(&mut images);
-    crate::domain::apps::sorted_apps(
-        profile_id,
-        data.apps.clone(),
-        &data.lobbies,
-        &images,
-        &HashMap::new(),
-        s.apps.filter,
-    )
+/// Card view models for one profile, built at most once per domain revision and filter.
+///
+/// A focus move, arrow press or pointer hover recommits this screen; without the cache every one
+/// of those commits cloned the whole `App` list (with every pipeline string) and re-sorted it.
+/// The cache key covers the two view inputs (profile, filter) and `DomainState::apps_revision`,
+/// which the domain bumps on any load, lobby event or finished image pull.
+fn cards_for<'a>(s: &'a State, profile_id: &str, data: &AppsData) -> Ref<'a, Vec<AppCardData>> {
+    let revision = s.domain.apps_revision;
+    let fresh = {
+        let cache = s.apps.cards.borrow();
+        cache.as_ref().is_some_and(|cache| {
+            cache.profile_id == profile_id
+                && cache.filter == s.apps.filter
+                && cache.revision == revision
+        })
+    };
+    if !fresh {
+        // The Dioxus app marks images whose latest pull succeeded as present before sorting.
+        let mut images = data.images.clone();
+        s.domain.pulls.mark_pulled(&mut images);
+        let cards = crate::domain::apps::sorted_apps(
+            profile_id,
+            data.apps.clone(),
+            &data.lobbies,
+            &images,
+            &HashMap::new(),
+            s.apps.filter,
+        );
+        *s.apps.cards.borrow_mut() = Some(CardCache {
+            profile_id: profile_id.to_owned(),
+            filter: s.apps.filter,
+            revision,
+            cards,
+        });
+    }
+    Ref::map(s.apps.cards.borrow(), |cache| {
+        &cache.as_ref().expect("cards were just built").cards
+    })
+}
+
+/// Test seam: the cached card buffer's address, or `None` when nothing is cached for this
+/// profile/filter/revision. Two views with no domain change must return the same address.
+#[cfg(test)]
+pub fn cached_cards_ptr(s: &State, profile_id: &str) -> Option<*const AppCardData> {
+    let cache = s.apps.cards.borrow();
+    cache
+        .as_ref()
+        .filter(|cache| {
+            cache.profile_id == profile_id
+                && cache.filter == s.apps.filter
+                && cache.revision == s.domain.apps_revision
+        })
+        .map(|cache| cache.cards.as_ptr())
 }
 
 fn app_card(
@@ -642,16 +676,16 @@ pub fn scene_pulling(s: &mut State) {
     decorate_covers(s, crate::fixtures::STRESS_PROFILE_ID);
     crate::fixtures::fill_pull(s);
     let profile_id = crate::fixtures::STRESS_PROFILE_ID;
-    let pulling = s
-        .domain
-        .apps_ready(profile_id)
-        .and_then(|data| {
-            cards_for(s, profile_id, data).into_iter().find(|card| {
+    let pulling = s.domain.apps_ready(profile_id).and_then(|data| {
+        let cards = cards_for(s, profile_id, data);
+        cards
+            .iter()
+            .find(|card| {
                 crate::domain::apps::docker_image(&card.source)
                     .is_some_and(|image| s.domain.pulls.is_pulling(image))
             })
-        })
-        .map(|card| card_key(&card));
+            .map(card_key)
+    });
     if let Some(key) = pulling {
         s.focus.seed(key);
     }
@@ -664,7 +698,7 @@ pub fn scene_scrolled(s: &mut State) {
     let last = s
         .domain
         .apps_ready(profile_id)
-        .and_then(|data| cards_for(s, profile_id, data).pop())
+        .and_then(|data| cards_for(s, profile_id, data).last().cloned())
         .map(|card| card_key(&card));
     if let Some(key) = last {
         s.focus.seed(key);
@@ -764,8 +798,8 @@ mod tests {
                 .apps_ready(fixtures::STRESS_PROFILE_ID)
                 .expect("apps fixture is ready"),
         )
-        .into_iter()
-        .map(|card| card.id)
+        .iter()
+        .map(|card| card.id.clone())
         .collect()
     }
 
@@ -868,8 +902,12 @@ mod tests {
             .expect("the grid scroll viewport exists")
             .rect;
         let card = rt.presented(&last_row_first).expect("focused card drawn").0;
+        // The focused card lifts 4 pt and grows 2 % on its spring (`focus-visible:-top-1` in
+        // Dioxus), so its drawn rect can poke a few points past the viewport edge that its
+        // layout box fits in. Allow the lift, not a card that is actually clipped.
+        let lift = 8.0;
         assert!(
-            card[1] >= viewport[1] - 0.5 && card[1] + card[3] <= viewport[1] + viewport[3] + 0.5,
+            card[1] >= viewport[1] - lift && card[1] + card[3] <= viewport[1] + viewport[3] + lift,
             "focused card {card:?} must sit inside the scroll viewport {viewport:?}"
         );
         let first_after = rt.presented(&first).expect("first card drawn").0;

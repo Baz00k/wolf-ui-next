@@ -23,17 +23,6 @@ use crate::theme::{palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 
-/// The dialog scrim: full-window, 75 % black, centered, modal and dismissible.
-pub fn dialog<S: 'static>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    dismiss: impl Fn(&mut S) + Clone + 'static,
-    body: El,
-) -> El {
-    dialog_with_footer(key, title, description, dismiss, body, None)
-}
-
 /// [`dialog`] with a pinned footer row (actions).
 pub fn dialog_with_footer<S: 'static>(
     key: impl Into<String>,
@@ -167,29 +156,6 @@ fn panel_body(
     panel
 }
 
-/// Dialog heading block for callers building their own shell.
-pub fn dialog_header(title: impl Into<String>, description: Option<String>) -> El {
-    let c = palette();
-    let mut header = col().key("dialog-header").gap(space::S1).child(
-        text(title)
-            .key("dialog-title")
-            .font(type_::DIALOG_TITLE)
-            .color(c.card_foreground)
-            .wrap(),
-    );
-    if let Some(description) = description {
-        header = header.child(
-            text(description)
-                .key("dialog-description")
-                .font(type_::LABEL)
-                .color(c.muted_foreground)
-                .text_case(rune::TextCase::Uppercase)
-                .wrap(),
-        );
-    }
-    header
-}
-
 /// Two crossed bars: an ASCII-free close glyph that needs no icon font.
 fn close_icon(color: Color) -> El {
     el().key("glyph")
@@ -224,12 +190,13 @@ mod tests {
 
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         if s.open {
-            dialog(
+            dialog_with_footer(
                 "dlg",
                 "Title",
                 None,
                 |s: &mut S| s.open = false,
                 el().size(10.0, 10.0),
+                None,
             )
         } else {
             el().key("root").size(100.0, 100.0)

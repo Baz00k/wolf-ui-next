@@ -6,8 +6,6 @@ use wolf_api::lobbies::Lobby;
 use wolf_api::profiles::ProfileListResponse;
 use wolf_api::types::Profile;
 
-use crate::api::Api;
-use crate::domain::Loadable;
 use crate::state::State;
 
 /// Shown when the profile list cannot be fetched. Same wording as the Dioxus app.
@@ -36,6 +34,7 @@ impl ProfilesData {
         &self.response.profiles
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.response.profiles.is_empty()
     }
@@ -142,24 +141,11 @@ pub fn apply_profiles_lobby_event(lobbies: &mut Vec<Lobby>, event: &WolfEvent) -
     }
 }
 
-/// Whether the API bridge is available; headless scenes and tests have none.
-pub(crate) fn api_or_none(s: &State) -> Option<Api> {
-    s.api.clone()
-}
-
-/// The profiles loadable, ready-only. Convenience for screens.
-pub fn ready(s: &State) -> Option<&ProfilesData> {
-    s.domain.profiles.ready()
-}
-
-/// The lazy list type, re-exported so screens need one import.
-pub type ProfilesLoadable = Loadable<ProfilesData>;
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use wolf_api::types::{
-        AppCmd, AppCmdType, AppDocker, AppDockerType, JoinLobbyEvent, LeaveLobbyEvent, Runner,
+        AppCmd, AppCmdType, JoinLobbyEvent, LeaveLobbyEvent, Runner,
     };
 
     #[test]
@@ -283,19 +269,5 @@ mod tests {
             started_by_profile_id: "profile-1".to_string(),
             stop_when_everyone_leaves: false,
         }
-    }
-
-    #[allow(dead_code)]
-    fn _docker_runner_compiles() -> Runner {
-        Runner::Docker(AppDocker {
-            base_create_json: None,
-            devices: Vec::new(),
-            env: Vec::new(),
-            image: String::new(),
-            mounts: Vec::new(),
-            name: String::new(),
-            ports: Vec::new(),
-            type_: AppDockerType::Docker,
-        })
     }
 }
