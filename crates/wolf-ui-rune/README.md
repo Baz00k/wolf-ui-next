@@ -44,3 +44,30 @@ It also sets up software Vulkan (lavapipe), so snapshots work without a GPU or d
 
 Register a scene in `src/scenes.rs` for every screen/state you build. Prefer headless
 `rune::Runtime` / `App::headless_runtime` tests for behaviour (focus moves, key/gamepad actions).
+
+## Building blocks available (wave 1, merged)
+
+Read the module doc comments for details; the main entry points:
+
+- **Theme** `src/theme.rs`: `theme::palette()`, `theme::type_::*`, `theme::radius::*`, `theme::space::*`,
+  `theme::motion::*`, `theme::scale(cx)`, `theme::card_width(..)`. Never hard-code colours.
+- **Primitives** `src/ui/`: `Button::new(..)` builder / `ui::button`, `ui::card*`, `ui::card_trigger*`,
+  `ui::card_grid`, `ui::badge`, `ui::dialog*` (Rune modal, traps focus, Escape closes), `ui::numpad`,
+  `ui::progress*`, `ui::spinner`, `ui::skeleton*`, `ui::status_alert`, toasts via `s.toasts.push(..)`.
+  Gotcha: `.clip_rounded(..)` on a focusable element clips its own focus ring — clip an inner child instead.
+- **Focus** `src/focus.rs`: geometric neighbour search over every focusable `key`. Give every
+  interactive element a stable, screen-scoped key (`"apps/card/<id>"`). `focus::focus_key(s, tx, key)`
+  for autofocus, `focus::on_screen_changed` after navigation, `s.focus.current()` for styling.
+- **Input** `src/input/`: keys/gamepad → `input::dispatch(Action)`; `input::input_mode(s)` →
+  `InputMode::{Keyboard, Pointer, Touch, Gamepad(GamepadFamily)}` for button-hint glyphs.
+  Don't consume Space/Enter yourself: `focus::activate_focused` synthesises Space to press controls.
+- **Domain** `src/domain/`: `Loadable<T>`, `s.domain.*`, `load_profiles`, `open_profile_apps`,
+  `close_profile_apps`, `run_app_action`, `join_lobby`, `stop_lobby`, `stop_current_session`,
+  `load_wolf_ui_image`, `update_wolf_ui_image`, `start_image_pull`; view models in `domain::apps`
+  (`AppCardData`, `app_cards`, `sorted_apps`, `app_actions`) and `domain::profiles`.
+- **Fixtures** `src/fixtures.rs`: `fixtures::fill(s)` etc. — use them in your scenes.
+- **Images** `src/images.rs`: `images::avatar(s, cx, path, images::AVATAR, label)`,
+  `images::cover(s, cx, path, images::COVER, label)`.
+- **Audio** `src/audio.rs`: `audio::play(s, Sound::..)` (input::dispatch already plays nav sounds).
+- `AppSpec` has ONE `setup` (`images::setup`) and ONE `poll` (`ui::toast::poll`) fn pointer.
+  If you need either, chain your call inside the existing function and report it.
