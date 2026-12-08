@@ -268,3 +268,27 @@ Under `/tmp/wolf-rune-proof/measure-wolf/`:
 - `probe/` — `probe-shm.c`, built binary, `results.txt` (fullscreen matrix).
 - `sway/` — secondary harness output and tables.
 - `rune-build.log`, `wolf-compositor-build.log` — image builds.
+
+## Full app under Wolf's compositor (2026-12-08, `chore/rune-rewrite-spike`)
+
+Same harness (`scripts/measure-wolf.sh`), `waylanddisplaysrc` 1920x1080@60 `render-node=software`,
+live dev Wolf API, 60 s idle on the profiles screen. Rune = integrated app (all screens, dialogs,
+gamepad, audio) with the Wolf-only feature set, fullscreen requested at runtime and sized from
+`GAMESCOPE_WIDTH/HEIGHT`. Artifacts: `/tmp/wolf-rune-proof/final/`.
+
+| metric | Dioxus + WebKitGTK | Rune |
+| --- | ---: | ---: |
+| image size | 1458 MiB | 1237 MiB |
+| release binary (stripped) | 16.9 MiB | 37.6 MiB |
+| processes / threads | 3 / 133 | 1 / 46 |
+| total PSS | 487.6 MiB | 199.1 MiB |
+| total RSS | 667.3 MiB | 204.3 MiB |
+| app idle CPU (60 s) | 0.790 s (1.32 %) | 0.029 s (0.05 %) |
+| Wolf compositor CPU while app idles | 166 % of a core | 170 % of a core |
+| launch → first visible content | 0.67 s | 1.56–1.93 s |
+| warm image rebuild after an app change | ~25 s | ~11 s |
+
+Notes: the compositor produces 60 fps regardless of the client (software path), so its CPU is
+the same for both apps once both are visible. Rune's slower first visible frame is because the
+fullscreen request is only sent from `on_ready` (Rune's `App::full_screen` does nothing on Linux)
+and Wolf's compositor only shows fullscreen toplevels; the CPU-first frame is never shown.
