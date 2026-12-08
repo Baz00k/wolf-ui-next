@@ -1,0 +1,111 @@
+//! PIN / numeric entry keypad (`crates/wolf-ui/src/components/primitives/numpad.rs`).
+//!
+//! Keys are `<prefix>-1` … `<prefix>-0`, `<prefix>-backspace`, `<prefix>-clear`, so two keypads
+//! never collide and the focus system can target digits by key.
+
+use rune::{El, col, row};
+
+use crate::theme::{space, type_};
+
+use super::button::{Button, ButtonSize, ButtonVariant};
+
+/// A 3×4 keypad: digits 1–9, Delete, 0, Clear. Digit `1` autofocuses (as in the Dioxus app).
+pub fn numpad<S: 'static>(
+    key_prefix: impl Into<String>,
+    on_digit: impl Fn(&mut S, i64) + Clone + 'static,
+    on_backspace: impl Fn(&mut S) + Clone + 'static,
+    on_clear: impl Fn(&mut S) + Clone + 'static,
+) -> El {
+    let prefix = key_prefix.into();
+    let mut pad = col()
+        .key(format!("{prefix}-numpad"))
+        .w_full()
+        .gap(space::S2);
+
+    for digits in [[1, 2, 3], [4, 5, 6], [7, 8, 9]] {
+        let mut line = row()
+            .key(format!("{prefix}-row-{}", digits[0] / 3))
+            .w_full()
+            .gap(space::S2);
+        for digit in digits {
+            line = line.child(digit_key(&prefix, digit, on_digit.clone()));
+        }
+        pad = pad.child(line);
+    }
+
+    let delete = Button::new("Delete")
+        .key(format!("{prefix}-backspace"))
+        .action_label("Delete digit")
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Lg)
+        .grow()
+        .on_press(on_backspace);
+    let clear = Button::new("Clear")
+        .key(format!("{prefix}-clear"))
+        .action_label("Clear input")
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Lg)
+        .grow()
+        .on_press(on_clear);
+
+    pad.child(
+        row()
+            .key(format!("{prefix}-row-4"))
+            .w_full()
+            .gap(space::S2)
+            .child(delete)
+            .child(digit_key(&prefix, 0, on_digit))
+            .child(clear),
+    )
+}
+
+fn digit_key<S: 'static>(prefix: &str, digit: i64, on_digit: impl Fn(&mut S, i64) + 'static) -> El {
+    Button::new(digit.to_string())
+        .key(format!("{prefix}-{digit}"))
+        .action_label(format!("Enter {digit}"))
+        .variant(ButtonVariant::Secondary)
+        .size(ButtonSize::Lg)
+        .font(type_::NUMPAD)
+        .grow()
+        .autofocus(digit == 1)
+        .on_press(move |s: &mut S| on_digit(s, digit))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numpad_builds_ten_digits_and_actions() {
+        #[derive(Default)]
+        struct S {
+            digits: Vec<i64>,
+        }
+        fn view(_: &S, _: &mut rune::Cx<S>) -> El {
+            numpad(
+                "pin",
+                |s: &mut S, d| s.digits.push(d),
+                |_s: &mut S| {},
+                |_s: &mut S| {},
+            )
+        }
+        let mut rt = rune::Runtime::new(
+            S::default(),
+            view,
+            (400.0, 500.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        for i in (1..=9).chain(0..=0) {
+            let (x, y) = rt
+                .find(&format!("pin-{i}"))
+                .unwrap_or_else(|| panic!("digit {i}"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.digits, (1..=9).chain(0..=0).collect::<Vec<i64>>());
+        assert!(rt.find("pin-backspace").is_some());
+        assert!(rt.find("pin-clear").is_some());
+    }
+}

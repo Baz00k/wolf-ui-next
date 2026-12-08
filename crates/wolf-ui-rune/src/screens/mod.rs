@@ -10,11 +10,13 @@ use rune::{Cx, El, col, text};
 use crate::state::{Screen, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    crate::theme::apply(cx);
     let body = match &s.screen {
         Screen::Profiles => profiles::view(s, cx),
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
         Screen::Settings => settings::view(s, cx),
         Screen::SettingsImageUpdates => image_updates::view(s, cx),
+        Screen::Primitives => crate::ui::scene::view(s, cx),
     };
     col().w_full().h_full().fill(rune::Color::BLACK).child(body).child(crate::ui::toast::viewport(s))
 }

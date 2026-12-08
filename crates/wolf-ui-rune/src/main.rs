@@ -24,6 +24,8 @@ fn main() {
     let spec = AppSpec {
         scenes: scenes::SCENES,
         fonts: theme::FONTS,
+        families: (theme::FAMILY, "ui-monospace"),
+        poll: Some(ui::toast::poll),
         ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, screens::view)
     };
     let app = App::new(spec);

@@ -13,6 +13,8 @@ pub enum Screen {
     ProfileApps { profile_id: String },
     Settings,
     SettingsImageUpdates,
+    /// Design-system showcase (`crate::ui::scene`), scene-only.
+    Primitives,
 }
 
 #[derive(Default)]
