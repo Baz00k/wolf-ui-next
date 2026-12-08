@@ -268,6 +268,10 @@ fn persona_grid(
         .justify_center()
         .gap(gap)
         .padding(grid_pad)
+        // A lobby (or profile) landing later adds cards and grows this grid, while the wrapper
+        // above keeps its min-height and does not re-report. Refresh the focus snapshot here so
+        // the new card is a target for the next arrow press.
+        .on_layout_tx(crate::focus::refresh_on_layout)
         .children(cards.into_iter().enumerate().map(|(index, card)| {
             col()
                 .key(format!("persona-cell/{index}"))

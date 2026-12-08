@@ -1434,3 +1434,32 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
         "a real app card holds focus"
     );
 }
+
+/// Live Wolf: the profiles list lands first and the lobby list a moment later, after the grid has
+/// laid out and taken focus. The lobby row grows the card grid but not the screen root (its
+/// wrapper has a min-height), so the focus snapshot must still learn the new card: Down from
+/// Alice reaches "Alice's lobby" exactly as in Dioxus.
+#[test]
+fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
+    let mut rt = decoding_runtime();
+    rt.update(|s, tx| {
+        fixtures::fill_profiles(s);
+        s.domain.lobbies.clear();
+        tx.instant();
+    });
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+
+    rt.update(|s, tx| {
+        s.domain.lobbies = crate::domain::profiles::multi_user_lobbies(fixtures::lobbies());
+        tx.instant();
+    });
+    settle(&mut rt);
+
+    key(&mut rt, Key::Down);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/lobby/fixture-lobby-coop"),
+        "Down reaches a lobby card that arrived after the grid settled"
+    );
+}
