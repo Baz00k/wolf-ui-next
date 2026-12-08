@@ -96,10 +96,13 @@ _BUILD_APP
 
 FROM ${BASE_APP_IMAGE} AS runtime
 
-# What Rune needs at runtime: libxkbcommon + libwayland-client (dlopened),
-# a Vulkan loader and Mesa (lavapipe/llvmpipe keeps a GPU-less host working).
-# The base-app image already ships these, but declare them so a newer image
-# does not silently lose the spike.
+# What Rune needs at runtime: libudev (gilrs), libxkbcommon + libwayland-client
+# (dlopened), a Vulkan loader and Mesa (lavapipe/llvmpipe keeps a GPU-less host
+# working). No X11, GTK, client-side-decoration, D-Bus or accessibility
+# libraries: the Wolf-only build never links or dlopens them. `ldd` on the
+# stripped binary lists only libudev, libcap, libgcc_s, libm and libc.
+# The base-app image already ships all of these, but declare them so a newer
+# image does not silently lose the spike.
 RUN <<_INSTALL_RUNTIME_DEPS
 set -e
 if command -v apt-get >/dev/null; then
