@@ -85,6 +85,15 @@ pub fn start_gamepad(handle: AppHandle<State>) {
 
 /// Window-wide key hook registered in main.rs. Return true when consumed.
 pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    // The synthetic Space/Return `focus::activate_focused` just sent comes back through this
+    // hook. Consume its latch and fall through so Rune routes it to the focused control (which
+    // presses exactly once). This is an identity match on the key, not a frame-time window: it
+    // is never OS auto-repeat (the synthetic key carries no key-up), and two real presses that
+    // arrive before the next frame both count.
+    if s.focus.take_activation_echo(&key.key) {
+        return false;
+    }
+
     // Typing and editing keys belong to a focused text field. Escape still blurs the field
     // through Rune's own handling.
     if tx.text_focused() {
@@ -113,16 +122,10 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 let _ = repeat.send(keyboard::RepeatEvent::Pressed(action));
             }
         }
-        Action::Confirm if s.focus.activation_in_flight(tx.t()) => {
-            // This is the Space that `focus::activate_focused` sent to press the focused
-            // control, passing the window hook again. Let Rune deliver it to the control; the
-            // press happens there (or a screen's own `on_key` swallows it via the same latch).
-            return false;
-        }
-        // `activate_focused` presses the focused control with a synthesised Space/Return. It
-        // returns false for that echo (and for a press that only moved focus onto the first
-        // control), which must fall through to Rune's own press routing instead of being
-        // swallowed here — otherwise Enter/Space/gamepad A never reach a control in the app.
+        // `activate_focused` presses the focused control with a synthesised Space/Return. The
+        // key we just sent already returned above, so this is always a real Confirm: dispatch it
+        // (and let Rune's own press routing handle the echo). A press that only moved focus onto
+        // the first control returns false and likewise falls through to Rune.
         Action::Confirm => return dispatch(s, tx, action),
         _ => {
             dispatch(s, tx, action);

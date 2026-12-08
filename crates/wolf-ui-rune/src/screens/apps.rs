@@ -169,10 +169,13 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .px(layout.gutter)
         .pt(pad_top)
         .fill(c.background)
-        .on_layout_tx(move |s, _rect, tx| {
+        .on_layout_tx(move |s, rect, tx| {
             // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
             crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
-            on_layout(s, tx, seed.as_deref(), &boot_target)
+            on_layout(s, tx, seed.as_deref(), &boot_target);
+            // The body's geometry changed (first layout, a new row of cards, a resize): the next
+            // arrow press must resolve from this layout, not a snapshot refreshed mid-press.
+            crate::focus::refresh_on_layout(s, rect, tx);
         })
         .on_any_press(crate::focus::refresh_on_press)
         .child(body)
@@ -901,7 +904,8 @@ pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
         _ => None,
     };
     match target {
-        Some(Some(key)) => crate::focus::focus_key(s, tx, key),
+        // The cards mount in this change's commit, after this update: keep the ask until they do.
+        Some(Some(key)) => crate::focus::request_when_shown(s, tx, key),
         Some(None) => crate::focus::on_screen_changed(s, tx),
         None => {}
     }
@@ -955,7 +959,7 @@ pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
         return;
     }
     match target {
-        Some(key) => crate::focus::focus_key(s, tx, key),
+        Some(key) => crate::focus::request_when_shown(s, tx, key),
         None => crate::focus::on_screen_changed(s, tx),
     }
 }

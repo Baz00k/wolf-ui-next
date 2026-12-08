@@ -72,6 +72,17 @@ fn gamepad_a(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
+/// One product action on the gamepad/`AppHandle::update` path, processed without advancing
+/// animation time. Two presses can arrive before the next frame steps (the gamepad reader and a
+/// background `AppHandle::update` both do this), and each one must still act; a frame-time latch
+/// cannot tell them apart from the synthetic key a single activation sends.
+fn action_now(rt: &mut Runtime<State>, action: Action) {
+    rt.update(|s, tx| {
+        input::dispatch(s, tx, action);
+    });
+    rt.frame(0.0);
+}
+
 fn back(rt: &mut Runtime<State>) {
     key(rt, Key::Escape);
 }
@@ -450,9 +461,14 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     settle(&mut rt);
                     enter(&mut rt);
                     settle(&mut rt);
+                    // The dialog starts on Cancel; this step is about the destructive action.
+                    rt.update(|s, tx| {
+                        crate::focus::focus_key(s, tx, crate::shell::session::CONFIRM_KEY);
+                    });
+                    settle(&mut rt);
                     assert_eq!(
                         focused(&rt).as_deref(),
-                        Some("shell/session/confirm"),
+                        Some(crate::shell::session::CONFIRM_KEY),
                         "the session dialog takes focus"
                     );
                 }
@@ -562,9 +578,9 @@ fn dialogs_over_real_screens_trap_and_restore_focus() {
     assert_eq!(rt.state.screen, Screen::Profiles);
 }
 
-/// The shell's End session dialog focuses its destructive action and restores the opener.
+/// The shell's End session dialog starts on Cancel and restores the opener.
 #[test]
-fn session_dialog_focuses_confirm_and_returns_to_its_opener() {
+fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     let mut rt = runtime();
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session"));
     settle(&mut rt);
@@ -573,7 +589,10 @@ fn session_dialog_focuses_confirm_and_returns_to_its_opener() {
     enter(&mut rt);
     assert!(rt.state.shell.session_dialog);
     settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("shell/session/confirm"));
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(crate::shell::session::CANCEL_KEY)
+    );
 
     back(&mut rt);
     assert!(!rt.state.shell.session_dialog);
@@ -682,18 +701,6 @@ fn focus_moves_do_not_rebuild_the_app_card_models() {
         ptr_before, ptr_after,
         "moving focus reuses the cached card list instead of cloning the apps"
     );
-}
-
-
-/// One product action on the gamepad/`AppHandle::update` path, processed without advancing
-/// animation time. Two presses can arrive before the next frame steps (the gamepad reader and a
-/// background `AppHandle::update` both do this), and each one must still act; a frame-time latch
-/// cannot tell them apart from the synthetic key a single activation sends.
-fn action_now(rt: &mut Runtime<State>, action: Action) {
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, action);
-    });
-    rt.frame(0.0);
 }
 
 /// A. PIN dialog: Enter on digit 1, Right to digit 2, Enter again. The capture tool drove these

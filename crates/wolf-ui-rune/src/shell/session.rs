@@ -3,7 +3,7 @@
 //! Port of `crates/wolf-ui/src/components/session_controls.rs`. The dialog is shell-owned state
 //! (`ShellState::session_dialog`), not one of the app-action dialogs.
 //!
-//! Matching Dioxus: `max-w-xl` card, destructive confirm autofocused, Cancel disabled while the
+//! Matching Dioxus: `max-w-xl` card, Cancel focused (the trap's first control) and disabled while the
 //! request is pending, and a failed request keeps the dialog open with an inline error alert and
 //! turns the confirm label into "Retry" (`SessionShutdownDialog`'s `failed` state).
 
@@ -15,6 +15,11 @@ use crate::theme::{palette, space};
 use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
+/// Focus key of the confirmation's dismissal. Dioxus's `ActionDialog` focuses the first control
+/// inside the trap before the confirm's `autofocus` effect runs, and that effect keeps the
+/// already-focused control, so the dialog starts on Cancel: ending the session takes a deliberate
+/// move left.
+pub const CANCEL_KEY: &str = "shell/session/cancel";
 /// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
 
@@ -84,7 +89,7 @@ pub fn dialog(s: &State) -> Option<El> {
     let confirm_label = if failed { "Retry" } else { "End session" };
 
     let cancel = Button::new("Cancel")
-        .key("shell/session/cancel")
+        .key(CANCEL_KEY)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Xl)
         .grow()
@@ -150,11 +155,11 @@ pub fn dialog(s: &State) -> Option<El> {
                     .child(confirm),
             ),
         )
-        // Focus the destructive action like the Dioxus dialog's autofocus, once layout exists.
+        // Start on Cancel like the Dioxus dialog, once layout exists.
         .on_layout_tx(|s: &mut State, _rect, tx: &mut Tx| {
             if s.shell.session_dialog && s.shell.session_focus_pending {
                 s.shell.session_focus_pending = false;
-                crate::focus::focus_key(s, tx, CONFIRM_KEY);
+                crate::focus::focus_key(s, tx, CANCEL_KEY);
             }
         }),
     )

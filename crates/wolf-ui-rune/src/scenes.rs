@@ -53,10 +53,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
         s.shell.session_dialog = true;
-        // Same focus path as opening it: the dialog's first layout focuses its confirm action.
+        // Same focus path as opening it: the dialog starts on Cancel, as its Dioxus twin does.
         s.shell.session_opener = Some("shell/session".to_owned());
         s.shell.session_focus_pending = true;
-        s.focus.seed("shell/session/confirm");
+        s.focus.seed("shell/session/cancel");
     }),
     // The same confirmation after a failed stop: inline alert, confirm reads Retry.
     ("shell-session-failed", |s| {
@@ -68,7 +68,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.shell.session_failed = true;
         s.shell.session_opener = Some("shell/session".to_owned());
         s.shell.session_focus_pending = true;
-        s.focus.seed("shell/session/confirm");
+        s.focus.seed("shell/session/cancel");
     }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.
     ("fixtures-dump", fixtures::scene_fixtures_dump),

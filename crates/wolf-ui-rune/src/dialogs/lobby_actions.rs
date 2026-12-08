@@ -88,13 +88,13 @@ fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
     if lobby.pin_required {
         s.dialogs.step = DialogStep::Pin(PinStep::Lobby(action));
         pin::clear(s);
-        tx.focus(pin::digit_key(1), true);
+        crate::focus::request(s, tx, pin::digit_key(1));
         return;
     }
     if action == LobbyAction::Stop && s.domain.profile_pin(&lobby.started_by_profile_id).is_some() {
         s.dialogs.step = DialogStep::Pin(PinStep::Owner);
         pin::clear(s);
-        tx.focus(pin::digit_key(1), true);
+        crate::focus::request(s, tx, pin::digit_key(1));
         return;
     }
     match action {
@@ -133,7 +133,7 @@ fn back_to_actions_tx(action: LobbyAction) -> impl Fn(&mut State, &mut Tx) + Clo
     move |s: &mut State, tx: &mut Tx| {
         s.dialogs.step = DialogStep::Actions;
         pin::clear(s);
-        tx.focus(focus_key_action(action), true);
+        crate::focus::request(s, tx, focus_key_action(action));
     }
 }
 

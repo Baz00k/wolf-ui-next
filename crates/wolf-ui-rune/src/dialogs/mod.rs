@@ -129,7 +129,7 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
     if let Some(key) = s.dialogs.focus_pending.clone() {
         // Post-commit focus (web `element.focus()`). The scene-only `focus_pending` above is the
         // same intent for setups that have no live `Tx` (a scene passes `Tx::default()`).
-        tx.focus(key, true);
+        crate::focus::request(s, tx, key);
     }
     s.dialogs.open = Some(dialog);
 }
@@ -227,13 +227,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
 }
 
 /// First laid-out frame of the dialog: focus the intended control with the shared focus system.
-fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.dialogs.open.is_none() {
         return;
     }
     if let Some(key) = s.dialogs.focus_pending.take() {
         crate::focus::focus_key(s, tx, key);
     }
+    // The dialog's controls have geometry now; the next arrow press resolves from this layout.
+    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
@@ -330,7 +332,7 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
                     None,
                 );
                 s.dialogs.step = DialogStep::Actions;
-                tx.focus(lobby_actions::focus_key_action(LobbyAction::Stop), true);
+                crate::focus::request(s, tx, lobby_actions::focus_key_action(LobbyAction::Stop));
             }
         }
         _ => {}
