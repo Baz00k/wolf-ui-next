@@ -1,0 +1,44 @@
+//! Wolf UI on Rune — spike for issue #45. See ../README.md for the agent conventions.
+#![allow(dead_code)] // spike: modules land in parallel
+
+mod api;
+mod audio;
+mod dialogs;
+mod domain;
+mod fixtures;
+mod focus;
+mod input;
+mod scenes;
+mod screens;
+mod state;
+mod theme;
+mod ui;
+
+use rune::{App, AppSpec};
+use state::State;
+
+fn main() {
+    init_logging();
+
+    let spec = AppSpec {
+        scenes: scenes::SCENES,
+        fonts: theme::FONTS,
+        ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, screens::view)
+    };
+    let app = App::new(spec);
+    let handle = app.handle();
+    app.init(State::default)
+        // Network, gamepad and audio start after the first frame; headless runs skip this.
+        .on_ready(move |_| state::start_services(handle.clone()))
+        .run();
+}
+
+fn init_logging() {
+    use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
+    let env_filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("wolf_ui_rune=info,wolf_api=info"));
+    tracing_subscriber::registry()
+        .with(env_filter)
+        .with(fmt::layer().with_target(true))
+        .init();
+}

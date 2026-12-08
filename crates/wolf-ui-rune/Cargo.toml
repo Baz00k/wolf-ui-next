@@ -1,0 +1,31 @@
+# Rune spike (issue #45): a standalone workspace so Rune's pinned dependency graph
+# doesn't fight Dioxus's in the main Cargo.lock.
+[workspace]
+
+[package]
+name = "wolf-ui-rune"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+wolf-api = { path = "../wolf-api" }
+gilrs = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+futures-util = "0.3"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }

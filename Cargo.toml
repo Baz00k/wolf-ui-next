@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*"]
+exclude = ["crates/wolf-ui-rune"]
 default-members = ["crates/wolf-ui"]
 resolver = "3"
 

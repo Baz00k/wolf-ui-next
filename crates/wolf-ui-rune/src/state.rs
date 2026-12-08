@@ -1,0 +1,44 @@
+//! The single app state. Each feature owns its own sub-state struct in its own module;
+//! this file only wires them together. Add fields to YOUR sub-state, not here.
+
+use rune::AppHandle;
+
+use crate::api::Api;
+
+/// Which full screen is showing. Mirrors the Dioxus app's routes.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Screen {
+    #[default]
+    Profiles,
+    ProfileApps { profile_id: String },
+    Settings,
+    SettingsImageUpdates,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// `None` in headless runs and unit tests; set by `start_services` after the first frame.
+    pub api: Option<Api>,
+    pub screen: Screen,
+    pub input: crate::input::InputState,
+    pub focus: crate::focus::FocusState,
+    pub audio: crate::audio::AudioState,
+    pub domain: crate::domain::DomainState,
+    pub profiles: crate::screens::profiles::ProfilesState,
+    pub apps: crate::screens::apps::AppsState,
+    pub settings: crate::screens::settings::SettingsState,
+    pub dialogs: crate::dialogs::DialogState,
+    pub toasts: crate::ui::toast::Toasts,
+}
+
+/// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
+pub fn start_services(handle: AppHandle<State>) {
+    let api = Api::start(handle.clone());
+    handle.update(move |s, tx| {
+        tx.instant();
+        s.api = Some(api);
+        crate::domain::on_services_started(s);
+    });
+    crate::input::start_gamepad(handle.clone());
+    crate::audio::start(handle);
+}

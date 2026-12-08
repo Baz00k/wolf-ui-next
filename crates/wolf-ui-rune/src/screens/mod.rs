@@ -1,0 +1,25 @@
+//! Root view and per-screen views. Routing = match on `State::screen`.
+pub mod apps;
+pub mod image_updates;
+pub mod profiles;
+pub mod settings;
+
+use rune::tok::type_;
+use rune::{Cx, El, col, text};
+
+use crate::state::{Screen, State};
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let body = match &s.screen {
+        Screen::Profiles => profiles::view(s, cx),
+        Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
+        Screen::Settings => settings::view(s, cx),
+        Screen::SettingsImageUpdates => image_updates::view(s, cx),
+    };
+    col().w_full().h_full().fill(rune::Color::BLACK).child(body)
+}
+
+/// Placeholder until a screen is implemented.
+pub fn todo_screen(name: &str) -> El {
+    col().w_full().h_full().center().child(text(name.to_owned()).font(type_::TITLE).color(rune::Color::WHITE))
+}
