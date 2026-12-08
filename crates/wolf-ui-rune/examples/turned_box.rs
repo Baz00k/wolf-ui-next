@@ -10,9 +10,21 @@ use rune::{App, AppSpec, Color, El, el};
 
 fn view(_: &(), _: &mut rune::Cx<()>) -> El {
     let turn = std::env::var("REPRO_ROTATE").map_or(true, |v| v != "0");
-    let bar = el().absolute(380.0, 280.0).size(200.0, 24.0).radius(12.0).fill(Color::WHITE);
+    let bar = el()
+        .absolute(380.0, 280.0)
+        .size(200.0, 24.0)
+        .radius(12.0)
+        .fill(Color::WHITE);
     let bar = if turn { bar.rotate(0.7) } else { bar };
-    el().w_full().h_full().fill(Color { r: 0.1, g: 0.1, b: 0.1, a: 1.0 }).child(bar)
+    el().w_full()
+        .h_full()
+        .fill(Color {
+            r: 0.1,
+            g: 0.1,
+            b: 0.1,
+            a: 1.0,
+        })
+        .child(bar)
 }
 
 fn main() {
@@ -22,8 +34,13 @@ fn main() {
         let mut marks = rune::marks::marks();
         marks.sort_by_key(|(_, at)| *at);
         for (name, at) in marks {
-            eprintln!("{:8.1} ms  {name}", at.saturating_duration_since(start).as_secs_f64() * 1e3);
+            eprintln!(
+                "{:8.1} ms  {name}",
+                at.saturating_duration_since(start).as_secs_f64() * 1e3
+            );
         }
     });
-    App::new(AppSpec::new("turned box", (1920.0, 1080.0), || (), view)).full_screen(true).run();
+    App::new(AppSpec::new("turned box", (1920.0, 1080.0), || (), view))
+        .full_screen(true)
+        .run();
 }

@@ -289,6 +289,94 @@ gamepad, audio) with the Wolf-only feature set, fullscreen requested at runtime 
 | warm image rebuild after an app change | ~25 s | ~11 s |
 
 Notes: the compositor produces 60 fps regardless of the client (software path), so its CPU is
-the same for both apps once both are visible. Rune's slower first visible frame is because the
-fullscreen request is only sent from `on_ready` (Rune's `App::full_screen` does nothing on Linux)
-and Wolf's compositor only shows fullscreen toplevels; the CPU-first frame is never shown.
+the same for both apps once both are visible. The launch row above is superseded by the next
+section: the diagnosis given here at first (fullscreen only requested from `on_ready`) was wrong.
+
+## Launch → first frame (2026-12-08, startup work)
+
+Same harness and compositor. Artifacts: `/tmp/wolf-rune-proof/startup/`.
+
+### What the time was spent on
+
+Timeline from `WOLF_UI_STARTUP_TRACE=5` (Rune's launch marks + ours, ms since process start) and
+`WAYLAND_DEBUG=1`, one run each (`before-trace/`, `after-trace/`, `glyphs-trace/`):
+
+| step | before (`ccdbf04`) | after |
+| --- | ---: | ---: |
+| `main` | 0.2 | 0.2–0.3 |
+| winit loop running, fonts loaded, `AppSpec::setup` done | 2.4–3.7 | 2.6–3.4 |
+| Wayland toplevel created, `set_fullscreen` + first commit (`window.native`) | 6.0–6.8 | 6.1–12.1 |
+| first view laid out (`frame.first.layout`) | 9.2–9.8 | 8.5–19.4 |
+| CPU painter: `cpu_first.needs_gpu` → frame dropped, GPU started | **9.3–10.0** | not reached |
+| CPU frame painted and attached (`frame.first.presented`) | — | **9.4–23.3** |
+| `on_ready` (services, Wolf API) | 1006 (Rune's 1 s fallback) | 9.4–23.4 |
+| profiles loaded from Wolf | 1010 | 11–34 |
+| lavapipe adapter / device | 26–30 / 53–60 | 39–84 / 72–125 |
+| GPU pipelines built, window handed to the GPU, first frame | **1316–1342** | not needed: lavapipe is software, window stays on the CPU painter (`gpu.window.software_deferred` at ~300–380) |
+| app connect → first `wl_surface.attach` (WAYLAND_DEBUG) | 1.34 s | 0.01 s |
+| `set_fullscreen` requests | 2 (creation + `on_ready`) | 1 (creation) |
+
+Process start → first frame is now ~9 ms on a quiet host (23 ms with other agents' builds
+running). The remainder of launch is the GoW entrypoint (`/entrypoint.sh` cont-init scripts →
+`startup-app.sh`, ~100–180 ms, the same base image and scripts as the Dioxus image) and ~50 ms of
+software compositing before the frame is in the output.
+
+### Root cause and fixes
+
+1. **The first frame needed the GPU.** Rune opens Linux windows on its CPU painter and paints the
+   first frame in a few ms, but that painter can't draw a *turned layer*. `El::rotate` on a
+   filled bar (the logout arrow head and the back chevron in the header, the dialog close ×) is
+   drawn as a turned layer, so Rune dropped the CPU frame and waited ~1.3 s for lavapipe to build
+   its pipelines; the window had no buffer and was not on screen. Fixed by drawing those bars as
+   round-capped `Shape` lines (`src/ui/glyph.rs`); same geometry, see
+   `/tmp/wolf-rune-proof/startup/glyphs/glyph-compare.png` (before/after crops at 2x). Now
+   nothing on the first screen needs the GPU, and on software-only hosts the app stays on the CPU
+   painter. **Rule for screens: don't `rotate` a non-`Shape` element.** On the first screen it
+   hides the window until the GPU is ready; later it makes Rune hand over to the GPU, which on a
+   software-only host keeps the previous frame on screen until lavapipe has built its pipelines
+   (~1.3 s, once). `ui::spinner` still rotates a subtree (not on the first screen; not changed
+   here, other agents own the screens).
+2. **`App::full_screen(true)` works on Wayland.** winit sends `xdg_toplevel.set_fullscreen`
+   before the first commit, and Wolf's compositor shows that first buffer. The extra
+   `tx.set_full_screen(true)` from `on_ready` (added on the wrong assumption that Rune ignores it
+   on Linux) only cost a second configure and a full repaint, so it is gone.
+
+### Launch → first visible frame, before / after / Dioxus
+
+`scripts/startup-summary.py`: five interleaved rounds (before, after, Dioxus), meter phase only (no
+`WAYLAND_DEBUG`). Raw: `/tmp/wolf-rune-proof/startup/runs/`, table
+`/tmp/wolf-rune-proof/startup/matrix-summary.md`. `docker run` → container started varied from 40 ms
+to 3.4 s during these runs (other agents were using the Docker daemon), so medians are also given
+from container start (`docker inspect .State.StartedAt`), which removes that noise.
+
+"First lit" is the harness' old metric (any pixel > 5 % grey). It counts Dioxus's **blank
+off-white GTK window** (lit fraction 1.0) shown before WebKit paints, so it is not UI. "First UI"
+is the first lit-fraction change with 0.01 % < lit < 50 % (both UIs are dark), which skips that
+flash; for Rune the two are the same frame. Frames: `first-frames-r1.png` (Dioxus flash, Dioxus
+UI, Rune first frame, Rune 22 ms later with profiles).
+
+| median of 5 (ms) | Rune before | **Rune after** | Dioxus |
+| --- | ---: | ---: | ---: |
+| `docker run` → first lit frame | 1804 | **399** | 615 (the blank window, in all 5 runs) |
+| `docker run` → first UI frame | 1804 | **399** | 1269 |
+| container start → first UI frame | 1553 | **186** | 951 |
+
+Raw values, container start → first UI frame: before 1458, 1543, 1553, 1696, 1699; after 158, 166,
+186, 221, 236; Dioxus 772, 824, 951, 1071, 1135.
+
+### Did not help / not needed
+
+- The redundant `on_ready` fullscreen request: removing it did not change visibility
+  (`nofs-trace/`); it saves one configure and one full repaint, not measurable time.
+- Deferring fonts, setup or services: all of `main` → first layout is < 10 ms; nothing to gain.
+- The first frame is the profile skeleton; profiles arrive from the Wolf API 2–10 ms after it and
+  show one compositor frame later (~20 ms). Starting the API before the first frame would only
+  race that.
+
+### Upstream
+
+Drafts in `docs/upstream-issues/` (not filed): `cpu-painter-turned-leaf-box.md` (a turned plain box
+makes the first frame wait for the GPU; repro `examples/turned_box.rs`: first frame at 1.46–1.56 s
+turned vs 24–60 ms upright under this compositor) and `cpu-first-needs-gpu-reason.md` (launch
+marks don't say which `NeedsGpu` reason caused the wait). Rune `dev` 4 commits past our pin
+(`40da3c0d`) changes neither path.
