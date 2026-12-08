@@ -79,6 +79,9 @@ const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 struct FocusItem {
     key: String,
     rect: [f32; 4],
+    /// The control's authored label. The footer shows it as the Confirm action hint, standing in
+    /// for the Dioxus `data-actions` attribute.
+    label: Option<String>,
 }
 
 #[derive(Default)]
@@ -113,6 +116,16 @@ impl FocusState {
         self.current.as_deref()
     }
 
+    /// The authored label of `key` from the last element snapshot, when it is a current focusable.
+    /// The footer uses it as the Confirm hint (Dioxus reads the same thing from `data-actions`).
+    pub fn label_of(&self, key: &str) -> Option<&str> {
+        self.items
+            .iter()
+            .find(|item| item.key == key)?
+            .label
+            .as_deref()
+    }
+
     /// Record `key` as focused without a `Tx`. For scenes (there is no frame to focus from
     /// during scene setup) and tests; the interactive path is [`focus_key`].
     pub fn seed(&mut self, key: impl Into<String>) {
@@ -141,6 +154,7 @@ impl FocusState {
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
+                label: e.label.clone(),
             });
         }
         // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in
