@@ -5,8 +5,10 @@
 
 For every `logs-<label>-<phase>/` under the given dirs prints, in ms from `docker run`:
 container started (entrypoint begins), app `main` (only with WOLF_UI_STARTUP_TRACE), Rune's
-`frame.first.presented`, and the compositor's first visible-content frame. Then the median of
-first visible content per label.
+`frame.first.presented`, the compositor's first lit frame (any pixel > 5 % grey, the harness'
+"first visible content"), and the first UI frame: the first lit-fraction change after launch with
+0.01 % < lit < 50 %, which skips a blank light window flash (both UIs are dark). Then medians per
+label, also counted from container start to factor out `docker run` overhead.
 """
 
 import datetime
@@ -44,10 +46,15 @@ for root in sys.argv[1:]:
         frames = os.path.join(root, f"frames-{label}-{phase}")
         try:
             t0 = int(open(os.path.join(logs, "app-start-ns")).read())
-            stats = json.load(open(os.path.join(frames, "stats.json")))
+            final = os.path.join(frames, "final.json")
+            stats = json.load(open(final if os.path.exists(final) else os.path.join(frames, "stats.json")))
         except (OSError, ValueError):
             continue
         content = stats.get("first_content_after_start_wall_ns")
+        ui = next(
+            (e["wall_ns"] for e in stats.get("lit_timeline_after_start", []) if 0.0001 < e["lit"] < 0.5),
+            None,
+        )
         started = started_ns(os.path.join(logs, "container-started-at"))
         main = presented = None
         try:
@@ -61,19 +68,27 @@ for root in sys.argv[1:]:
         except OSError:
             pass
         ms = lambda t: None if t is None else (t - t0) / 1e6  # noqa: E731
-        rows.append((label, phase, root, ms(started), ms(main), ms(presented), ms(content)))
+        rows.append((label, phase, root, ms(started), ms(main), ms(presented), ms(content), ms(ui)))
 
 fmt = lambda v: "-" if v is None else f"{v:7.0f}"  # noqa: E731
-print("| label | phase | run dir | container started | app main | first frame presented | first visible content |")
-print("| --- | --- | --- | ---: | ---: | ---: | ---: |")
-for label, phase, root, s, mn, p, c in rows:
-    print(f"| {label} | {phase} | {os.path.basename(root)} | {fmt(s)} | {fmt(mn)} | {fmt(p)} | {fmt(c)} |")
+print("| label | phase | run dir | container started | app main | first frame presented | first lit frame | first UI frame | UI − container start |")
+print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+for label, phase, root, s, mn, p, c, ui in rows:
+    since = None if ui is None or s is None else ui - s
+    print(f"| {label} | {phase} | {os.path.basename(root)} | {fmt(s)} | {fmt(mn)} | {fmt(p)} | {fmt(c)} | {fmt(ui)} | {fmt(since)} |")
 
 print()
-by = {}
-for label, phase, _, s, mn, p, c in rows:
+groups = {}
+for label, phase, _, s, mn, p, c, ui in rows:
+    g = groups.setdefault((label, phase), {"first lit": [], "first UI": [], "UI from container start": []})
     if c is not None:
-        by.setdefault((label, phase), []).append(c)
-for (label, phase), vals in sorted(by.items()):
-    vals.sort()
-    print(f"{label} {phase}: median {statistics.median(vals):.0f} ms, n={len(vals)}, runs " + ", ".join(f"{v:.0f}" for v in vals))
+        g["first lit"].append(c)
+    if ui is not None:
+        g["first UI"].append(ui)
+        if s is not None:
+            g["UI from container start"].append(ui - s)
+for (label, phase), g in sorted(groups.items()):
+    for name, vals in g.items():
+        if vals:
+            vals.sort()
+            print(f"{label} {phase} {name}: median {statistics.median(vals):.0f} ms (n={len(vals)}: " + ", ".join(f"{v:.0f}" for v in vals) + ")")
