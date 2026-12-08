@@ -112,7 +112,9 @@ pub fn layout(_s: &State, cx: &mut Cx<State>, content: El) -> El {
 
 /// First laid-out frame: focus the requested control, else the shared resolved focus.
 fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    if s.settings.focus_resolved {
+    // A layout report can arrive after this route was left; a stale boot must not move the next
+    // screen's focus.
+    if s.screen != Screen::SettingsImageUpdates || s.settings.focus_resolved {
         return;
     }
     s.settings.focus_resolved = true;

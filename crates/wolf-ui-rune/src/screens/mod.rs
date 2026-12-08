@@ -83,7 +83,8 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     // Remember where focus actually is before the screen changes. Pointer presses focus through
     // Rune without going through `focus::land`, so without this Back would restore the last
     // D-pad position instead of the card the user clicked. A dialog's control never becomes the
-    // screen's remembered focus.
+    // screen's remembered focus. Recorded synchronously: a deferred snapshot read would run after
+    // `s.screen` changed and file the outgoing card under the new screen.
     let over_dialog = s.dialogs.open.is_some() || s.shell.session_dialog;
     if !over_dialog
         && let Some(key) = tx
@@ -91,13 +92,17 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
             .map(str::to_owned)
             .or_else(|| s.focus.current().map(str::to_owned))
     {
-        crate::focus::focus_key(s, tx, key);
+        crate::focus::remember(s, key);
     }
     // A dialog belongs to the screen it was opened from.
     let _ = crate::dialogs::close(s, tx);
     crate::shell::session::dismiss(s);
 
     s.screen = to;
+    // The snapshot still describes the screen being left. Drop it before anything can resolve an
+    // arrow from those rects: the gamepad can deliver the next direction before the new screen
+    // has laid out (faster than `on_screen_changed` runs in the shell's first-layout hook).
+    crate::focus::invalidate_snapshot(s);
     // Starting a screen runs the same domain work its Dioxus route did.
     match &s.screen {
         Screen::ProfileApps { profile_id } => {
@@ -112,12 +117,21 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
         _ => {}
     }
 
-    // Focus for a routed screen is resolved by the shell's per-screen first-layout hook: at this
-    // point the new elements exist but have no rects, and reading the previous screen's snapshot
-    // would overwrite the remembered key. Debug scenes draw their own tree and keep this call.
+    // Focus for a routed screen is resolved here when the screen remembers the control the user
+    // came from: that needs no geometry, so the next key in a gamepad burst already continues
+    // from it and the first frame after Back shows its ring. A screen with no remembered focus
+    // (first visit) is resolved by the shell's per-screen first-layout hook: at this point the
+    // new elements exist but have no rects, and reading the previous screen's snapshot would
+    // overwrite the remembered key.
     if crate::shell::has_chrome(&s.screen) {
-        s.shell.focus_pending = true;
+        if crate::focus::has_remembered(s) {
+            s.shell.focus_pending = false;
+            crate::focus::on_screen_changed(s, tx);
+        } else {
+            s.shell.focus_pending = true;
+        }
     } else {
+        s.shell.focus_pending = false;
         crate::focus::on_screen_changed(s, tx);
     }
 }

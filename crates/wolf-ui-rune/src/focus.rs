@@ -206,7 +206,29 @@ impl FocusState {
         }
     }
 
-    fn store(&mut self, elements: &[ElementInfo], now: f64) {
+    fn store(&mut self, screen: &Screen, elements: &[ElementInfo], now: f64) {
+        // The frame that swaps screens still lists the outgoing content wrapper while that tree
+        // unmounts. Its body controls belong to the screen the user left, so only controls inside
+        // *this* screen's content wrapper (plus the shared header, footer and dialog chrome that
+        // sits outside every wrapper) are current geometry. A read that does not show this
+        // screen's wrapper at all is a delayed layout read from the screen that was left: storing
+        // it would let the next arrow resolve from controls that are gone.
+        let own_content = content_path(screen, elements);
+        let content_paths: Vec<&str> = elements
+            .iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with(crate::shell::CONTENT_PREFIX))
+            })
+            .map(|e| e.path.as_str())
+            .collect();
+        // A shell frame that does not contain this screen's wrapper at all is a delayed read
+        // from the screen that was left. A view rendered without the shell (unit tests, scenes
+        // that draw a screen body directly) has no wrapper for any screen, and is accepted.
+        if crate::shell::has_chrome(screen) && own_content.is_none() && !content_paths.is_empty() {
+            return;
+        }
         self.items.clear();
         // `ElementInfo::parent` indexes the tree, not this filtered slice, so ancestor walks go
         // by the unique element path instead.
@@ -225,6 +247,13 @@ impl FocusState {
             let Some(key) = e.key.as_deref() else {
                 continue;
             };
+            if let Some(own) = own_content
+                && content_paths
+                    .iter()
+                    .any(|content| *content != own && within_path(&e.path, content))
+            {
+                continue;
+            }
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
@@ -258,6 +287,13 @@ impl FocusState {
             .any(|i| i.key == key && (!i.inert || allow_inert))
     }
 
+    /// Drop the geometry snapshot: the elements it describes belong to a screen that is no
+    /// longer showing. Remembered focus is untouched; only the rects are.
+    fn invalidate(&mut self) {
+        self.items.clear();
+        self.snapped = false;
+    }
+
     fn first(&self, allow_inert: bool) -> Option<String> {
         self.items
             .iter()
@@ -281,11 +317,11 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
             match target {
                 Some(key) => {
                     land(s, tx, key);
-                    refresh(tx);
+                    refresh(s, tx);
                     return true;
                 }
                 None => {
-                    refresh(tx);
+                    refresh(s, tx);
                     return false;
                 }
             }
@@ -294,8 +330,8 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
 
     // No usable snapshot yet (first input after a rebuild, or focus is on a key that no longer
     // exists): resolve after this change's layout, then move in the same frame.
-    tx.read_elements(move |s: &mut State, elements, tx| {
-        s.focus.store(elements, tx.t());
+    read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+        s.focus.store(&s.screen, elements, tx.t());
         let allow_inert = !modal_open(s);
         let origin = s
             .focus
@@ -318,8 +354,8 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     s.focus.reconcile(tx);
     let Some(key) = s.focus.origin(tx) else {
         // Nothing focused: make the first candidate focusable instead of doing nothing.
-        tx.read_elements(|s: &mut State, elements, tx| {
-            s.focus.store(elements, tx.t());
+        read_elements_on_screen(s, tx, |s: &mut State, elements, tx| {
+            s.focus.store(&s.screen, elements, tx.t());
             if let Some(key) = s.focus.first(!modal_open(s)) {
                 land(s, tx, key);
             }
@@ -404,8 +440,8 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
         None if s.focus.snapped => {}
         None => {
             // No snapshot yet: the first hover of a screen resolves it after this frame's layout.
-            tx.read_elements(move |s: &mut State, elements, tx| {
-                s.focus.store(elements, tx.t());
+            read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+                s.focus.store(&s.screen, elements, tx.t());
                 let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) else {
                     return;
                 };
@@ -431,19 +467,63 @@ fn hit(items: &[FocusItem], x: f32, y: f32, allow_inert: bool) -> Option<&str> {
 }
 
 /// Call after changing `State::screen`: restores remembered focus or focuses the screen's default.
+///
+/// A screen change is also a snapshot boundary. Rune resolves a `Tx::focus` at the next commit,
+/// so a gamepad burst can deliver the next direction before the new screen has rects; resolving
+/// that direction from the previous screen's snapshot is how Back used to leave focus on the old
+/// screen's card (or the header chrome) instead of the control the user came from.
 pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
+    s.focus.invalidate();
     let remembered = s.focus.remembered.get(&screen_id(&s.screen)).cloned();
-    tx.read_elements(move |s: &mut State, elements, tx| {
-        s.focus.store(elements, tx.t());
-        let allow_inert = !modal_open(s);
-        let target = remembered
-            .filter(|key| s.focus.has(key, allow_inert))
-            .or_else(|| s.focus.first(allow_inert));
-        match target {
-            Some(key) => land(s, tx, key),
-            None => s.focus.current = None,
+    match remembered {
+        Some(key) => {
+            // Product focus is the truth and has to be right now, not a frame later: the next
+            // key (Back, then Right x3 in one burst) continues from the control the user came
+            // from. `focus_when_shown` gives Rune the focused control and its ring as soon as the
+            // screen that owns it is on screen (Dioxus' autofocus on remount), even when the
+            // grid is still loading when Back arrives.
+            s.focus.current = Some(key.clone());
+            s.focus.pending = Some(key.clone());
+            s.focus.requested_at = tx.t();
+            tx.focus_when_shown(key, true);
         }
-    });
+        // A screen with no remembered focus starts on its first candidate, which needs a
+        // laid-out frame to know.
+        None => read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+            s.focus.store(&s.screen, elements, tx.t());
+            let allow_inert = !modal_open(s);
+            match s.focus.first(allow_inert) {
+                Some(key) => land(s, tx, key),
+                None => s.focus.current = None,
+            }
+        }),
+    }
+}
+
+/// Drop the cached element geometry because the screen is changing. [`on_screen_changed`] does
+/// this itself once the new screen lays out; [`crate::screens::navigate`] calls it the moment it
+/// switches, so a direction that arrives before that layout can never resolve against the
+/// previous screen's rects.
+pub fn invalidate_snapshot(s: &mut State) {
+    s.focus.invalidate();
+}
+
+/// Whether the current screen has a remembered control to come back to. [`on_screen_changed`]
+/// resolves that without reading any geometry, so `navigate` can do it in the change that switches
+/// screens; a screen with no remembered focus needs its first laid-out frame to pick a candidate.
+pub fn has_remembered(s: &State) -> bool {
+    s.focus.remembered.contains_key(&screen_id(&s.screen))
+}
+
+/// Remember `key` as the focus to restore when the current screen is shown again, without moving
+/// focus and without touching the snapshot.
+///
+/// [`crate::screens::navigate`] records where focus actually is on the screen it is leaving: Rune
+/// can have focus a pointer-clicked card without going through [`land`]. Doing it synchronously
+/// matters — a snapshot read is deferred, and by the time that read runs the screen has already
+/// changed, so the outgoing card would be remembered under the *new* screen's slot.
+pub fn remember(s: &mut State, key: impl Into<String>) {
+    s.focus.remembered.insert(screen_id(&s.screen), key.into());
 }
 
 /// Forget the remembered focus for the current screen.
@@ -463,8 +543,8 @@ pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
         land(s, tx, key);
         return;
     }
-    tx.read_elements(move |s: &mut State, elements, tx| {
-        s.focus.store(elements, tx.t());
+    read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+        s.focus.store(&s.screen, elements, tx.t());
         let allow_inert = !modal_open(s);
         if s.focus.has(&key, allow_inert) {
             land(s, tx, key);
@@ -514,7 +594,9 @@ pub fn focus_lift(s: &State, key: &str) -> f32 {
 /// traversal is Rune's own too. Cheap: one deferred element read, only on the input that needs
 /// it, never per frame.
 pub fn refresh_snapshot(tx: &mut Tx) {
-    refresh(tx);
+    // Unscoped by design: Tab traversal is Rune's own and the debug scene that uses this never
+    // switches screens mid-change. Product screens refresh through `refresh_on_layout`.
+    tx.read_elements(|s: &mut State, elements, tx| s.focus.store(&s.screen, elements, tx.t()));
 }
 
 /// `El::on_layout_tx` observer for a structural node (the shell's content wrapper, a dialog, a
@@ -522,8 +604,8 @@ pub fn refresh_snapshot(tx: &mut Tx) {
 /// when the box actually moves or resizes, so an idle screen costs nothing, and the first arrow
 /// press after a screen switch, dialog open or data load resolves from current geometry instead of
 /// refreshing lazily and coming back empty.
-pub fn refresh_on_layout(_s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
-    refresh(tx);
+pub fn refresh_on_layout(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+    refresh(s, tx);
 }
 
 /// `El::on_any_press` observer for a screen root: a click or tap on a focusable makes it the
@@ -550,8 +632,8 @@ pub fn refresh_on_press(
         return;
     }
     let (x, y) = (p.window_x, p.window_y);
-    tx.read_elements(move |s: &mut State, elements, tx| {
-        s.focus.store(elements, tx.t());
+    read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
+        s.focus.store(&s.screen, elements, tx.t());
         let allow_inert = !modal_open(s);
         if let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) {
             s.focus.current = Some(key);
@@ -679,8 +761,28 @@ fn reveal_offset(current: f32, top: f32, size: f32, viewport: f32, margin: f32) 
     }
 }
 
-fn refresh(tx: &mut Tx) {
-    tx.read_elements(|s: &mut State, elements, tx| s.focus.store(elements, tx.t()));
+fn refresh(s: &State, tx: &mut Tx) {
+    read_elements_on_screen(s, tx, |s: &mut State, elements, tx| {
+        s.focus.store(&s.screen, elements, tx.t())
+    });
+}
+
+/// `Tx::read_elements` scoped to the screen that asked for it. The read is deferred until after
+/// the handler that asked, and that handler may itself have changed `State::screen` (navigate,
+/// Back). The elements on screen then belong to a different screen, so the callback is dropped
+/// instead of resolving focus against controls the user has already left. That is how a queued
+/// arrow, or a screen's pending autofocus, used to land on the new screen's header chrome.
+fn read_elements_on_screen(
+    s: &State,
+    tx: &mut Tx,
+    f: impl FnOnce(&mut State, &[ElementInfo], &mut Tx) + 'static,
+) {
+    let screen = screen_id(&s.screen);
+    tx.read_elements(move |s: &mut State, elements, tx| {
+        if screen_id(&s.screen) == screen {
+            f(s, elements, tx);
+        }
+    });
 }
 
 /// Whether a modal layer owns input right now. The snapshot keeps the geometry of the screen
@@ -694,6 +796,28 @@ fn screen_id(screen: &Screen) -> String {
     // `Screen` derives Debug; going through it keeps this module independent of the enum's
     // variant list while still giving each profile/settings page its own slot.
     format!("{screen:?}")
+}
+
+/// The element path of `screen`'s content wrapper (`shell/content/...`) in this element listing.
+/// Every product route draws its body inside that keyed wrapper, so its path identifies which
+/// screen a layout read's body controls belong to. Scene screens draw their own tree: no wrapper.
+fn content_path<'a>(screen: &Screen, elements: &'a [ElementInfo]) -> Option<&'a str> {
+    if !crate::shell::has_chrome(screen) {
+        return None;
+    }
+    let content = crate::shell::content_key(screen);
+    elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some(content.as_str()))
+        .map(|element| element.path.as_str())
+}
+
+/// Whether `path` is `root` or one of its descendants (element paths are `/`-joined).
+fn within_path(path: &str, root: &str) -> bool {
+    path == root
+        || (path.len() > root.len()
+            && path.starts_with(root)
+            && path.as_bytes()[root.len()] == b'/')
 }
 
 // --- Geometry: a direct port of `directionScore` / `fallbackCandidate` from the JS engine. ---

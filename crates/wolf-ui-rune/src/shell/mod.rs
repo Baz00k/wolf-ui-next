@@ -97,8 +97,9 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
     let width = cx.window_size().0;
     let header_height = header::height(&s.screen, width);
 
+    let route_key = content_key(&s.screen);
     let content = col()
-        .key(content_key(&s.screen))
+        .key(route_key.clone())
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -107,7 +108,13 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
         // A keyed node per screen: switching screens mounts a new content node, and its first
         // layout is where focus exists to be resolved. Navigation happens before the new
         // elements have rects, so this is the only hook that runs late enough.
-        .on_layout_tx(|s: &mut State, _rect: [f32; 4], tx: &mut rune::Tx| {
+        .on_layout_tx(move |s: &mut State, _rect: [f32; 4], tx: &mut rune::Tx| {
+            // A report can arrive after this route was left (the next screen's commit ran
+            // first). Resolving focus for a node that is no longer the route would hand it back
+            // to the screen the user just left.
+            if content_key(&s.screen) != route_key {
+                return;
+            }
             if s.shell.focus_pending {
                 s.shell.focus_pending = false;
                 crate::focus::on_screen_changed(s, tx);
@@ -153,9 +160,13 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
         .child(inner)
 }
 
+/// Key prefix of a route's content wrapper. The focus system also uses it to tell which screen a
+/// layout read belongs to (a read can land one change after the screen changed).
+pub(crate) const CONTENT_PREFIX: &str = "shell/content/";
+
 /// The content wrapper's key. Must change with the screen so the per-screen first-layout focus
 /// hook fires exactly once on arrival.
-fn content_key(screen: &Screen) -> String {
+pub(crate) fn content_key(screen: &Screen) -> String {
     match screen {
         Screen::Profiles => "shell/content/profiles".to_owned(),
         Screen::ProfileApps { profile_id } => format!("shell/content/apps/{profile_id}"),
