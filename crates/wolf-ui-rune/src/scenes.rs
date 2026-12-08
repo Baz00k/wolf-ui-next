@@ -5,4 +5,5 @@ use crate::state::State;
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("empty", |_| {}),
+    ("images", crate::images::demo_scene),
 ];

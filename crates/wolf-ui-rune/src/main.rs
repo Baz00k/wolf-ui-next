@@ -24,6 +24,8 @@ fn main() {
     let spec = AppSpec {
         scenes: scenes::SCENES,
         fonts: theme::FONTS,
+        // Image cache waker: decode workers wake the window when an icon is ready.
+        setup: Some(images::setup),
         ..AppSpec::new("Wolf UI", (1280.0, 720.0), State::default, screens::view)
     };
     let app = App::new(spec);
