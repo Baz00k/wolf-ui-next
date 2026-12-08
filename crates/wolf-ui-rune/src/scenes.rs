@@ -108,4 +108,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("apps-pulling", crate::screens::apps::scene_pulling),
     ("apps-scrolled", crate::screens::apps::scene_scrolled),
     ("apps-covers", crate::screens::apps::scene_covers),
+    // Dialogs agent: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
+    ("dialog-app", crate::dialogs::scene::app),
+    ("dialog-app-playing", crate::dialogs::scene::app_playing),
+    ("dialog-app-busy", crate::dialogs::scene::app_busy),
+    ("dialog-lobby", crate::dialogs::scene::lobby),
+    ("dialog-lobby-pin", crate::dialogs::scene::lobby_pin),
+    ("dialog-profile-pin", crate::dialogs::scene::profile_pin),
+    (
+        "dialog-profile-pin-wrong",
+        crate::dialogs::scene::profile_pin_wrong,
+    ),
 ];

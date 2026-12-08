@@ -21,6 +21,9 @@ pub enum Screen {
     FocusGrid,
     /// Design-system showcase (`crate::ui::scene`), scene-only.
     Primitives,
+    /// Dialog proof scenes (`--scene dialog-*`). Scene-only variant added by the dialogs agent
+    /// until the shell draws `dialogs::view` above every route; safe to remove then.
+    Dialogs,
 }
 
 #[derive(Default)]
