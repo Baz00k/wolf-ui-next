@@ -191,10 +191,18 @@ pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
             }
             handled
         }
-        // Menu (sort menu) and paging are screen-owned in the Dioxus app (a `wolf-ui-menu`
-        // event and `__wolfUiScrollPage`). The actions are wired through so screens can pick
-        // them up; until then they are deliberately silent no-ops.
-        Action::Menu | Action::PageUp | Action::PageDown => false,
+        // Menu and paging are screen-owned; only the apps screen has them (no-ops elsewhere).
+        Action::Menu | Action::PageUp | Action::PageDown => {
+            let handled = match action {
+                Action::Menu => crate::screens::apps::focus_filter(s, tx),
+                Action::PageUp => crate::screens::apps::page(s, tx, -1),
+                _ => crate::screens::apps::page(s, tx, 1),
+            };
+            if handled {
+                crate::audio::play(s, Sound::Navigate);
+            }
+            handled
+        }
     }
 }
 

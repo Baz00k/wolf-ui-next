@@ -99,4 +99,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         "settings-image-updates-failed",
         crate::screens::image_updates::scene_image_updates_failed,
     ),
+    // Apps library (apps agent): the stress profile's 12 apps plus every loadable state and a
+    // seeded scrolled grid. `apps-covers` proves the cover-image path with real fixture icons.
+    ("apps", crate::screens::apps::scene_apps),
+    ("apps-loading", crate::screens::apps::scene_loading),
+    ("apps-error", crate::screens::apps::scene_error),
+    ("apps-empty", crate::screens::apps::scene_empty),
+    ("apps-pulling", crate::screens::apps::scene_pulling),
+    ("apps-scrolled", crate::screens::apps::scene_scrolled),
+    ("apps-covers", crate::screens::apps::scene_covers),
 ];
