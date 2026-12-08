@@ -13,6 +13,7 @@ use super::{Dialog, DialogStep, PinStep, pin};
 
 const ALICE_STEAM: &str = "254488297";
 const ARCADE_02: &str = "2038674283";
+const BROKEN_PULL: &str = "1001756093";
 const COOP_LOBBY: &str = "fixture-lobby-coop";
 
 /// Empty, running and busy app action dialogs over Alice's app grid.
@@ -28,6 +29,37 @@ pub fn app(s: &mut State) {
     rune::scene_focus("dialog/app/start", true);
 }
 
+/// The co-op branch: the "Protect lobby?" question.
+pub fn app_protect(s: &mut State) {
+    apps_base(s, fixtures::ALICE_PROFILE_ID);
+    open(
+        s,
+        Dialog::AppActions {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+            app_id: ALICE_STEAM.to_string(),
+        },
+    );
+    s.dialogs.step = DialogStep::ProtectCoop;
+    s.dialogs.focus_pending = Some("dialog/protect/no".to_string());
+    rune::scene_focus("dialog/protect/no", true);
+}
+
+/// The co-op branch: "Choose lobby PIN" with two digits entered.
+pub fn app_coop_pin(s: &mut State) {
+    apps_base(s, fixtures::ALICE_PROFILE_ID);
+    open(
+        s,
+        Dialog::AppActions {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+            app_id: ALICE_STEAM.to_string(),
+        },
+    );
+    s.dialogs.step = DialogStep::Pin(PinStep::Coop);
+    s.dialogs.pin = vec![1, 2];
+    s.dialogs.focus_pending = Some(pin::digit_key(3));
+    rune::scene_focus(pin::digit_key(3), true);
+}
+
 pub fn app_playing(s: &mut State) {
     apps_base(s, fixtures::STRESS_PROFILE_ID);
     open(
@@ -38,6 +70,19 @@ pub fn app_playing(s: &mut State) {
         },
     );
     rune::scene_focus("dialog/app/connect", true);
+}
+
+/// The not-installed case: only Download is offered.
+pub fn app_missing(s: &mut State) {
+    apps_base(s, fixtures::ALICE_PROFILE_ID);
+    open(
+        s,
+        Dialog::AppActions {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+            app_id: BROKEN_PULL.to_string(),
+        },
+    );
+    rune::scene_focus("dialog/app/download", true);
 }
 
 pub fn app_busy(s: &mut State) {
@@ -70,6 +115,23 @@ pub fn lobby(s: &mut State) {
     rune::scene_focus("dialog/lobby/join", true);
 }
 
+/// A lobby action in flight: Join's row spins and every row is disabled.
+pub fn lobby_busy(s: &mut State) {
+    profiles_base(s);
+    open(
+        s,
+        Dialog::LobbyActions {
+            lobby_id: COOP_LOBBY.to_string(),
+        },
+    );
+    s.domain.pending_lobby_action = Some(crate::domain::PendingLobbyAction {
+        lobby_id: COOP_LOBBY.to_string(),
+        action: LobbyAction::Join,
+    });
+    s.dialogs.focus_pending = Some("dialog/lobby/stop".to_string());
+    rune::scene_focus("dialog/lobby/stop", true);
+}
+
 /// A PIN-protected lobby in its join-PIN step with two digits entered.
 pub fn lobby_pin(s: &mut State) {
     profiles_base(s);
@@ -100,19 +162,16 @@ pub fn profile_pin(s: &mut State) {
     rune::scene_focus(pin::digit_key(3), true);
 }
 
-/// The profile PIN gate after a wrong PIN: inline feedback, cleared dots.
+/// The profile PIN gate after a wrong PIN: Dioxus closes the prompt and shows an error toast.
+/// There is no inline error state to draw (`profiles_grid.rs`), so this is the real result.
 pub fn profile_pin_wrong(s: &mut State) {
     profiles_base(s);
-    open(
-        s,
-        Dialog::ProfilePin {
-            profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-        },
+    s.toasts.push(
+        crate::ui::toast::ToastKind::Error,
+        crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
+        None,
     );
-    s.dialogs.pin.clear();
-    s.dialogs.error = Some(crate::domain::app_actions::INCORRECT_PIN_MESSAGE.to_string());
-    s.dialogs.focus_pending = Some(pin::digit_key(1));
-    rune::scene_focus(pin::digit_key(1), true);
+    s.focus.seed("profiles/card/bob");
 }
 
 fn profiles_base(s: &mut State) {

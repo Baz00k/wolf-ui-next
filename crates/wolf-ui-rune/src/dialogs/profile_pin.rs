@@ -1,5 +1,8 @@
 //! Profile PIN gate: the keypad shown before entering a PIN-protected profile
 //! (`crates/wolf-ui/src/components/pin_dialog.rs` + `profiles_grid.rs`'s `PinInputDialog`).
+//!
+//! A right PIN navigates into the profile; a wrong one closes the prompt and shows an error
+//! toast, matching `profiles_grid.rs` (the Dioxus `PinInputDialog` has no inline error slot).
 
 use rune::{Cx, El, Tx};
 
@@ -26,7 +29,9 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, profile_id: &str) -> El {
     pin::pin_dialog(
         "Profile PIN required",
         Some(description),
-        super::dismiss,
+        |s: &mut State, tx: &mut Tx| {
+            close(s, tx);
+        },
         pin::body(s),
         footer,
     )

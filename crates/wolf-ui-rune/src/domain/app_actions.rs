@@ -147,17 +147,22 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     });
 
     api.run(
-        move |client| async move {
-            let session_id = current_session_id()?;
-            let result: Result<(), String> = client
-                .lobbies()
-                .join(lobby_id, session_id, pin)
-                .await
-                .map_err(api_error_message)
-                .map(|_| ());
-            result
+        move |client| {
+            let lobby_id = lobby_id.clone();
+            async move {
+                let result = match current_session_id() {
+                    Ok(session_id) => client
+                        .lobbies()
+                        .join(lobby_id.clone(), session_id, pin)
+                        .await
+                        .map_err(api_error_message)
+                        .map(|_| ()),
+                    Err(error) => Err(error),
+                };
+                (lobby_id, result)
+            }
         },
-        move |s, tx, result| {
+        move |s, tx, (lobby_id, result)| {
             s.domain.pending_lobby_action = None;
             if let Err(error) = result {
                 s.toasts.push(
@@ -166,6 +171,7 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
                     None,
                 );
             }
+            crate::dialogs::lobby_action_complete(s, tx, &lobby_id);
             tx.instant();
         },
     );
@@ -215,6 +221,7 @@ pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
                     );
                 }
             }
+            crate::dialogs::lobby_action_complete(s, tx, &lobby_id);
             tx.instant();
         },
     );

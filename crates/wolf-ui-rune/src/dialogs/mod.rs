@@ -7,17 +7,23 @@
 //!
 //! Flow, matching the Dioxus app:
 //!
-//! * **App actions** — title + cover + status, one full-width row per action from
+//! * **App actions** — title + "Select action", one full-width row per action from
 //!   [`crate::domain::apps::app_actions`]. Start Co-op first asks "Protect lobby?" (No PIN / Add
 //!   PIN); Add PIN opens the keypad and creates the lobby with that PIN. Actions run through
-//!   [`crate::domain::run_app_action`]; while one is in flight its row shows a spinner and every
-//!   other row is disabled (the list refreshes to Connect/Stop when Wolf answers).
+//!   [`crate::domain::run_app_action`]; the menu stays open with the running row's spinner and
+//!   every other row disabled until Wolf answers, then the completion closes it (the list
+//!   refreshes to Connect/Stop on success, a toast reports failure).
 //! * **Lobby actions** — Join / Stop. A PIN-protected lobby asks for the lobby PIN first; stopping
 //!   a PIN-protected profile's lobby asks for the owner PIN and checks it locally before
-//!   [`crate::domain::stop_lobby`] runs.
+//!   [`crate::domain::stop_lobby`] runs. The same busy-row rule applies: the request completion
+//!   closes the menu, a failure toasts.
 //! * **Profile PIN** — the keypad gate in front of a PIN-protected profile. Digits work from the
-//!   on-screen pad and from keyboard number keys; a wrong PIN keeps the dialog open with inline
-//!   feedback and a right one clears it and calls `screens::navigate(.., Screen::ProfileApps)`.
+//!   on-screen pad and from keyboard number keys; a wrong PIN closes the prompt with an error
+//!   toast (as `profiles_grid.rs` does) and a right one clears it and calls
+//!   `screens::navigate(.., Screen::ProfileApps)`.
+//! * **PIN prompts inside an action menu** — Cancel, Escape or a scrim press returns to where the
+//!   prompt came from (the action list, or "Protect lobby?" for co-op), like Dioxus dismissing
+//!   its nested `PinPrompt`.
 //!
 //! Everything interactive is a stable key, so one focus system drives gamepad, arrows, keyboard,
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
@@ -36,7 +42,25 @@ use crate::domain::apps::{AppFilter, app_cards};
 use crate::domain::{AppAction, AppCardData, LobbyAction};
 use crate::state::{Screen, State};
 use crate::theme::{palette, space, type_};
+use crate::ui::dialog::cancel_button;
 use wolf_api::lobbies::Lobby;
+
+/// Dioxus icon colours from `app_action_dialog.rs` / `lobby_action_dialog.rs`
+/// (`text-emerald-400`, `text-blue-400`, `text-red-400`, `text-yellow-300`). Rune's palette
+/// stops at emerald-300 / yellow values, so these four Tailwind v4 colours live here with the
+/// actions that use them.
+pub(crate) fn icon_ready() -> rune::Color {
+    rune::oklch(0.765, 0.177, 163.223)
+}
+pub(crate) fn icon_coop() -> rune::Color {
+    rune::oklch(0.707, 0.165, 254.624)
+}
+pub(crate) fn icon_stop() -> rune::Color {
+    rune::oklch(0.704, 0.191, 22.216)
+}
+pub(crate) fn icon_update() -> rune::Color {
+    rune::oklch(0.905, 0.182, 98.111)
+}
 
 /// Which dialog is open. Dialogs look up their data in `s.domain` by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,15 +106,12 @@ pub struct DialogState {
     pub(crate) step: DialogStep,
     /// Digits entered in the current keypad step.
     pub(crate) pin: Vec<i64>,
-    /// Inline keypad feedback (wrong PIN).
-    pub(crate) error: Option<String>,
 }
 
 impl DialogState {
     fn reset(&mut self) {
         self.step = DialogStep::Actions;
         self.pin.clear();
-        self.error = None;
         self.focus_pending = None;
     }
 }
@@ -129,8 +150,47 @@ pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id:
     }
 }
 
+/// The domain finished (or failed) a lobby action. Dioxus closes the lobby menu either way and
+/// reports failures with a toast.
+pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
+    let is_the_open_one = matches!(
+        &s.dialogs.open,
+        Some(Dialog::LobbyActions { lobby_id: open }) if open == lobby_id
+    );
+    if is_the_open_one {
+        close(s, tx);
+    }
+}
+
+/// Whether the open dialog is waiting on a Wolf request. Dioxus keeps the menu mounted with a
+/// busy row and refuses Cancel/Escape until the request settles.
+fn busy(s: &State) -> bool {
+    match &s.dialogs.open {
+        Some(Dialog::AppActions { profile_id, app_id }) => {
+            s.domain.pending_app_action.as_ref().is_some_and(|pending| {
+                pending.profile_id == *profile_id && pending.app_id == *app_id
+            })
+        }
+        Some(Dialog::LobbyActions { lobby_id }) => s
+            .domain
+            .pending_lobby_action
+            .as_ref()
+            .is_some_and(|pending| pending.lobby_id == *lobby_id),
+        _ => false,
+    }
+}
+
 /// Close the open dialog; returns false if none was open. Used by Back.
+///
+/// A dialog waiting on a Wolf request stays open (Dioxus's Cancel command is a no-op while
+/// `loading_action` is set); Back is consumed so it does not escape the modal underneath either.
 pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
+    if s.dialogs.open.is_none() {
+        return false;
+    }
+    if busy(s) {
+        return true;
+    }
     close_state(s)
 }
 
@@ -138,6 +198,9 @@ pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
 /// the opener through Rune's modal layer when this change unmounts the dialog; the remembered
 /// key is mirrored here so the rest of the app sees it immediately.
 pub(crate) fn dismiss(s: &mut State) {
+    if busy(s) {
+        return;
+    }
     close_state(s);
 }
 
@@ -226,7 +289,14 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
                 close(s, tx);
                 crate::screens::navigate(s, tx, Screen::ProfileApps { profile_id });
             } else {
-                wrong_pin(s, tx);
+                // Dioxus (`profiles_grid.rs`): a wrong profile PIN closes the prompt and shows an
+                // error toast, rather than keeping the keypad open with inline feedback.
+                s.toasts.push(
+                    crate::ui::toast::ToastKind::Error,
+                    crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
+                    None,
+                );
+                close(s, tx);
             }
         }
         (Dialog::AppActions { profile_id, app_id }, DialogStep::Pin(PinStep::Coop)) => {
@@ -238,30 +308,33 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
             crate::domain::run_app_action(s, profile_id, card, AppAction::StartCoop, Some(entered));
         }
         (Dialog::LobbyActions { lobby_id }, DialogStep::Pin(PinStep::Lobby(action))) => {
+            // Keep the menu open with its busy row; the request completion closes it.
             s.dialogs.step = DialogStep::Actions;
             match action {
                 LobbyAction::Join => crate::domain::join_lobby(s, lobby_id, Some(entered)),
                 LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id, Some(entered)),
             }
-            close(s, tx);
         }
         (Dialog::LobbyActions { lobby_id }, DialogStep::Pin(PinStep::Owner)) => {
             let expected = lobby(s, &lobby_id)
                 .and_then(|lobby| s.domain.profile_pin(&lobby.started_by_profile_id));
             if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &entered) {
+                // Dioxus returns to the action list with Stop loading, then closes on completion.
+                s.dialogs.step = DialogStep::Actions;
                 crate::domain::stop_lobby(s, lobby_id, None);
-                close(s, tx);
             } else {
-                wrong_pin(s, tx);
+                // Dioxus dismisses the owner-PIN prompt back to the action list and toasts.
+                s.toasts.push(
+                    crate::ui::toast::ToastKind::Error,
+                    crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
+                    None,
+                );
+                s.dialogs.step = DialogStep::Actions;
+                tx.focus(lobby_actions::focus_key_action(LobbyAction::Stop), true);
             }
         }
         _ => {}
     }
-}
-
-fn wrong_pin(s: &mut State, tx: &mut Tx) {
-    s.dialogs.error = Some(crate::domain::app_actions::INCORRECT_PIN_MESSAGE.to_string());
-    tx.focus(pin::digit_key(1), true);
 }
 
 /// Fallback dialog when the app or lobby behind an open id disappeared (library refreshed).
@@ -277,7 +350,7 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
             .font(type_::BODY)
             .color(c.muted_foreground)
             .wrap(),
-        None,
+        Some(cancel_button("dialog-missing-cancel", false, dismiss)),
     )
 }
 

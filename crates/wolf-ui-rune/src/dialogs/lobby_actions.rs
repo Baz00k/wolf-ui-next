@@ -1,15 +1,20 @@
 //! Lobby action dialog: join (with the lobby PIN) or stop (with the lobby PIN or the owner's
 //! profile PIN). Port of `crates/wolf-ui/src/components/lobby_action_dialog.rs`.
+//!
+//! Dioxus renders only the two action rows; requests keep the menu open with a busy row until
+//! Wolf answers, then the completion closes it. Cancelling a PIN prompt returns to the action
+//! list (where the request started), not out of the dialog.
 
-use rune::{Cx, El, Tx, col, row};
+use rune::{Cx, El, Tx, col};
 use wolf_api::lobbies::Lobby;
 
 use crate::domain::LobbyAction;
 use crate::state::State;
-use crate::theme::{palette, space};
-use crate::ui::{BadgeVariant, Button, ButtonSize, ButtonVariant, badge, dialog_with_footer};
+use crate::theme::space;
+use crate::ui::dialog::WIDTH_LG;
+use crate::ui::dialog::{cancel_button, dialog_with_footer_sized};
 
-use super::{DialogStep, PinStep, action_row, lobby, pin};
+use super::{DialogStep, PinStep, action_row, icon_ready, icon_stop, lobby, pin};
 
 pub(super) fn view(s: &State, _cx: &mut Cx<State>, lobby_id: &str) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -33,24 +38,6 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .filter(|pending| pending.lobby_id == lobby.id)
         .map(|pending| pending.action);
     let disabled = pending.is_some();
-    let first = if pending == Some(LobbyAction::Join) {
-        LobbyAction::Stop
-    } else {
-        LobbyAction::Join
-    };
-
-    let mut info = row()
-        .key("dialog-lobby-info")
-        .w_full()
-        .items_center()
-        .gap(space::S3)
-        .child(badge(
-            BadgeVariant::Success,
-            format!("{} connected", lobby.connected_sessions.len()),
-        ));
-    if lobby.pin_required {
-        info = info.child(badge(BadgeVariant::Warning, "PIN"));
-    }
 
     let join = {
         let lobby = lobby.clone();
@@ -60,7 +47,7 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
             action_icon(LobbyAction::Join),
             pending == Some(LobbyAction::Join),
             disabled,
-            first == LobbyAction::Join,
+            true,
             move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Join),
         )
     };
@@ -72,7 +59,7 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
             action_icon(LobbyAction::Stop),
             pending == Some(LobbyAction::Stop),
             disabled,
-            first == LobbyAction::Stop,
+            false,
             move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Stop),
         )
     };
@@ -80,23 +67,17 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .key("dialog-lobby-actions")
         .w_full()
         .gap(space::S3)
-        .child(info)
         .child(join)
         .child(stop);
-    let footer = Button::new("Cancel")
-        .key("dialog/lobby/cancel")
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Xl)
-        .grow()
-        .on_press(|s: &mut State| {
-            super::close_state(s);
-        });
+    let footer = cancel_button("dialog/lobby/cancel", disabled, super::dismiss);
 
-    dialog_with_footer(
+    dialog_with_footer_sized(
         "dialog",
         lobby.name.clone(),
         Some("Select lobby action".to_string()),
-        super::dismiss,
+        WIDTH_LG,
+        [space::S4, space::S4],
+        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
         body,
         Some(footer),
     )
@@ -120,61 +101,48 @@ fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
         LobbyAction::Join => crate::domain::join_lobby(s, lobby.id.clone(), None),
         LobbyAction::Stop => crate::domain::stop_lobby(s, lobby.id.clone(), None),
     }
-    super::close(s, tx);
+    // Keep the menu mounted with its busy row; the domain completion closes it.
 }
 
 fn lobby_pin(s: &State, action: LobbyAction) -> El {
-    let footer = pin::buttons(
-        s,
-        action.submit_label(),
-        back_to_actions_tx,
-        super::submit_pin,
-    );
+    let back = back_to_actions_tx(action);
+    let footer = pin::buttons(s, action.submit_label(), back.clone(), super::submit_pin);
     pin::pin_dialog(
         "Lobby PIN required",
         Some(action.pin_description().to_string()),
-        back_to_actions,
+        back,
         pin::body(s),
         footer,
     )
 }
 
 fn owner_pin(s: &State) -> El {
-    let footer = pin::buttons(s, "Stop", back_to_actions_tx, super::submit_pin);
+    let back = back_to_actions_tx(LobbyAction::Stop);
+    let footer = pin::buttons(s, "Stop", back.clone(), super::submit_pin);
     pin::pin_dialog(
         "PIN required",
         Some("Enter the profile PIN to stop it".to_string()),
-        back_to_actions,
+        back,
         pin::body(s),
         footer,
     )
 }
 
-fn back_to_actions(s: &mut State) {
-    s.dialogs.step = DialogStep::Actions;
-    pin::clear(s);
+/// Leave a PIN prompt for the action list, focusing the action the prompt belongs to.
+fn back_to_actions_tx(action: LobbyAction) -> impl Fn(&mut State, &mut Tx) + Clone + 'static {
+    move |s: &mut State, tx: &mut Tx| {
+        s.dialogs.step = DialogStep::Actions;
+        pin::clear(s);
+        tx.focus(focus_key_action(action), true);
+    }
 }
 
-fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
-    back_to_actions(s);
-    tx.focus(focus_key_action(LobbyAction::Join), true);
+/// The action `open` should focus: Dioxus autofocuses Join.
+pub(super) fn focus_key(_s: &State, _lobby_id: &str) -> String {
+    focus_key_action(LobbyAction::Join)
 }
 
-/// The action `open` should focus.
-pub(super) fn focus_key(s: &State, lobby_id: &str) -> String {
-    let pending_join = s
-        .domain
-        .pending_lobby_action
-        .as_ref()
-        .is_some_and(|pending| pending.lobby_id == lobby_id && pending.action == LobbyAction::Join);
-    focus_key_action(if pending_join {
-        LobbyAction::Stop
-    } else {
-        LobbyAction::Join
-    })
-}
-
-fn focus_key_action(action: LobbyAction) -> String {
+pub(super) fn focus_key_action(action: LobbyAction) -> String {
     let action = match action {
         LobbyAction::Join => "join",
         LobbyAction::Stop => "stop",
@@ -183,10 +151,9 @@ fn focus_key_action(action: LobbyAction) -> String {
 }
 
 fn action_icon(action: LobbyAction) -> El {
-    let c = palette();
     let (path, color) = match action {
-        LobbyAction::Join => (PLAY, c.success),
-        LobbyAction::Stop => (STOP, c.destructive),
+        LobbyAction::Join => (PLAY, icon_ready()),
+        LobbyAction::Stop => (STOP, icon_stop()),
     };
     rune::el().key("icon").size(20.0, 20.0).a11y_hidden().child(
         rune::el()

@@ -33,7 +33,9 @@ pub fn stop_current_session(s: &mut State) {
     if s.domain.stopping_session {
         return;
     }
+    s.shell.session_failed = false;
     let Ok(session_id) = session_id(s).map(str::to_string) else {
+        s.shell.session_failed = true;
         s.toasts.push(ToastKind::Error, STOP_SESSION_ERROR, None);
         return;
     };
@@ -58,9 +60,11 @@ pub fn stop_current_session(s: &mut State) {
             s.domain.stopping_session = false;
             match result {
                 Ok(()) => {
+                    s.shell.session_failed = false;
                     tracing::info!("stream session stopped");
                 }
                 Err(error) => {
+                    s.shell.session_failed = true;
                     tracing::warn!(%error, "failed to end session");
                     s.toasts.push(ToastKind::Error, STOP_SESSION_ERROR, None);
                 }

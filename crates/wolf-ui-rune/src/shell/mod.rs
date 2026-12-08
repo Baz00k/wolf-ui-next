@@ -35,6 +35,8 @@ pub struct ShellState {
     pub session_opener: Option<String>,
     /// Focus the dialog's confirm action once it has laid out.
     pub session_focus_pending: bool,
+    /// The last End session attempt failed; the dialog stays open and the confirm becomes Retry.
+    pub session_failed: bool,
     /// A screen change (or the first frame) asked for focus to be resolved once the new layout
     /// exists. Navigation happens before the new elements have rects, so `focus::on_screen_changed`
     /// is applied from the shell's next layout callback instead of inside the handler.
@@ -48,6 +50,7 @@ impl Default for ShellState {
             session_dialog: false,
             session_opener: None,
             session_focus_pending: false,
+            session_failed: false,
             focus_pending: true,
         }
     }

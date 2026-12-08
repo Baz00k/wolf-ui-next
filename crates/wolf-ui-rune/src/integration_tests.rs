@@ -246,10 +246,11 @@ fn gamepad_journey_matches_the_keyboard_one() {
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
 }
 
-/// Journey (b): Bob's PIN gate. A wrong PIN keeps the dialog with feedback; the right one enters
-/// his apps. Digits arrive as typed keys, not through the numpad.
+/// Journey (b): Bob's PIN gate. A wrong PIN closes the prompt with an error toast (Dioxus
+/// `profiles_grid.rs`); the right one enters his apps. Digits arrive as typed keys, not through
+/// the numpad.
 #[test]
-fn pin_dialog_accepts_keyboard_digits_and_shows_wrong_pin_feedback() {
+fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
     let mut rt = runtime();
     key(&mut rt, Key::Right); // Bob
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/bob"));
@@ -286,25 +287,34 @@ fn pin_dialog_accepts_keyboard_digits_and_shows_wrong_pin_feedback() {
     enter(&mut rt);
 
     assert!(
-        matches!(rt.state.dialogs.open, Some(Dialog::ProfilePin { .. })),
-        "a wrong PIN keeps the dialog open"
+        rt.state.dialogs.open.is_none(),
+        "a wrong PIN closes the prompt"
     );
     assert_eq!(
-        rt.state.dialogs.error.as_deref(),
-        Some(crate::domain::app_actions::INCORRECT_PIN_MESSAGE)
+        rt.state.screen,
+        Screen::Profiles,
+        "no navigation on failure"
     );
-    let elements = rt.elements();
-    assert!(
-        elements.iter().any(|e| e.role == "alert"),
-        "the wrong-PIN feedback is drawn as an alert"
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/card/bob"),
+        "focus is back on the profile card"
     );
     assert!(
-        elements.iter().any(|e| {
-            e.text.as_deref() == Some(crate::domain::app_actions::INCORRECT_PIN_MESSAGE)
+        rt.state.toasts.messages().iter().any(|toast| {
+            toast.kind == crate::ui::toast::ToastKind::Error
+                && toast.title == crate::domain::app_actions::INCORRECT_PIN_MESSAGE
         }),
-        "the wrong-PIN message is on screen"
+        "the wrong-PIN message is an error toast"
     );
 
+    // Reopen and enter the right PIN.
+    enter(&mut rt);
+    settle(&mut rt);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::ProfilePin { .. })
+    ));
     for digit in ["1", "2", "3", "4"] {
         key(&mut rt, Key::Text(digit.to_owned()));
     }
