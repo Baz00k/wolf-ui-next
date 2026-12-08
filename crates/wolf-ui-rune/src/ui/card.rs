@@ -38,9 +38,9 @@ fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
         .hover(c.foreground.alpha(0.06))
         .hover_brightness(1.08)
         .press_scale(0.985)
-        // A couch-distance ring: 4 pt wide, 4 pt clear of the poster.
-        .focus_ring(4.0, 4.0, c.ring)
-        .focus_ring_radius(radius::XL + 4.0)
+        // A couch-distance ring: Dioxus `outline-3 outline-offset-4`.
+        .focus_ring(3.0, 4.0, c.ring)
+        .focus_ring_radius(radius::XL + 7.0)
 }
 
 /// A focusable poster/grid card.

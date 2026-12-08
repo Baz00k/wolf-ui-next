@@ -39,6 +39,7 @@ pub enum ButtonSize {
     /// Square `sm:h-12 w-12`, round.
     IconSm,
     /// Square `sm:h-16 w-16`, round.
+    #[allow(dead_code)] // The header builds its own 64 pt rounded square (Dioxus IconLg).
     IconLg,
 }
 
