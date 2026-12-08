@@ -3,20 +3,24 @@
 //! Port of `crates/wolf-ui/src/components/session_controls.rs`. The dialog is shell-owned state
 //! (`ShellState::session_dialog`), not one of the app-action dialogs.
 //!
-//! Matching Dioxus: `max-w-xl` card, destructive confirm autofocused, Cancel disabled while the
-//! request is pending, and a failed request keeps the dialog open with an inline error alert and
-//! turns the confirm label into "Retry" (`SessionShutdownDialog`'s `failed` state).
+//! Matching Dioxus: `max-w-xl` card with a centred heading and copy, Cancel focused by default,
+//! Cancel disabled while the request is pending, and a failed request keeps the dialog open with
+//! an inline error alert and turns the confirm label into "Retry"
+//! (`SessionShutdownDialog`'s `failed` state).
 
 use rune::{El, Tx, el, row, text, tok::TextStyle};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
 use crate::theme::{palette, space};
-use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized};
+use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized_centered};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
 /// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
+
+/// Focus key of the safe default. Dioxus opens this confirmation with Cancel focused.
+pub const CANCEL_KEY: &str = "shell/session/cancel";
 
 /// Dioxus `text-lg leading-8` on the confirmation copy.
 const SESSION_BODY: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
@@ -84,10 +88,11 @@ pub fn dialog(s: &State) -> Option<El> {
     let confirm_label = if failed { "Retry" } else { "End session" };
 
     let cancel = Button::new("Cancel")
-        .key("shell/session/cancel")
+        .key(CANCEL_KEY)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Xl)
         .grow()
+        .autofocus(true)
         .disabled(pending)
         .content(cancel_content())
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
@@ -100,7 +105,6 @@ pub fn dialog(s: &State) -> Option<El> {
         .variant(ButtonVariant::Destructive)
         .size(ButtonSize::Xl)
         .grow()
-        .autofocus(true)
         .disabled(pending);
     if pending {
         confirm = confirm.content(spinner(20.0, c.destructive_foreground));
@@ -110,13 +114,18 @@ pub fn dialog(s: &State) -> Option<El> {
     let mut body = rune::col()
         .key("shell/session-body")
         .w_full()
+        .items_center()
         .gap(space::S4)
-        .min_h(192.0)
+        // Dioxus puts `min-h-48` (192 pt) on the *padded* CardContent, so the content box above
+        // the py-6 padding only needs 192 − 48 = 144. Rune's wrapper draws the padding, so the
+        // inner column carries the remainder to reach the same 192 pt body.
+        .min_h(144.0)
         .child(
             text("Are you sure you want to end this session? This will disconnect your stream.")
                 .key("shell/session/body")
                 .font(SESSION_BODY)
                 .color(c.muted_foreground)
+                .align(rune::Align::Center)
                 .wrap(),
         );
     if failed {
@@ -129,7 +138,7 @@ pub fn dialog(s: &State) -> Option<El> {
     }
 
     Some(
-        dialog_with_footer_sized(
+        dialog_with_footer_sized_centered(
             "shell/session-dialog",
             "End session?",
             None,
@@ -150,11 +159,11 @@ pub fn dialog(s: &State) -> Option<El> {
                     .child(confirm),
             ),
         )
-        // Focus the destructive action like the Dioxus dialog's autofocus, once layout exists.
+        // Dioxus opens this confirmation with Cancel focused, not the destructive action.
         .on_layout_tx(|s: &mut State, _rect, tx: &mut Tx| {
             if s.shell.session_dialog && s.shell.session_focus_pending {
                 s.shell.session_focus_pending = false;
-                crate::focus::focus_key(s, tx, CONFIRM_KEY);
+                crate::focus::focus_key(s, tx, CANCEL_KEY);
             }
         }),
     )
@@ -244,6 +253,42 @@ mod tests {
         assert!(
             !elements.iter().any(|e| e.role == "alert"),
             "no error alert before a failure"
+        );
+    }
+
+    #[test]
+    fn the_confirmation_opens_on_cancel_with_the_dioxus_body_height() {
+        let mut s = state(false);
+        s.shell.session_focus_pending = true;
+        let mut rt = runtime(s);
+        // `focus_key` resolves against the laid-out elements on the next frame.
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(
+            rt.state.focus.current(),
+            Some(super::CANCEL_KEY),
+            "Dioxus opens End session with Cancel focused"
+        );
+        let elements = rt.elements();
+        let cancel = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(super::CANCEL_KEY))
+            .expect("cancel");
+        let confirm = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(super::CONFIRM_KEY))
+            .expect("confirm");
+        assert!(cancel.focused, "Cancel owns the initial focus");
+        assert!(!confirm.focused, "the destructive action is not focused");
+
+        let body = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dialog-body"))
+            .expect("dialog body");
+        assert!(
+            (body.rect[3] - 192.0).abs() < 0.5,
+            "Dioxus min-h-48 keeps the body 192 pt tall: {:?}",
+            body.rect
         );
     }
 

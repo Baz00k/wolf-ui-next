@@ -94,6 +94,57 @@ pub fn dialog_with_footer_sized<S: 'static>(
     body: El,
     footer: Option<El>,
 ) -> El {
+    dialog_with_footer_sized_opts(
+        key,
+        title,
+        description,
+        width,
+        body_pad,
+        false,
+        dismiss,
+        body,
+        footer,
+    )
+}
+
+/// [`dialog_with_footer_sized`] with a centred heading. The End session confirmation centres its
+/// title (and its copy, which the caller aligns) in the Dioxus app.
+#[allow(clippy::too_many_arguments)]
+pub fn dialog_with_footer_sized_centered<S: 'static>(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    description: Option<String>,
+    width: f32,
+    body_pad: [f32; 2],
+    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+    body: El,
+    footer: Option<El>,
+) -> El {
+    dialog_with_footer_sized_opts(
+        key,
+        title,
+        description,
+        width,
+        body_pad,
+        true,
+        dismiss,
+        body,
+        footer,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dialog_with_footer_sized_opts<S: 'static>(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    description: Option<String>,
+    width: f32,
+    body_pad: [f32; 2],
+    center_heading: bool,
+    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+    body: El,
+    footer: Option<El>,
+) -> El {
     let c = palette();
     let key = key.into();
     let back_dismiss = dismiss.clone();
@@ -104,12 +155,13 @@ pub fn dialog_with_footer_sized<S: 'static>(
         back_dismiss(s, tx);
         true
     };
-    let panel = dialog_panel_sized(
+    let panel = dialog_panel_sized_with(
         key.clone(),
         title,
         description,
         width,
         body_pad,
+        center_heading,
         |_: &mut S| {},
         body,
         footer,
@@ -165,6 +217,31 @@ pub fn dialog_panel_sized<S: 'static>(
     description: Option<String>,
     width: f32,
     body_pad: [f32; 2],
+    dismiss: impl Fn(&mut S) + Clone + 'static,
+    body: El,
+    footer: Option<El>,
+) -> El {
+    dialog_panel_sized_with(
+        key,
+        title,
+        description,
+        width,
+        body_pad,
+        false,
+        dismiss,
+        body,
+        footer,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dialog_panel_sized_with<S: 'static>(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    description: Option<String>,
+    width: f32,
+    body_pad: [f32; 2],
+    center_heading: bool,
     _dismiss: impl Fn(&mut S) + Clone + 'static,
     body: El,
     footer: Option<El>,
@@ -174,6 +251,14 @@ pub fn dialog_panel_sized<S: 'static>(
     let key = key.into();
     let dialog_label = title.clone();
 
+    let mut title_el = text(title)
+        .key("dialog-title")
+        .font(type_::DIALOG_TITLE)
+        .color(c.card_foreground)
+        .truncate();
+    if center_heading {
+        title_el = title_el.align(rune::Align::Center);
+    }
     let mut header = col()
         .key("dialog-heading")
         .w_full()
@@ -181,23 +266,22 @@ pub fn dialog_panel_sized<S: 'static>(
         .gap(space::S1)
         .px(space::S8)
         .py(space::S6)
-        .border_sides([0.0, 0.0, 2.0, 0.0], c.border.alpha(0.7))
-        .child(
-            text(title)
-                .key("dialog-title")
-                .font(type_::DIALOG_TITLE)
-                .color(c.card_foreground)
-                .truncate(),
-        );
+        // Dioxus `border-b-2 border-border/70`: the token already carries the `/70` alpha.
+        // `Color::alpha` replaces alpha instead of multiplying, so the pre-multiplied
+        // `border_soft` is the match (the raw border would draw a near-white rule).
+        .border_sides([0.0, 0.0, 2.0, 0.0], c.border_soft)
+        .child(title_el);
     if let Some(description) = description {
-        header = header.child(
-            text(description)
-                .key("dialog-description")
-                .font(type_::LABEL)
-                .color(c.muted_foreground)
-                .text_case(rune::TextCase::Uppercase)
-                .wrap(),
-        );
+        let mut description_el = text(description)
+            .key("dialog-description")
+            .font(type_::LABEL)
+            .color(c.muted_foreground)
+            .text_case(rune::TextCase::Uppercase)
+            .wrap();
+        if center_heading {
+            description_el = description_el.align(rune::Align::Center);
+        }
+        header = header.child(description_el);
     }
 
     let body = col()
@@ -256,8 +340,22 @@ pub fn close_glyph(color: Color, size: f32) -> El {
     let width = size * 0.099;
     let length = size * 0.86;
     let c = (size / 2.0, size / 2.0);
-    let cross = bar(rune::Shape::new(), c, length, width, 0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
-    let cross = bar(cross, c, length, width, -0.785_398_2 + std::f32::consts::FRAC_PI_2, color);
+    let cross = bar(
+        rune::Shape::new(),
+        c,
+        length,
+        width,
+        0.785_398_2 + std::f32::consts::FRAC_PI_2,
+        color,
+    );
+    let cross = bar(
+        cross,
+        c,
+        length,
+        width,
+        -0.785_398_2 + std::f32::consts::FRAC_PI_2,
+        color,
+    );
     el().key("glyph")
         .size(size, size)
         .a11y_hidden()
