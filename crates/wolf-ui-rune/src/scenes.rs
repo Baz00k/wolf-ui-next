@@ -47,6 +47,24 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("fixtures-profiles", fixtures::scene_profiles),
     ("fixtures-apps", fixtures::scene_apps),
     ("images", crate::images::demo_scene),
+    // Profiles screen (agent: profiles): every load state plus the live lobby list.
+    ("profiles", crate::screens::profiles::scene_profiles),
+    (
+        "profiles-loading",
+        crate::screens::profiles::scene_profiles_loading,
+    ),
+    (
+        "profiles-error",
+        crate::screens::profiles::scene_profiles_error,
+    ),
+    (
+        "profiles-empty",
+        crate::screens::profiles::scene_profiles_empty,
+    ),
+    (
+        "profiles-lobby",
+        crate::screens::profiles::scene_profiles_lobby,
+    ),
     // Spatial focus proof (focus agent): header buttons over a wrapped, scrolling card grid.
     // No seed: boot focuses the screen's first focusable, exactly like the app's first frame.
     ("focus-grid", |s| {
