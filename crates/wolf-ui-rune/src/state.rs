@@ -13,6 +13,8 @@ pub enum Screen {
     ProfileApps { profile_id: String },
     Settings,
     SettingsImageUpdates,
+    /// Spatial-focus proof grid (`--scene focus-grid`). Owned by the focus agent.
+    FocusGrid,
 }
 
 #[derive(Default)]
