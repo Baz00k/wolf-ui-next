@@ -45,6 +45,7 @@ pub struct State {
 
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
 pub fn start_services(handle: AppHandle<State>) {
+    crate::startup_trace::mark("app.on_ready");
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();

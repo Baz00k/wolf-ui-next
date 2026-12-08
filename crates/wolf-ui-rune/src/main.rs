@@ -13,6 +13,7 @@ mod integration_tests;
 mod scenes;
 mod screens;
 mod shell;
+mod startup_trace;
 mod state;
 mod theme;
 mod ui;
@@ -21,6 +22,7 @@ use rune::{App, AppSpec};
 use state::State;
 
 fn main() {
+    startup_trace::start();
     init_logging();
     // Wayland app_id, matching the Dioxus build, so compositor window rules can find us.
     rune::set_app_id("wolf-ui");

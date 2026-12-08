@@ -82,6 +82,7 @@ pub fn load_profiles(s: &mut State) {
     api.run(
         |client| async move { fetch_profiles(&client).await },
         |s, tx, result| {
+            crate::startup_trace::mark("app.profiles.loaded");
             match result {
                 Ok((data, lobbies)) => {
                     s.domain.profiles.set_ready(data);

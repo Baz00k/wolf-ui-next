@@ -217,6 +217,7 @@ def on_new_sample(sink):
     if not ok:
         return Gst.FlowReturn.OK
     try:
+        first_content = False
         lit = sample_lit_fraction(info.data)
         state["last_lit_fraction"] = round(lit, 6)
         if lit > state["max_lit_fraction"]:
@@ -237,12 +238,14 @@ def on_new_sample(sink):
                     "first_content_after_start_elapsed_s"
                 ]
                 print(f"FIRST_CONTENT_AFTER_START wall_ns={now_wall}", flush=True)
+                first_content = True
 
         now = time.monotonic()
         due = last_capture_mono is None or (
             CAPTURE_EVERY > 0 and now - last_capture_mono >= CAPTURE_EVERY
         )
-        if due and len(captures) < CAPTURE_MAX:
+        # Always keep the first visible-content frame (proof of what "first content" was).
+        if first_content or (due and len(captures) < CAPTURE_MAX):
             capture(bytes(info.data), lit)
     finally:
         buf.unmap(info)
