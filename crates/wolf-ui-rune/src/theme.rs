@@ -596,6 +596,7 @@ fn card_grid_metrics(window_width: f32) -> (f32, f32, f32) {
 /// Note: CSS `auto-fit` collapses empty tracks, so a grid with *fewer items than columns* ends
 /// up at `max_w` (352) wider than this returns. Pass the real item count with
 /// [`card_width_for`] when the screen knows it.
+#[allow(dead_code)]
 pub fn card_width(window_width: f32, content_width: f32, columns: usize) -> f32 {
     card_width_for(window_width, content_width, columns, columns)
 }

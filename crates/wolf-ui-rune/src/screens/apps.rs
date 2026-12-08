@@ -37,7 +37,7 @@ use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
 use crate::state::{Screen, State};
-use crate::theme::{self, motion, palette, radius, space, type_};
+use crate::theme::{motion, palette, radius, space};
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
 /// The Dioxus `APP_GRID_COLUMNS`: caps a row so the grid stays centered on ultra-wide screens.
@@ -52,8 +52,25 @@ const CAPTION_HEIGHT: f32 = 36.0;
 pub const SCROLL_KEY: &str = "apps/scroll";
 /// Card key prefix. Cards are `apps/card/<app_id>`.
 const CARD_PREFIX: &str = "apps/card/";
+/// Dioxus `CardGrid` inline max width: `22rem * 6 + 2rem * 5` at the 16 pt rem. The cap is what
+/// makes the grid five 352 pt tracks wide at most (the padding leaves less than six).
+const GRID_MAX_WIDTH: f32 = 352.0 * 6.0 + 32.0 * 5.0;
+/// Dioxus `sm:inset-x-6 sm:top-6` for the runner/badges row and `sm:bottom-6` for the pull bar.
+const POSTER_INSET: f32 = 24.0;
+/// Every poster draws this 2 pt frame (`border-2 border-border/70`).
+const POSTER_BORDER: f32 = 2.0;
 
 const CAPTION: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
+/// Badge label: Dioxus `text-sm font-semibold uppercase tracking-wider` (`text-sm` line-height 20).
+const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
+/// Coverless card title: Dioxus `text-2xl font-bold leading-tight tracking-tight`.
+const FALLBACK_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
+/// Dioxus `HiCube` fallback glyph (`w-24 h-24`, Heroicons solid cube).
+const CUBE: rune::Icon = rune::Icon {
+    name: "cube",
+    view: 24.0,
+    body: r#"<path fill-rule="evenodd" d="M10.362 1.093a.75.75 0 0 0-.724 0L2.523 5.18 12 10.443l9.477-5.262-7.115-4.087a.75.75 0 0 0-.724 0ZM12 11.75 2.25 6.336V17.25a.75.75 0 0 0 .387.655l8.738 5.023A.75.75 0 0 0 12 22.5V11.75Zm1.5 10.75a.75.75 0 0 0 .625-.007l8.738-5.023a.75.75 0 0 0 .387-.655V6.336L13.5 11.75V22.5Z" clip-rule="evenodd"/>"#,
+};
 
 /// Dioxus `ACTIVE_POLL_DELAY`: refetch while the apps screen is on screen.
 pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
@@ -97,17 +114,22 @@ struct CardCache {
 /// The apps screen body (grid or one of its load states, no heading).
 pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     let c = palette();
-    let scale = theme::scale(cx);
     let window_width = cx.window_size().0;
-    let (column, gap, gutter, grid_pad) = grid_layout(window_width);
-    let poster = (column, column / CARD_ASPECT);
-    let grid_pad_y = space::S10 * scale;
+    let layout = grid_layout(window_width);
     // Dioxus `px-6 pt-6 sm:px-12 sm:pt-10`, then `section pt-4 sm:pt-6`. The shell already
     // reserves the header height above this body.
     let pad_top = if window_width >= 1280.0 {
-        space::S6 * scale
+        space::S6
     } else {
-        space::S4 * scale
+        space::S4
+    };
+    // The scene's seed, captured at view-build time. A chrome-owned first-layout hook focuses the
+    // screen's first card before this screen's own layout callback runs, so reading
+    // `s.focus.current()` inside `boot` would lose a seeded card (the scrolled/pulling scenes).
+    let seed = if s.apps.booted {
+        None
+    } else {
+        s.focus.current().map(str::to_owned)
     };
 
     let mut boot_target = String::new();
@@ -128,9 +150,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             if cards.is_empty() {
                 empty_body()
             } else {
-                grid_body(
-                    s, cx, profile_id, &cards, column, poster, gap, grid_pad, grid_pad_y,
-                )
+                grid_body(s, cx, profile_id, &cards, layout)
             }
         }
         Some(Loadable::Failed(message)) => {
@@ -138,7 +158,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             error_body(profile_id, message.clone())
         }
         // `None` and `Loading`/`NotLoaded` both mean "not ready yet": the Dioxus `AppsLoading`.
-        _ => loading_body(column, poster, gap, grid_pad, grid_pad_y),
+        _ => loading_body(layout),
     };
 
     col()
@@ -146,13 +166,13 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .px(gutter)
+        .px(layout.gutter)
         .pt(pad_top)
         .fill(c.background)
         .on_layout_tx(move |s, _rect, tx| {
             // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
             crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
-            on_layout(s, tx, &boot_target)
+            on_layout(s, tx, seed.as_deref(), &boot_target)
         })
         .on_any_press(crate::focus::refresh_on_press)
         .child(body)
@@ -310,11 +330,7 @@ fn grid_body(
     cx: &mut Cx<State>,
     profile_id: &str,
     cards: &[AppCardData],
-    column: f32,
-    poster: (f32, f32),
-    gap: f32,
-    pad: f32,
-    py: f32,
+    layout: GridLayout,
 ) -> El {
     let cover_cx: &Cx<State> = cx;
     let card_els = cards
@@ -323,29 +339,72 @@ fn grid_body(
         .map(|(index, card)| {
             cell(
                 index,
-                column,
-                app_card(s, cover_cx, profile_id, card, poster),
+                layout.column,
+                app_card(s, cover_cx, profile_id, card, layout),
             )
         })
         .collect::<Vec<_>>();
-    viewport(grid(card_els, gap, pad, py))
+    viewport(grid(card_els, layout), layout)
 }
 
-/// Dioxus `CardGrid` track sizing, fitted to the width the screen gutter actually leaves.
+/// The Dioxus `CardGrid` layout at one window width, in the app's 16 pt rem.
+#[derive(Clone, Copy)]
+struct GridLayout {
+    /// One track: `minmax(18rem, 22rem)` (or `minmax(min(100%,14rem),18rem)` below `sm:`).
+    column: f32,
+    /// `gap-4 sm:gap-6 md:gap-8`.
+    gap: f32,
+    /// The screen's `px-6 sm:px-12`.
+    gutter: f32,
+    /// The grid's own `p-2 sm:p-4 md:p-5`.
+    pad: f32,
+    /// The grid's `py-6 sm:py-8 md:py-10`.
+    py: f32,
+    /// `min(100%, 22rem * 6 + 2rem * 5)`, the grid's border box.
+    width: f32,
+    /// How many tracks `auto-fill` creates: 4 at 1920, 5 at 2560.
+    columns: usize,
+    /// The whole track row: `columns * column + (columns - 1) * gap`. `auto-fill` keeps empty
+    /// tracks, so a short last row is left-aligned with this block rather than centred.
+    tracks_width: f32,
+}
+
+/// Dioxus `CardGrid` track sizing, exactly as the browser lays it out.
 ///
-/// `theme::card_width` takes the real content width; this screen has `sm:px-12` around the grid
-/// and the grid has its own `CardGrid` padding, so both are subtracted first. Same breakpoints
-/// and `minmax(18rem, 22rem)` / `minmax(min(100%,14rem), 18rem)` bounds.
-fn grid_layout(window: f32) -> (f32, f32, f32, f32) {
-    let scale = theme::scale_for_width(window);
-    let (gutter, pad, gap) = if window >= 1280.0 * scale {
-        (space::S12 * scale, space::S5, space::S8)
+/// `tailwind.css` overrides the breakpoints to `sm: 80rem` (1280), `md: 96rem` (1536); every
+/// size is a plain rem value, so the grid does NOT follow the app-wide couch scale. `auto-fill`
+/// counts tracks at the track's *max* size (`22rem`), then every track takes its max and the
+/// leftover is centred by `justify-center` — that is why a 1920 pt window shows four 352 pt
+/// cards with a 208 pt margin, while 2560 pt shows five.
+fn grid_layout(window: f32) -> GridLayout {
+    let (gutter, pad, gap, py, min_w, max_w) = if window >= 1536.0 {
+        // md: px-12, p-5, gap-8, py-10.
+        (space::S12, space::S5, space::S8, space::S10, 288.0, 352.0)
+    } else if window >= 1280.0 {
+        // sm: px-12, p-4, gap-6, py-8.
+        (space::S12, space::S4, space::S6, space::S8, 288.0, 352.0)
     } else {
-        (space::S6 * scale, space::S2, space::S4)
+        // base: px-6, p-2, gap-4, py-6.
+        (space::S6, space::S2, space::S4, space::S6, 224.0, 288.0)
     };
-    let content = (window - 2.0 * gutter - 2.0 * pad).max(120.0);
-    let column = theme::card_width(window, content, APP_GRID_COLUMNS);
-    (column, gap, gutter, pad)
+    let width = (window - 2.0 * gutter).clamp(0.0, GRID_MAX_WIDTH);
+    let inner = (width - 2.0 * pad).max(80.0);
+    // `auto-fill` with `minmax(min, max)` repeats by the track's max size.
+    let fit = ((inner + gap) / (max_w + gap)).floor().max(1.0) as usize;
+    let n = fit.min(APP_GRID_COLUMNS);
+    let column = ((inner - gap * (n.saturating_sub(1)) as f32) / n as f32)
+        .clamp(min_w, max_w)
+        .floor();
+    GridLayout {
+        column,
+        gap,
+        gutter,
+        pad,
+        py,
+        width,
+        columns: n,
+        tracks_width: column * n as f32 + gap * n.saturating_sub(1) as f32,
+    }
 }
 
 /// One wrapped grid cell, keyed uniquely so Rune never renames siblings.
@@ -356,50 +415,61 @@ fn cell(index: usize, column: f32, card: El) -> El {
         .child(card)
 }
 
-/// The Dioxus `CardGrid`: centered, wrapping tracks capped at [`APP_GRID_COLUMNS`].
-fn grid(cells: impl IntoIterator<Item = El>, gap: f32, pad: f32, py: f32) -> El {
-    row()
+/// The Dioxus `CardGrid`: a centred block of `auto-fill` tracks.
+///
+/// `auto-fill` keeps empty tracks, so a short last row starts at the grid's first track, not at
+/// the centre of the row. Building explicit rows and centring the whole track block keeps both
+/// cases identical to CSS (the same numbers as `22rem * n + 2rem * (n-1)`, centred).
+fn grid(cells: Vec<El>, layout: GridLayout) -> El {
+    let mut grid = col()
         .key("apps/grid")
-        .w_full()
-        .max_w(352.0 * APP_GRID_COLUMNS as f32 + 32.0 * (APP_GRID_COLUMNS - 1) as f32)
+        .w((layout.tracks_width + layout.pad * 2.0).min(layout.width))
         .self_center()
-        .flex_wrap()
-        .justify_center()
-        .gap(gap)
+        .gap(layout.gap)
         // Dioxus `CardGrid` padding, then the AppsContent `py-6 sm:py-8 md:py-10`.
-        .padding(pad)
-        .py(py)
-        .children(cells)
+        .padding(layout.pad)
+        .py(layout.py);
+    for row_cells in cells.chunks(layout.columns) {
+        grid = grid.child(
+            row()
+                .w_full()
+                .justify_start()
+                .gap(layout.gap)
+                .children(row_cells.iter().cloned()),
+        );
+    }
+    grid
 }
 
 /// The Dioxus `CardGridViewport`: the one scroll container, bounded by the root column.
-fn viewport(grid: El) -> El {
+fn viewport(grid: El, layout: GridLayout) -> El {
     col()
         .key(SCROLL_KEY)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        // Dioxus `scroll-py-6 sm:scroll-py-8 md:scroll-py-10`.
-        .scroll_margin(space::S6)
+        // Dioxus `scroll-py-6 sm:scroll-py-8 md:scroll-py-10` (same ramp as the grid's `py`).
+        .scroll_margin(layout.py)
         .child(grid)
 }
 
-fn loading_body(column: f32, poster: (f32, f32), gap: f32, pad: f32, py: f32) -> El {
+fn loading_body(layout: GridLayout) -> El {
+    let poster_h = layout.column / CARD_ASPECT;
     let cards = (0..LOADING_CARD_COUNT)
         .map(|index| {
             cell(
                 index,
-                column,
+                layout.column,
                 col()
                     .w_full()
-                    .gap(space::S4)
-                    .child(ui::skeleton(column, poster.1).radius(radius::XL))
-                    .child(ui::skeleton(column * 0.55, 24.0).radius(radius::MD)),
+                    .child(ui::skeleton(layout.column, poster_h).radius(radius::XL))
+                    // Reserve the caption row (`mt-4 h-8 sm:h-9`) so loaded cards don't shift.
+                    .child(el().mt(space::S4).h(CAPTION_HEIGHT)),
             )
         })
         .collect::<Vec<_>>();
-    viewport(grid(cards, gap, pad, py))
+    viewport(grid(cards, layout), layout)
 }
 
 fn error_body(profile_id: &str, message: String) -> El {
@@ -504,15 +574,15 @@ fn app_card(
     cx: &Cx<State>,
     profile_id: &str,
     card: &AppCardData,
-    poster: (f32, f32),
+    layout: GridLayout,
 ) -> El {
-    let c = palette();
     let key = card_key(card);
     let focused = s.focus.current() == Some(key.as_str());
 
     let profile = profile_id.to_owned();
     let app_id = card.id.clone();
     let lift = crate::focus::focus_lift(s, &key);
+    let ring_key = key.clone();
     col()
         .key(key)
         .role("button")
@@ -522,14 +592,12 @@ fn app_card(
         .press_on_return()
         .motion(motion::LIFT)
         .w_full()
-        .radius(radius::XL)
-        .hover_brightness(1.06)
-        .press_scale(0.985)
-        // Dioxus `focus-visible:-top-1`: the card lifts 4 pt and does not scale.
+        // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
         .offset(0.0, lift)
-        // A couch-distance ring: 4 pt wide, 4 pt clear of the poster.
-        .focus_ring(4.0, 4.0, c.ring)
-        .focus_ring_radius(radius::XL + 4.0)
+        .press_offset(0.0, 2.0)
+        // The ring belongs to the poster, not to the trigger + caption: the poster draws it for
+        // this key so the caption stays outside the outline, exactly like Dioxus.
+        .no_focus_ring()
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             dialogs::open(
                 s,
@@ -540,40 +608,37 @@ fn app_card(
                 },
             );
         })
-        .child(app_poster(s, cx, card, poster, focused))
-        .child(caption(card))
+        .child(app_poster(s, cx, card, layout, focused, &ring_key))
+        .child(caption(card, focused))
 }
 
 fn app_poster(
     s: &State,
     cx: &Cx<State>,
     card: &AppCardData,
-    poster: (f32, f32),
+    layout: GridLayout,
     focused: bool,
+    key: &str,
 ) -> El {
     let c = palette();
-    let (w, h) = poster;
-    let inset = 16.0;
+    let width = layout.column;
+    let height = width / CARD_ASPECT;
+    // CSS `border-box`: the 2 pt frame eats into the aspect box, the artwork fills what is left.
+    let art = (width - POSTER_BORDER * 2.0, height - POSTER_BORDER * 2.0);
     let unavailable = card.status.kind == AppStatusKind::MissingImage;
     let playing = card.status.kind == AppStatusKind::Playing;
 
     let artwork = match card.source.icon_png_path.as_deref() {
         Some(path) if !path.trim().is_empty() => {
-            let cover = crate::images::cover(s, cx, Some(path), poster, &card.title);
             if unavailable {
-                cover.layer_opacity(0.45)
+                // Dioxus `grayscale brightness-40` on the missing image.
+                crate::images::cover_unavailable(s, cx, Some(path), art, &card.title)
             } else {
-                cover
+                crate::images::cover(s, cx, Some(path), art, &card.title)
             }
         }
-        // The Dioxus coverless card keeps the name on the poster so it stays recognisable.
-        _ => el().size(w, h).center().padding(space::S6).child(
-            text(card.title.clone())
-                .font(type_::CARD_TITLE)
-                .color(c.muted_foreground)
-                .align(rune::Align::Center)
-                .wrap(),
-        ),
+        // `HiCube` + the title, centred inside the card (`title` wraps under the icon).
+        _ => fallback_art(card, focused, art),
     }
     .absolute(0.0, 0.0);
 
@@ -585,30 +650,54 @@ fn app_poster(
     // Badges, top right (`absolute inset-x-4 top-4 … sm:inset-x-6 sm:top-6`).
     let mut badges = col().items_end().gap(space::S2);
     if card.supports_hdr {
-        badges = badges.child(ui::badge(BadgeVariant::Warning, "HDR"));
+        badges = badges.child(card_badge(
+            BadgeVariant::Warning,
+            "HDR",
+            space::S2,
+            space::S1,
+            None,
+        ));
     }
     if let Some((kind, progress)) = pull {
-        badges = badges.child(ui::badge(
+        badges = badges.child(card_badge(
             BadgeVariant::Warning,
             format!("{} {progress}%", kind.progress_label()),
+            space::S3,
+            space::S1_5,
+            Some(c.warning_text),
         ));
     } else if unavailable {
-        badges = badges.child(ui::badge(BadgeVariant::Overlay, "Not installed"));
+        badges = badges.child(card_badge(
+            BadgeVariant::Overlay,
+            "Not installed",
+            space::S3,
+            space::S1_5,
+            None,
+        ));
     }
     if playing {
-        badges = badges.child(status_pill(c.success, "Playing"));
+        badges = badges.child(card_badge(
+            BadgeVariant::Overlay,
+            "Playing",
+            space::S3,
+            space::S1_5,
+            Some(c.success),
+        ));
     }
 
+    // Absolute children measure from the border box, while CSS positions them from the padding
+    // box: `inset-x-6 top-6` is 24 pt inside the 2 pt border.
+    let inset = POSTER_BORDER + POSTER_INSET;
     let show_runner = card.runner != "Docker";
     let top = row()
         .absolute(inset, inset)
-        .w(w - inset * 2.0)
+        .w(width - POSTER_BORDER * 2.0 - POSTER_INSET * 2.0)
         .items_start()
         .justify_between()
         .gap(space::S3)
         .child(if show_runner {
             text(card.runner.clone())
-                .font(type_::BADGE)
+                .font(BADGE)
                 .text_case(rune::TextCase::Uppercase)
                 .color(c.muted_foreground)
                 .truncate()
@@ -617,37 +706,121 @@ fn app_poster(
         })
         .child(badges);
 
-    let mut poster_el = col()
+    let mut poster = col()
         .key("apps/poster")
         .w_full()
         .aspect_ratio(CARD_ASPECT)
         .radius(radius::XL)
-        .border(
-            2.0,
-            if focused {
-                c.ring.alpha(0.6)
-            } else {
-                c.border.alpha(0.7)
-            },
-        )
+        // Dioxus `border-border/70`: the token's 15 % white at 70 % opacity (not 70 % white).
+        .border(POSTER_BORDER, c.border.alpha(c.border.a * 0.7))
         .fill(c.card)
-        // The poster clips its artwork/progress, never the focusable card itself.
-        .clip_rounded(radius::XL)
-        .child(artwork)
+        // Dioxus `group-focus-visible:outline-3 outline-offset-4 outline-foreground` on the Card.
+        .focus_ring_for(key, 3.0, 4.0, c.ring)
+        .focus_ring_radius(radius::XL + 4.0 + 3.0)
+        // The artwork clips to `rounded-lg`; the focus ring is painted by this element, so the
+        // clip lives on the art wrapper (a clip here would cut the ring).
+        .child(
+            el().key("apps/art")
+                // Absolute children measure from the border box; the artwork sits inside the
+                // 2 pt frame like the border-box layout in CSS.
+                .absolute(POSTER_BORDER, POSTER_BORDER)
+                .size(art.0, art.1)
+                .radius(radius::LG)
+                .clip_rounded(radius::LG)
+                .child(artwork),
+        )
         .child(top);
 
     if let Some((_, value)) = pull {
-        poster_el = poster_el.child(
-            el().absolute(inset, h - inset - 6.0)
-                .w(w - inset * 2.0)
-                .child(ui::progress(value, ProgressTone::Warning)),
+        poster = poster.child(
+            el().absolute(inset, height - POSTER_BORDER - POSTER_INSET - 8.0)
+                .w(width - POSTER_BORDER * 2.0 - POSTER_INSET * 2.0)
+                .child(ui::progress(value, ProgressTone::Warning).h(8.0)),
         );
     }
 
-    poster_el
+    // Dioxus `opacity-80` on the card, `opacity-100` while focused.
+    poster.dim(if focused { 1.0 } else { 0.8 })
 }
 
-fn caption(card: &AppCardData) -> El {
+/// The Dioxus coverless card: a `HiCube` glyph over the title, both centred in the poster.
+fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
+    let c = palette();
+    el().size(art.0, art.1).center().child(
+        col()
+            .items_center()
+            .gap(space::S4)
+            .px(space::S6)
+            // `text-muted-foreground` on the Dioxus glyph; the icon takes the window's
+            // foreground, so dim it to the muted tone.
+            .child(rune::icon(&CUBE, 96.0).dim(0.68))
+            .child(
+                text(card.title.clone())
+                    .font(FALLBACK_TITLE)
+                    // Dioxus inherits the card text colour: muted, `card-foreground` on focus.
+                    .color(if focused {
+                        c.card_foreground
+                    } else {
+                        c.muted_foreground
+                    })
+                    .align(rune::Align::Center)
+                    .wrap(),
+            ),
+    )
+}
+
+/// A Dioxus `Badge`: Dioxus `rounded-full border px-3 py-1 text-sm font-semibold uppercase
+/// tracking-wider`, variant colours, and the `StatusBadge`/`PullBadge` overrides (px/py, dot).
+fn card_badge(
+    variant: BadgeVariant,
+    label: impl Into<String>,
+    px: f32,
+    py: f32,
+    dot: Option<rune::Color>,
+) -> El {
+    let c = palette();
+    // `PullBadge` is `Badge Warning` with `bg-black/55`: the warning border/ink over the dark veil.
+    // `HDR` (also Warning, no dot) keeps the amber tint.
+    let pull_warning = variant == BadgeVariant::Warning && dot.is_some();
+    let (mut fill, border, ink) = match variant {
+        BadgeVariant::Neutral => (rune::Color::TRANSPARENT, c.border, c.muted_foreground),
+        BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
+        BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
+        // StatusBadge: `bg-black/55`, transparent border.
+        BadgeVariant::Overlay => (
+            c.overlay_badge,
+            rune::Color::TRANSPARENT,
+            c.muted_foreground,
+        ),
+    };
+    if pull_warning {
+        fill = c.overlay_badge;
+    }
+    let mut pill = row()
+        .h_fit()
+        .items_center()
+        .gap(space::S2)
+        .px(px)
+        .py(py)
+        .radius(radius::FULL)
+        .fill(fill)
+        .a11y_hidden();
+    if border.a > 0.0 {
+        pill = pill.border(1.0, border);
+    }
+    if let Some(dot) = dot {
+        pill = pill.child(el().size(8.0, 8.0).radius(radius::FULL).fill(dot));
+    }
+    pill.child(
+        text(label)
+            .font(BADGE)
+            .text_case(rune::TextCase::Uppercase)
+            .color(ink)
+            .truncate(),
+    )
+}
+
+fn caption(card: &AppCardData, focused: bool) -> El {
     let c = palette();
     col()
         .w_full()
@@ -660,28 +833,11 @@ fn caption(card: &AppCardData) -> El {
                 .w_full()
                 .truncate()
                 .font(CAPTION)
-                .color(c.card_foreground),
-        )
-}
-
-/// A focus-aware status pill with a leading dot (Dioxus `StatusBadge`/`PullBadge`).
-fn status_pill(dot: rune::Color, label: &str) -> El {
-    let c = palette();
-    row()
-        .h_fit()
-        .items_center()
-        .gap(space::S1_5)
-        .px(space::S3)
-        .py(space::S1)
-        .radius(radius::FULL)
-        .fill(c.overlay_badge)
-        .a11y_hidden()
-        .child(el().size(8.0, 8.0).radius(radius::FULL).fill(dot))
-        .child(
-            text(label.to_owned())
-                .font(type_::BADGE)
-                .text_case(rune::TextCase::Uppercase)
-                .color(c.muted_foreground),
+                .color(c.card_foreground)
+                // Dioxus `opacity-0 group-focus-visible:opacity-100`: only the focused card's
+                // caption is shown, but its row is always reserved so the grid never shifts.
+                .opacity(if focused { 1.0 } else { 0.0 })
+                .opacity_motion(motion::STATE),
         )
 }
 
@@ -692,22 +848,30 @@ fn status_pill(dot: rune::Color, label: &str) -> El {
 /// The apps screen's first laid-out frame: place initial focus. Later data changes reconcile
 /// focus from the load/refresh path ([`focus_after_load`], [`focus_after_refresh`]), because the
 /// screen root's own rect does not change when a card is added or removed.
-fn on_layout(s: &mut State, tx: &mut Tx, target: &str) {
+fn on_layout(s: &mut State, tx: &mut Tx, seed: Option<&str>, target: &str) {
     if s.apps.booted {
         return;
     }
-    boot(s, tx, target);
+    boot(s, tx, seed, target);
 }
 
 /// First laid-out frame: the Dioxus app autofocuses the first card (or the Retry button of the
-/// error alert). A scene may seed `apps/card/<id>` (see [`scene_scrolled`]); otherwise the screen
-/// takes focus even if the shell's first focusable was its back button, like the Dioxus autofocus.
-fn boot(s: &mut State, tx: &mut Tx, target: &str) {
+/// error alert). `seed` is the scene's focus key captured when the view was built; a card seed
+/// (see [`scene_scrolled`]) wins, then the autofocus target. The seed has to be captured at build
+/// time: the shell's content node lays out before this screen's own node, so by the time this
+/// callback runs `s.focus.current()` may already be the first card.
+fn boot(s: &mut State, tx: &mut Tx, seed: Option<&str>, target: &str) {
+    if s.apps.booted {
+        return;
+    }
     s.apps.booted = true;
-    if s.apps.seed_focus {
-        s.apps.seed_focus = false;
-        if let Some(key) = s.focus.current().map(str::to_owned) {
-            crate::focus::focus_key(s, tx, key);
+    s.apps.seed_focus = false;
+    if let Some(key) = seed {
+        if key
+            .strip_prefix(CARD_PREFIX)
+            .is_some_and(|seeded| !seeded.is_empty())
+        {
+            crate::focus::focus_key(s, tx, key.to_owned());
             return;
         }
     }
@@ -989,12 +1153,14 @@ mod tests {
     }
 
     fn card_ids(s: &State) -> Vec<String> {
+        card_ids_for(s, fixtures::STRESS_PROFILE_ID)
+    }
+
+    fn card_ids_for(s: &State, profile_id: &str) -> Vec<String> {
         cards_for(
             s,
-            fixtures::STRESS_PROFILE_ID,
-            s.domain
-                .apps_ready(fixtures::STRESS_PROFILE_ID)
-                .expect("apps fixture is ready"),
+            profile_id,
+            s.domain.apps_ready(profile_id).expect("apps ready"),
         )
         .iter()
         .map(|card| card.id.clone())
@@ -1016,6 +1182,141 @@ mod tests {
             .collect::<Vec<_>>();
         // The focused card lifts 4 pt on its spring, so compare with a small tolerance.
         ys.iter().filter(|y| (*y - ys[0]).abs() < 8.0).count()
+    }
+
+    fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> {
+        let mut s = State::default();
+        s.images.fixtures = true;
+        scene(&mut s);
+        let mut rt = Runtime::new(
+            s,
+            crate::screens::view,
+            (width, height),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+        rt
+    }
+
+    #[test]
+    fn the_grid_matches_the_dioxus_tailwind_tracks_at_1080p() {
+        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let ids = card_ids(&rt.state);
+        let cards = ids
+            .iter()
+            .map(|id| rect_of(&rt, &format!("{CARD_PREFIX}{id}")))
+            .collect::<Vec<_>>();
+        // `CardGrid`: 1824 pt grid, 20 pt padding, `repeat(auto-fill, minmax(18rem,22rem))` with a
+        // 32 pt gap → four 352 pt tracks centred, first one at 48 + 20 + 140 = 208.
+        assert!(
+            (cards[0][0] - 208.0).abs() < 1.0,
+            "first card x: {:?}",
+            cards[0]
+        );
+        assert!(
+            (cards[0][2] - 352.0).abs() < 1.0,
+            "card width: {:?}",
+            cards[0]
+        );
+        assert!(
+            (cards[1][0] - 592.0).abs() < 1.0,
+            "32 pt gap: {:?}",
+            cards[1]
+        );
+        assert!(
+            (cards[4][0] - 208.0).abs() < 1.0 && (cards[3][1] - cards[0][1]).abs() < 1.0,
+            "12 apps in a 4-column grid put card 4 right below card 0"
+        );
+        // Grid top: 40 pt root padding + 64 pt header + 24 pt section + 40 pt grid padding, per
+        // `pt-6 sm:pt-10`, the 64 pt back button and `py-6 sm:py-8 md:py-10`.
+        assert!(
+            (cards[0][1] - 168.0).abs() < 1.0,
+            "card top: {:?}",
+            cards[0]
+        );
+        // Poster is `aspect-[3/4]`; the caption row (`mt-4 h-9`) reserves the rest.
+        let poster = rect_of(&rt, "apps/poster");
+        assert!(
+            (poster[2] / poster[3] - 0.75).abs() < 0.01,
+            "poster aspect: {poster:?}"
+        );
+        assert!(
+            ((cards[4][1] - cards[0][1]) - (poster[3] + 52.0 + 32.0)).abs() < 1.0,
+            "row stride = poster + mt-4 + h-9 + gap-8"
+        );
+    }
+
+    #[test]
+    fn grid_track_sizing_follows_the_dioxus_breakpoints_and_max_width() {
+        let columns = |window: f32| {
+            let layout = grid_layout(window);
+            (layout.columns, layout.column, layout.gap)
+        };
+        // 2560 (xl): five 352 pt tracks; 1920 (lg): four; 1536 (md): three; 1280 (sm): three.
+        assert_eq!(columns(2560.0), (5, 352.0, 32.0));
+        assert_eq!(columns(1920.0), (4, 352.0, 32.0));
+        assert_eq!(columns(1536.0), (3, 352.0, 32.0));
+        assert_eq!(columns(1280.0), (3, 352.0, 24.0));
+        // Below `sm:` the narrow track bounds apply.
+        let (_, column, gap) = columns(900.0);
+        assert_eq!((column, gap), (288.0, 16.0));
+    }
+
+    #[test]
+    fn a_short_row_stays_left_aligned_with_the_grid_tracks() {
+        // Alice has three apps: `auto-fill` still lays out four 352 pt tracks, so the cards sit
+        // in the first three tracks (x = 208, 592, 976) instead of being centred as a group.
+        let rt = runtime_at(1920.0, 1080.0, scene_covers);
+        let ids = card_ids_for(&rt.state, fixtures::ALICE_PROFILE_ID);
+        let xs = ids
+            .iter()
+            .map(|id| rect_of(&rt, &format!("{CARD_PREFIX}{id}"))[0])
+            .collect::<Vec<_>>();
+        assert_eq!(xs, vec![208.0, 592.0, 976.0], "left-aligned tracks");
+    }
+
+    #[test]
+    fn only_the_focused_card_shows_its_caption() {
+        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let titles = cards_for(
+            &rt.state,
+            fixtures::STRESS_PROFILE_ID,
+            rt.state
+                .domain
+                .apps_ready(fixtures::STRESS_PROFILE_ID)
+                .expect("apps"),
+        )
+        .iter()
+        .map(|card| card.title.clone())
+        .collect::<Vec<_>>();
+        let caption_opacity = |title: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(title))
+                .map(|e| e.opacity)
+        };
+        assert_eq!(
+            caption_opacity(&titles[0]),
+            Some(1.0),
+            "the focused card's caption shows"
+        );
+        assert_eq!(
+            caption_opacity(&titles[1]),
+            Some(0.0),
+            "other captions are invisible but keep their row"
+        );
+    }
+
+    #[test]
+    fn a_missing_image_card_shows_the_not_installed_pill() {
+        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let text = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("Not installed"), "{text}");
     }
 
     #[test]
