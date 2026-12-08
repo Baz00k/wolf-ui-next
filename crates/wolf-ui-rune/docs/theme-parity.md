@@ -278,8 +278,13 @@ Jamjuree. The keycap stack is resolved from installed fonts in the same order as
 
 - gap/min/max by breakpoint: base `16 / 224 / 288`, `sm` `24 / 288 / 352`, `md` `32 / 288 / 352`
   (Dioxus `CardGrid`: `gap-4`, `sm:gap-6`, `md:gap-8`; `minmax(…,18rem)` then `minmax(18rem,22rem)`).
-- empty tracks collapse: with 4 cards at 1920 the track is the full 352 px cap; with 5 it shares
-  the row (`(1784 − 4×32) / 5 = 331`).
+- the repeat count comes from the track's **maximum** size when it is definite (CSS Grid
+  auto-repetition): `floor((content + gap) / (max + gap))`. At 1920 the 1752 pt grid content
+  fits four 352 pt tracks, not five 324 pt ones, so the fourth profile ends the row and a fifth
+  card (the lobby) wraps. WebKitGTK renders exactly four 352 pt cards at x=208/592/976/1360 and
+  the fifth at x=208 on row 2.
+- empty tracks collapse: with 4 cards at 1920 the track is the full 352 px cap; with fewer cards
+  the collapsed tracks do not squeeze the occupied ones.
 - `card_width` remains as a compatibility wrapper for callers that cannot know the item count.
 
 ## Deliberate differences / limitations
