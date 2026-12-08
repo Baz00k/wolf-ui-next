@@ -129,7 +129,7 @@ class overrides; `tracking-tight` = `-0.025em`, `tracking-wider` = `0.05em`.
 | `type_::LG` | `text-lg` | — | 18 / 28 / 0 |
 | `type_::LG_RELAXED` | `text-lg leading-8` | — | 18 / 32 / 0 |
 | `type_::XL` | `text-xl` | — | 20 / 28 / 0 |
-| `type_::XL4` | `text-4xl` | — | 36 / 40 / -1.35 |
+| `type_::XL4` | `text-4xl` | — | 36 / 40 / -0.9 |
 | `type_::BUTTON` | `text-base font-medium leading-none` | 16 / 16 / 0 | same |
 | `type_::BUTTON_LG` | `text-lg leading-none` | 18 / **20** / 0 | 18 / 18 / 0 |
 | `type_::BUTTON_XL` | `text-xl font-semibold leading-none` | 20 / **22** / 0 | 20 / 20 / 0 |

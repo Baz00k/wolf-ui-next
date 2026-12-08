@@ -342,7 +342,7 @@ pub mod type_ {
     /// `text-xl` (20/28).
     pub const XL: TextStyle = TextStyle::new(20.0, 400.0).lh(28.0);
     /// `text-4xl` (36/40) — the default persona name size.
-    pub const XL4: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-1.35);
+    pub const XL4: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
 
     /// Alias kept for the card descriptions already using it (`text-sm leading-6`).
     pub const BODY_SM: TextStyle = SM_RELAXED;
@@ -727,6 +727,9 @@ mod tests {
         assert_eq!(type_::CARD_TITLE.tracking, -0.6);
         assert_eq!(type_::DIALOG_TITLE.tracking, -0.75);
         assert_eq!(type_::PERSONA_NAME.tracking, -0.9);
+        assert_eq!(type_::XL4.tracking, -0.9);
+        // Keycaps follow Tailwind's `font-mono`, not Bai Jamjuree.
+        assert_eq!(type_::KEYCAP.family, rune::Family::Named(KEYCAP_FAMILY));
     }
 
     #[test]
