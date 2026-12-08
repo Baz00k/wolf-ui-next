@@ -38,9 +38,8 @@ fn main() {
     let app = App::new(spec);
     let handle = app.handle();
 
-    // The launcher owns the whole display in production: full screen, no decorations, black.
-    // Debug builds stay a 1280x720 window so snapshots and a dev desktop work.
-    #[cfg(not(debug_assertions))]
+    // Wolf UI only ever runs inside Wolf's own Wayland compositor: always full screen, no
+    // decorations. Headless snapshots/tests still use their own `--size`.
     let app = app
         .window_options(rune::WindowOptions {
             borderless: true,
