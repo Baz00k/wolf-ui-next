@@ -45,7 +45,10 @@ mod tests {
     #[test]
     fn no_element_rotation_outside_the_spinner() {
         let mut offenders = Vec::new();
-        let mut stack = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        let mut stack = vec![std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src"
+        ))];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -54,13 +57,21 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
+                // Built at runtime so this guard's own source does not match itself.
+                let needle = [".ro", "tate("].concat();
                 for (n, line) in text.lines().enumerate() {
-                    if line.contains(".rotate(") && !line.contains("Beat::new") && !line.trim_start().starts_with("//") && !line.contains("contains(\".rotate(\")") {
+                    if line.contains(&needle)
+                        && !line.contains("Beat::new")
+                        && !line.trim_start().starts_with("//")
+                    {
                         offenders.push(format!("{}:{}", path.display(), n + 1));
                     }
                 }
             }
         }
-        assert!(offenders.is_empty(), "El::rotate forces the GPU first frame: {offenders:?}");
+        assert!(
+            offenders.is_empty(),
+            "El::rotate forces the GPU first frame: {offenders:?}"
+        );
     }
 }

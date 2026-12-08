@@ -17,8 +17,8 @@ use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::{
-    DialogStep, PinStep, action_row, app_card, close, icon_coop, icon_ready, icon_stop,
-    icon_update, pin,
+    DOWNLOAD, DialogStep, GROUP, PLAY, PinStep, REFRESH, STOP, action_row, app_card, close,
+    icon_coop, icon_glyph, icon_ready, icon_stop, icon_update, pin,
 };
 
 /// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
@@ -243,24 +243,14 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
-    let (path, color) = match action {
+    let (paths, color) = match action {
         AppAction::Start | AppAction::Connect => (PLAY, icon_ready()),
         AppAction::StartCoop => (GROUP, icon_coop()),
         AppAction::Stop => (STOP, icon_stop()),
         AppAction::CheckUpdate => (REFRESH, icon_update()),
         AppAction::Download => (DOWNLOAD, icon_update()),
     };
-    rune::el().key("icon").size(20.0, 20.0).a11y_hidden().child(
-        rune::el()
-            .key("glyph")
-            .size(20.0, 20.0)
-            .a11y_hidden()
-            .shape(
-                rune::Shape::new()
-                    .view_box(24.0, 24.0)
-                    .fill_svg(path, color),
-            ),
-    )
+    icon_glyph(paths, color)
 }
 
 fn action_content(icon: El, label: &str, color: rune::Color) -> El {
@@ -291,10 +281,3 @@ fn lock_glyph(color: rune::Color, size: f32) -> El {
             )),
     )
 }
-
-// Material Design filled glyphs on a 24×24 view box.
-const PLAY: &str = "M8 5v14l11-7z";
-const GROUP: &str = "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z";
-const STOP: &str = "M6 6h12v12H6z";
-const REFRESH: &str = "M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z";
-const DOWNLOAD: &str = "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z";

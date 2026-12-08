@@ -14,7 +14,9 @@ use crate::theme::space;
 use crate::ui::dialog::WIDTH_LG;
 use crate::ui::dialog::{cancel_button, dialog_with_footer_sized};
 
-use super::{DialogStep, PinStep, action_row, icon_ready, icon_stop, lobby, pin};
+use super::{
+    DialogStep, PLAY, PinStep, STOP, action_row, icon_glyph, icon_ready, icon_stop, lobby, pin,
+};
 
 pub(super) fn view(s: &State, _cx: &mut Cx<State>, lobby_id: &str) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -151,22 +153,9 @@ pub(super) fn focus_key_action(action: LobbyAction) -> String {
 }
 
 fn action_icon(action: LobbyAction) -> El {
-    let (path, color) = match action {
+    let (paths, color) = match action {
         LobbyAction::Join => (PLAY, icon_ready()),
         LobbyAction::Stop => (STOP, icon_stop()),
     };
-    rune::el().key("icon").size(20.0, 20.0).a11y_hidden().child(
-        rune::el()
-            .key("glyph")
-            .size(20.0, 20.0)
-            .a11y_hidden()
-            .shape(
-                rune::Shape::new()
-                    .view_box(24.0, 24.0)
-                    .fill_svg(path, color),
-            ),
-    )
+    icon_glyph(paths, color)
 }
-
-const PLAY: &str = "M8 5v14l11-7z";
-const STOP: &str = "M6 6h12v12H6z";

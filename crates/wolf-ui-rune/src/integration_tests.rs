@@ -452,9 +452,13 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     settle(&mut rt);
                     assert_eq!(
                         focused(&rt).as_deref(),
-                        Some("shell/session/confirm"),
-                        "the session dialog takes focus"
+                        Some("shell/session/cancel"),
+                        "the session dialog opens on Cancel"
                     );
+                    // Exercise the destructive press from its focused state.
+                    rt.update(|_, tx| tx.focus("shell/session/confirm", true));
+                    settle(&mut rt);
+                    assert_eq!(focused(&rt).as_deref(), Some("shell/session/confirm"));
                 }
             }
 
@@ -562,9 +566,9 @@ fn dialogs_over_real_screens_trap_and_restore_focus() {
     assert_eq!(rt.state.screen, Screen::Profiles);
 }
 
-/// The shell's End session dialog focuses its destructive action and restores the opener.
+/// The shell's End session dialog focuses Cancel and restores the opener.
 #[test]
-fn session_dialog_focuses_confirm_and_returns_to_its_opener() {
+fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     let mut rt = runtime();
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session"));
     settle(&mut rt);
@@ -573,7 +577,11 @@ fn session_dialog_focuses_confirm_and_returns_to_its_opener() {
     enter(&mut rt);
     assert!(rt.state.shell.session_dialog);
     settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("shell/session/confirm"));
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("shell/session/cancel"),
+        "Dioxus opens the confirmation on Cancel"
+    );
 
     back(&mut rt);
     assert!(!rt.state.shell.session_dialog);
