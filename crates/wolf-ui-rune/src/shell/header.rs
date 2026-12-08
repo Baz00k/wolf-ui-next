@@ -7,35 +7,44 @@
 //! `crates/wolf-ui/src/components/back_button.rs` and
 //! `crates/wolf-ui/src/components/session_controls.rs` (icon buttons only — the dialog lives in
 //! [`super::session`]).
+//!
+//! Sizes come straight from the Dioxus classes at 1920×1080:
+//! - profiles: `pt-12` (48) + the `text-7xl` line box (72) = 120;
+//! - apps: `pt-10` (40) + the 64 pt icon-button row = 104 (`pt-6` stays in the apps body);
+//! - settings: `pt-10` (40) + 64 pt row + header `pb-6` (24) = 128.
+//!
+//! The titles are top-aligned (profiles `items-start`) or centred in the 64 pt row, and their
+//! line height matches the Dioxus `line-height: 1` so the ink lands where the browser puts it.
 
 use rune::{Color, Cx, El, el, row, text};
 
 use crate::state::{Screen, State};
-use crate::theme::{bp, palette, radius, type_};
-use crate::ui::{Button, ButtonSize, ButtonVariant};
+use crate::theme::{bp, focus, motion, palette, radius, type_};
 
 use super::session;
 
-/// Header height for a screen: the Dioxus padding plus the title's line box (the icon buttons
-/// are never taller than the heading at these sizes). Returns 0 for screens without chrome.
+/// Dioxus `ButtonSize::IconLg`: a 64 pt square. The header controls are never scaled.
+const CONTROL: f32 = 64.0;
+
+/// Height of the header for a screen. Returns 0 for screens without chrome.
 ///
-/// Width matters because the title ramps at `sm:`/`md:`: profiles is
-/// `text-5xl sm:text-6xl md:text-7xl`, apps/settings `text-4xl sm:text-5xl`.
+/// Width matters because the padding and the profiles title ramp at `sm:`/`md:`.
 pub fn height(screen: &Screen, width: f32) -> f32 {
-    let title = match screen {
-        Screen::Profiles => type_::profile_page_title(width).size,
-        Screen::ProfileApps { .. } => type_::section_page_title(width).size,
-        Screen::Settings | Screen::SettingsImageUpdates => type_::section_page_title(width).size,
-        _ => return 0.0,
-    };
-    let pad_top = match screen {
-        // Dioxus profiles `pt-8 sm:pt-12`.
+    let pad_top = pad_top(screen, width);
+    match screen {
+        Screen::Profiles => pad_top + type_::profile_page_title(width).size,
+        Screen::ProfileApps { .. } => pad_top + CONTROL,
+        Screen::Settings | Screen::SettingsImageUpdates => pad_top + CONTROL + 24.0,
+        _ => 0.0,
+    }
+}
+
+/// Dioxus profiles `pt-8 sm:pt-12`; apps/settings `pt-6 sm:pt-10`.
+fn pad_top(screen: &Screen, width: f32) -> f32 {
+    match screen {
         Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0, 48.0, 48.0),
-        // Apps/settings `pt-6 sm:pt-10`.
         _ => bp::at(width, 24.0, 40.0, 40.0, 40.0, 40.0, 40.0),
-    };
-    let control = 64.0; // ButtonSize::IconLg
-    pad_top + title.max(control)
+    }
 }
 
 /// The header for the current screen.
@@ -63,7 +72,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .h_full()
                 .px(pad)
-                .items_center()
+                .pt(pad_top(&s.screen, width))
+                .items_start()
                 .gap(gap)
                 .child(left)
                 .child(
@@ -86,6 +96,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .w_full()
             .h_full()
             .px(pad)
+            .pt(pad_top(&s.screen, width))
             .items_center()
             .gap(gap)
             .child(back_button())
@@ -106,6 +117,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .w_full()
             .h_full()
             .px(pad)
+            .pt(pad_top(&s.screen, width))
+            .pb(24.0)
             .items_center()
             .gap(gap)
             .child(back_button())
@@ -119,32 +132,71 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
+/// The shared header control: Dioxus `Button { size: IconLg }` — a 64 pt rounded square, a
+/// `border-input` hairline, `rounded-lg` corners and the app's text-style focus ring.
+///
+/// The primitive `Button` draws icon sizes as circles, which is wrong for these three controls,
+/// so the header (and the End session control it shares) builds its own.
+pub(super) fn icon_button(
+    key: &'static str,
+    label: &'static str,
+    disabled: bool,
+    content: El,
+    on_press: impl Fn(&mut State, &mut rune::Tx) + 'static,
+) -> El {
+    let c = palette();
+    let mut b = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(!disabled)
+        .focus_on_press()
+        .press_on_return()
+        .motion(motion::STATE)
+        .size(CONTROL, CONTROL)
+        .center()
+        .radius(radius::LG)
+        .border(crate::theme::border::HAIRLINE, c.input)
+        .fill(rune::Color::TRANSPARENT)
+        .hover_fill(c.accent)
+        .press_fill(c.accent)
+        .hover_border(c.foreground)
+        .focus_ring(focus::WIDTH, focus::OFFSET, c.ring)
+        .press_scale(0.97)
+        .on_press_tx(on_press)
+        .child(content);
+    if disabled {
+        b = b.disabled(true).layer_opacity(0.5);
+    }
+    b
+}
+
 /// `HiArrowLeft` in the Dioxus header: an outline icon button that goes back one level.
 fn back_button() -> El {
-    Button::new("Back")
-        .key("shell/back")
-        .action_label("Back")
-        .variant(ButtonVariant::Outline)
-        .size(ButtonSize::IconLg)
-        .content(back_glyph(palette().foreground, 26.0))
-        .on_press_tx(|s: &mut State, tx: &mut rune::Tx| {
+    icon_button(
+        "shell/back",
+        "Back",
+        false,
+        back_glyph(palette().foreground, 32.0),
+        |s: &mut State, tx: &mut rune::Tx| {
             if crate::screens::on_back(s, tx) {
                 crate::audio::play(s, crate::audio::Sound::Back);
             }
-        })
+        },
+    )
 }
 
 /// `HiCog` in the Dioxus header: the app-level settings entry on the profiles screen.
 fn settings_button(_s: &State) -> El {
-    Button::new("Settings")
-        .key("shell/settings")
-        .action_label("Open settings")
-        .variant(ButtonVariant::Outline)
-        .size(ButtonSize::IconLg)
-        .content(sliders_glyph(palette().foreground, 26.0))
-        .on_press_tx(|s: &mut State, tx: &mut rune::Tx| {
+    icon_button(
+        "shell/settings",
+        "Open settings",
+        false,
+        sliders_glyph(palette().foreground, 26.0),
+        |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
-        })
+        },
+    )
 }
 
 /// Three sliders. Drawn from elements so it needs no icon font, and reads at couch distance.

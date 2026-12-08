@@ -42,6 +42,7 @@ pub enum ButtonSize {
     /// Square `sm:h-14 w-14`, rounded-lg.
     Icon,
     /// Square `sm:h-16 w-16`, rounded-lg.
+    #[allow(dead_code)]
     IconLg,
 }
 

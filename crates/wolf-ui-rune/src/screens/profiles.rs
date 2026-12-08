@@ -19,7 +19,7 @@
 //!
 //! Scenes prove every state; see `crate::scenes` for the `profiles*` rows.
 
-use rune::{Cx, El, ScrollSpec, Shape, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cx, El, ScrollSpec, Shape, TextStyle, Tx, col, el, row, text};
 use wolf_api::lobbies::Lobby;
 use wolf_api::types::Profile;
 
@@ -27,7 +27,7 @@ use crate::dialogs::Dialog;
 use crate::domain::Loadable;
 use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
-use crate::theme::{palette, radius, space};
+use crate::theme::{palette, radius, space, type_};
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger_tx,
     skeleton, status_alert,
@@ -40,6 +40,10 @@ pub struct ProfilesState {
     /// so a short list is centered vertically (`min-h-full` in Dioxus) while a long list still
     /// scrolls. `0.0` until the first layout.
     pub body_height: f32,
+    /// The first ready grid has already taken initial focus. Profiles can arrive after the
+    /// shell's first layout (live data), so the grid itself resolves focus the first time it is
+    /// laid out and never steals it again.
+    pub focus_booted: bool,
 }
 
 /// The Dioxus grid asks for at most five columns; `theme::card_width` fits fewer on narrow
@@ -75,17 +79,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         cx.window_size().1
     };
-    // Dioxus's section padding (`px-6 sm:px-16`) and a few points of scrollbar safety so an
-    // exactly-fitting row never wraps a column at a fractional width.
+    // Dioxus's section padding (`px-6 sm:px-16`) and the grid's own `p-2 sm:p-4 md:p-5`.
     let window_width = cx.window_size().0;
     let page_pad = if window_width >= 1280.0 {
         space::S16
     } else {
         space::S6
     };
-    let grid_width = (window_width - 2.0 * page_pad - 8.0).max(160.0);
+    let (gap, grid_pad) = grid_metrics(window_width);
+    // A couple of points of scrollbar safety so an exactly-fitting row never wraps a column at
+    // a fractional width. Both are passed to `theme::card_width` as the real track area.
+    let grid_width = (window_width - 2.0 * page_pad - 2.0 * grid_pad - 2.0).max(160.0);
     let body = match &s.domain.profiles {
-        Loadable::Ready(_) => ready_body(s, cx, window_width, min_height, page_pad, grid_width),
+        Loadable::Ready(_) => ready_body(
+            s,
+            cx,
+            window_width,
+            min_height,
+            page_pad,
+            gap,
+            grid_pad,
+            grid_width,
+        ),
         Loadable::Failed(message) => alert_body(error_alert(
             Some("Profiles unavailable".to_owned()),
             message.clone(),
@@ -93,9 +108,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )),
         // `NotLoaded` is the first frame before services start: the same skeleton state as a
         // loading fetch, exactly like Dioxus's `None` resource arm.
-        Loadable::NotLoaded | Loadable::Loading => {
-            loading_body(window_width, min_height, page_pad, grid_width)
-        }
+        Loadable::NotLoaded | Loadable::Loading => loading_body(
+            window_width,
+            min_height,
+            page_pad,
+            gap,
+            grid_pad,
+            grid_width,
+        ),
     };
 
     col()
@@ -114,10 +134,19 @@ fn ready_body(
     window_width: f32,
     min_height: f32,
     page_pad: f32,
+    gap: f32,
+    grid_pad: f32,
     grid_width: f32,
 ) -> El {
     let Some(data) = s.domain.profiles.ready() else {
-        return loading_body(window_width, min_height, page_pad, grid_width);
+        return loading_body(
+            window_width,
+            min_height,
+            page_pad,
+            gap,
+            grid_pad,
+            grid_width,
+        );
     };
     if !data.response.success {
         // Dioxus `ProfilesContent`: a 200 with `success: false` is still an error, no retry.
@@ -162,12 +191,23 @@ fn ready_body(
                 .min_h(min_height)
                 .justify_center()
                 .px(page_pad)
-                .py(space::S6)
-                .child(persona_grid(window_width, grid_width, cards.len(), cards)),
+                .py(space::S10)
+                // The first laid-out grid resolves initial focus: with live data the profiles
+                // arrive after the shell's first layout, so the shell could only have focused
+                // header chrome. Dioxus autofocuses the first card when it mounts.
+                .on_layout_tx(boot_ready)
+                .child(persona_grid(window_width, grid_width, gap, grid_pad, cards)),
         )
 }
 
-fn loading_body(window_width: f32, min_height: f32, page_pad: f32, grid_width: f32) -> El {
+fn loading_body(
+    window_width: f32,
+    min_height: f32,
+    page_pad: f32,
+    gap: f32,
+    grid_pad: f32,
+    grid_width: f32,
+) -> El {
     let skeletons = (0..SKELETON_COUNT).map(|_| skeleton_card());
     col()
         .key("profiles-body")
@@ -183,46 +223,79 @@ fn loading_body(window_width: f32, min_height: f32, page_pad: f32, grid_width: f
                 .min_h(min_height)
                 .justify_center()
                 .px(page_pad)
-                .py(space::S6)
+                .py(space::S10)
                 .child(persona_grid(
                     window_width,
                     grid_width,
-                    SKELETON_COUNT,
+                    gap,
+                    grid_pad,
                     skeletons,
                 )),
         )
 }
 
+/// Dioxus `CardGrid` gap and padding at this width: `gap-4 p-2`, `sm:gap-6 sm:p-4`,
+/// `md:gap-8 md:p-5` (the `sm`/`md` breakpoints are 1280 and 1536).
+fn grid_metrics(window_width: f32) -> (f32, f32) {
+    if window_width >= 1536.0 {
+        (space::S8, space::S5)
+    } else if window_width >= 1280.0 {
+        (space::S6, space::S4)
+    } else {
+        (space::S4, space::S2)
+    }
+}
+
 /// The persona card grid, centered and wrapping like the Dioxus `CardGrid`.
 ///
-/// The track width comes from [`crate::theme::card_width`] with the width this screen actually
-/// has to lay out in (window minus the page gutters), so it never overflows or wraps ragged.
-/// Cells are keyed individually: the shared grid helper used to give every cell the same key.
+/// Dioxus lays out `repeat(auto-fit, minmax(18rem, 22rem))`: with fewer cards than fitting
+/// tracks, `auto-fit` collapses the empties and the remaining tracks grow to their 352 pt
+/// maximum. Passing the real card count to [`crate::theme::card_width`] keeps that behaviour
+/// (four profiles at 1920 are 352 wide, not five squeezed 324 pt tracks).
 fn persona_grid(
     window_width: f32,
     grid_width: f32,
-    items: usize,
+    gap: f32,
+    grid_pad: f32,
     cards: impl IntoIterator<Item = El>,
 ) -> El {
-    let gap = if window_width >= 1280.0 {
-        space::S6
-    } else {
-        space::S4
-    };
-    let column = crate::theme::card_width_for(window_width, grid_width, COLUMNS, items);
+    let cards: Vec<El> = cards.into_iter().collect();
+    let columns = cards.len().clamp(1, COLUMNS);
+    let column = track_width(window_width, grid_width, columns, gap);
     row()
         .key("card-grid")
         .w_full()
         .flex_wrap()
         .justify_center()
         .gap(gap)
-        .padding(space::S2)
+        .padding(grid_pad)
         .children(cards.into_iter().enumerate().map(|(index, card)| {
             col()
                 .key(format!("persona-cell/{index}"))
                 .w(column)
                 .child(card)
         }))
+}
+
+/// Dioxus `repeat(auto-fit, minmax(min(100%, 14rem), 18rem))`
+/// (`sm:minmax(18rem, 22rem)`), sized at the grid's real gap and card count.
+///
+/// [`crate::theme::card_width`] assumes its own 24 pt gap; this grid uses Dioxus's
+/// `md:gap-8` (32 pt) at 1920, so the tracks are computed here. `auto-fit` collapses the tracks
+/// with no card, and the rest grow to the 352 pt maximum: four profiles are 352 wide, five are
+/// 324.4 (both exactly what Chromium gives the Dioxus app).
+fn track_width(window_width: f32, content_width: f32, columns: usize, gap: f32) -> f32 {
+    let scale = crate::theme::scale_for_width(window_width);
+    let (min_w, max_w) = if window_width >= 1280.0 * scale {
+        (288.0, 352.0)
+    } else {
+        (224.0, 288.0)
+    };
+    let avail = content_width.max(80.0);
+    let fit = ((avail + gap) / (min_w + gap)).floor().max(1.0);
+    let n = fit.min(columns.max(1) as f32);
+    // Floored: fractional tracks summing a hair past the row drop a column at some sizes.
+    ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w).floor()
 }
 
 /// Center an alert in the body area (`grid place-items-center` in Dioxus).
@@ -278,22 +351,26 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
             .min_h(0.0)
             .items_center()
             .justify_center()
-            .pt(space::S8)
-            .child(crate::images::avatar(
-                s,
-                cx,
-                icon,
-                crate::images::AVATAR,
-                &profile.name,
-            )),
+            // Dioxus PersonaCardMedia `pt-8 sm:pt-12 md:pt-16` (64 at 1920) and the avatar's
+            // `mb-6`, which shifts the circle 12 pt up inside the growing media area.
+            .pt(space::S16)
+            .pb(space::S6)
+            .child(match icon {
+                Some(path) => {
+                    crate::images::avatar(s, cx, Some(path), crate::images::AVATAR, &profile.name)
+                }
+                // Dioxus `HiUser` fallback: a person silhouette on a muted circle.
+                None => person_avatar(),
+            }),
     );
     content = content.child(
         col()
             .key("persona-label")
             .w_full()
             .items_center()
-            .px(space::S6)
-            .pb(space::S8)
+            // Dioxus PersonaCardLabel `px-6 pb-12 sm:px-8`.
+            .px(space::S8)
+            .pb(space::S12)
             .child(
                 text(profile.name.clone())
                     .key("name")
@@ -308,7 +385,7 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>) -> El {
         content = content.child(
             el().key("pin-badge")
                 .pin(None, Some(space::S5), Some(space::S5), None)
-                .child(badge(BadgeVariant::Neutral, "PIN")),
+                .child(pin_badge()),
         );
     }
 
@@ -359,7 +436,8 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
             .min_h(0.0)
             .items_center()
             .justify_center()
-            .pt(space::S8)
+            .pt(space::S16)
+            .pb(space::S6)
             .child(group_avatar()),
     );
     content = content.child(
@@ -367,8 +445,8 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
             .key("persona-label")
             .w_full()
             .items_center()
-            .px(space::S6)
-            .pb(space::S8)
+            .px(space::S8)
+            .pb(space::S12)
             .child(
                 text(name)
                     .key("name")
@@ -394,7 +472,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
         content = content.child(
             el().key("pin-badge")
                 .pin(None, Some(space::S5), Some(space::S5), None)
-                .child(badge(BadgeVariant::Neutral, "PIN")),
+                .child(pin_badge()),
         );
     }
 
@@ -415,6 +493,79 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile]) -> El {
     )
     .focus_fill(c.accent)
     .offset(0.0, lift)
+}
+
+/// Dioxus's default avatar (`HiUser`): a person silhouette on the muted circle.
+fn person_avatar() -> El {
+    let c = palette();
+    let ink = c.muted_foreground;
+    // Matching the `h-24 w-24` icon inside the 176 pt circle: 28 pt head, 68 pt shoulders,
+    // shoulders rising 32 pt from the circle's lower third.
+    let shape = Shape::new()
+        .fill(circle(88.0, 65.0, 14.0, 32), ink)
+        .fill(shoulders(88.0, 121.0, 34.0, 32.0, 32), ink);
+    col()
+        .size(crate::images::AVATAR, crate::images::AVATAR)
+        .radius(radius::FULL)
+        .fill(c.muted)
+        .center()
+        .a11y_hidden()
+        .child(
+            el().size(crate::images::AVATAR, crate::images::AVATAR)
+                .a11y_hidden()
+                .shape(shape),
+        )
+}
+
+/// The Dioxus PIN badge: the neutral pill plus the `HiLockClosed` mark before the label.
+fn pin_badge() -> El {
+    let c = palette();
+    el().h_fit()
+        .center()
+        .gap(space::S1_5)
+        .px(space::S3)
+        .py(space::S1)
+        .radius(radius::FULL)
+        .fill(c.background.alpha(0.5))
+        .border(1.0, c.border)
+        .a11y_hidden()
+        .child(lock_icon(14.0, c.muted_foreground))
+        .child(
+            text("PIN")
+                .key("label")
+                .font(type_::BADGE)
+                .color(c.muted_foreground)
+                .text_case(rune::TextCase::Uppercase)
+                .truncate(),
+        )
+}
+
+/// `HiLockClosed` at badge size: a solid body under an open shackle.
+fn lock_icon(size: f32, color: Color) -> El {
+    let cx = size * 0.5;
+    let cy = size * 0.46;
+    let r = size * 0.23;
+    let shackle: Vec<[f32; 2]> = (0..=12)
+        .map(|i| {
+            let angle = PI + i as f32 / 12.0 * PI;
+            [cx + r * angle.cos(), cy + r * angle.sin()]
+        })
+        .collect();
+    el().size(size, size)
+        .a11y_hidden()
+        .child(
+            el().absolute(0.0, 0.0)
+                .size(size, size)
+                .a11y_hidden()
+                .shape(Shape::new().stroke(shackle, size * 0.13, color)),
+        )
+        .child(
+            el().key("body")
+                .absolute(size * 0.16, size * 0.45)
+                .size(size * 0.68, size * 0.45)
+                .radius(size * 0.1)
+                .fill(color),
+        )
 }
 
 /// Dioxus `lobby_name`: the creator's name in the possessive, else the lobby's own name.
@@ -550,6 +701,27 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     }
 }
 
+/// First layout of the ready grid. With live data the profiles arrive after the shell's first
+/// layout, so the only focusable element then was header chrome (Dioxus autofocuses the first
+/// card as soon as it mounts). Take focus only when it is still on the header chrome; a card the
+/// user already focused (scene seeds, Back-restored focus) wins.
+fn boot_ready(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
+    if s.profiles.focus_booted {
+        return;
+    }
+    let Some(first) = first_focus_key(s) else {
+        return;
+    };
+    s.profiles.focus_booted = true;
+    let take = match s.focus.current() {
+        None => true,
+        Some(current) => current == RETRY_KEY || current.starts_with("shell/"),
+    };
+    if take {
+        crate::focus::focus_key(s, tx, first);
+    }
+}
+
 fn first_focus_key(s: &State) -> Option<String> {
     let data = s.domain.profiles_ready()?;
     data.profiles()
@@ -681,6 +853,38 @@ mod tests {
     }
 
     #[test]
+    fn late_profiles_take_initial_focus_from_the_header_chrome() {
+        // The live-data first frame: no profiles yet, so the shell's first-layout focus hook can
+        // only land on the header's End session button. When the fetch lands, the first profile
+        // card must take focus (Dioxus autofocuses it on mount).
+        fn app_view(s: &State, cx: &mut Cx<State>) -> El {
+            crate::screens::view(s, cx)
+        }
+
+        let mut rt = Runtime::new(
+            State::default(),
+            app_view,
+            (1280.0, 720.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("shell/session"),
+            "while loading, header chrome is the only focusable"
+        );
+
+        rt.update(|s, _tx| crate::fixtures::fill_profiles(s));
+        settle(&mut rt);
+
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("profiles/card/alice"),
+            "profiles arriving after the first layout focus the first card"
+        );
+    }
+
+    #[test]
     fn pressing_an_unlocked_profile_opens_its_apps() {
         let mut rt = profiles_runtime();
 
@@ -743,6 +947,12 @@ mod tests {
 
         assert_eq!(focused(&rt).as_deref(), Some("profiles/card/bob"));
         assert_eq!(rt.state.focus.current(), Some("profiles/card/bob"));
+        // Dioxus `focus-visible:-top-1`: the newly focused card rides 4 pt above its row.
+        assert_eq!(
+            elem(&rt, "profiles/card/bob").rect[1] + 4.0,
+            elem(&rt, "profiles/card/empty").rect[1],
+            "the focused card lifts above the unfocused one"
+        );
     }
 
     #[test]

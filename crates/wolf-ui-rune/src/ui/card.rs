@@ -40,7 +40,7 @@ fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
         .press_scale(0.985)
         // Dioxus `outline-3 outline-offset-4`: a couch-distance ring clear of the poster.
         .focus_ring(focus::CARD_WIDTH, focus::CARD_OFFSET, c.ring)
-        .focus_ring_radius(radius::XL + 4.0)
+        .focus_ring_radius(radius::XL + 7.0)
 }
 
 /// A focusable poster/grid card.
