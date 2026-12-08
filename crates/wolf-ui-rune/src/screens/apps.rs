@@ -266,6 +266,11 @@ struct GridLayout {
     py: f32,
     /// `min(100%, 22rem * 6 + 2rem * 5)`, the grid's border box.
     width: f32,
+    /// How many tracks `auto-fill` creates: 4 at 1920, 5 at 2560.
+    columns: usize,
+    /// The whole track row: `columns * column + (columns - 1) * gap`. `auto-fill` keeps empty
+    /// tracks, so a short last row is left-aligned with this block rather than centred.
+    tracks_width: f32,
 }
 
 /// Dioxus `CardGrid` track sizing, exactly as the browser lays it out.
@@ -301,6 +306,8 @@ fn grid_layout(window: f32) -> GridLayout {
         pad,
         py,
         width,
+        columns: n,
+        tracks_width: column * n as f32 + gap * n.saturating_sub(1) as f32,
     }
 }
 
@@ -312,20 +319,30 @@ fn cell(index: usize, column: f32, card: El) -> El {
         .child(card)
 }
 
-/// The Dioxus `CardGrid`: centered, wrapping tracks capped at [`APP_GRID_COLUMNS`].
-fn grid(cells: impl IntoIterator<Item = El>, layout: GridLayout) -> El {
-    row()
+/// The Dioxus `CardGrid`: a centred block of `auto-fill` tracks.
+///
+/// `auto-fill` keeps empty tracks, so a short last row starts at the grid's first track, not at
+/// the centre of the row. Building explicit rows and centring the whole track block keeps both
+/// cases identical to CSS (the same numbers as `22rem * n + 2rem * (n-1)`, centred).
+fn grid(cells: Vec<El>, layout: GridLayout) -> El {
+    let mut grid = col()
         .key("apps/grid")
-        .w_full()
-        .max_w(layout.width)
+        .w((layout.tracks_width + layout.pad * 2.0).min(layout.width))
         .self_center()
-        .flex_wrap()
-        .justify_center()
         .gap(layout.gap)
         // Dioxus `CardGrid` padding, then the AppsContent `py-6 sm:py-8 md:py-10`.
         .padding(layout.pad)
-        .py(layout.py)
-        .children(cells)
+        .py(layout.py);
+    for row_cells in cells.chunks(layout.columns) {
+        grid = grid.child(
+            row()
+                .w_full()
+                .justify_start()
+                .gap(layout.gap)
+                .children(row_cells.iter().cloned()),
+        );
+    }
+    grid
 }
 
 /// The Dioxus `CardGridViewport`: the one scroll container, bounded by the root column.
@@ -936,12 +953,14 @@ mod tests {
     }
 
     fn card_ids(s: &State) -> Vec<String> {
+        card_ids_for(s, fixtures::STRESS_PROFILE_ID)
+    }
+
+    fn card_ids_for(s: &State, profile_id: &str) -> Vec<String> {
         cards_for(
             s,
-            fixtures::STRESS_PROFILE_ID,
-            s.domain
-                .apps_ready(fixtures::STRESS_PROFILE_ID)
-                .expect("apps fixture is ready"),
+            profile_id,
+            s.domain.apps_ready(profile_id).expect("apps ready"),
         )
         .iter()
         .map(|card| card.id.clone())
@@ -1032,10 +1051,7 @@ mod tests {
     fn grid_track_sizing_follows_the_dioxus_breakpoints_and_max_width() {
         let columns = |window: f32| {
             let layout = grid_layout(window);
-            let n = ((layout.width - 2.0 * layout.pad + layout.gap) / (layout.column + layout.gap))
-                .floor()
-                .max(1.0);
-            (n as usize, layout.column, layout.gap)
+            (layout.columns, layout.column, layout.gap)
         };
         // 2560 (xl): five 352 pt tracks; 1920 (lg): four; 1536 (md): three; 1280 (sm): three.
         assert_eq!(columns(2560.0), (5, 352.0, 32.0));
@@ -1045,6 +1061,19 @@ mod tests {
         // Below `sm:` the narrow track bounds apply.
         let (_, column, gap) = columns(900.0);
         assert_eq!((column, gap), (288.0, 16.0));
+    }
+
+    #[test]
+    fn a_short_row_stays_left_aligned_with_the_grid_tracks() {
+        // Alice has three apps: `auto-fill` still lays out four 352 pt tracks, so the cards sit
+        // in the first three tracks (x = 208, 592, 976) instead of being centred as a group.
+        let rt = runtime_at(1920.0, 1080.0, scene_covers);
+        let ids = card_ids_for(&rt.state, fixtures::ALICE_PROFILE_ID);
+        let xs = ids
+            .iter()
+            .map(|id| rect_of(&rt, &format!("{CARD_PREFIX}{id}"))[0])
+            .collect::<Vec<_>>();
+        assert_eq!(xs, vec![208.0, 592.0, 976.0], "left-aligned tracks");
     }
 
     #[test]
