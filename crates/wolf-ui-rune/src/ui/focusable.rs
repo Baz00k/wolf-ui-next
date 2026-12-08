@@ -6,7 +6,7 @@
 
 use rune::{El, Tx, el};
 
-use crate::theme::{motion, palette, radius};
+use crate::theme::{focus, motion, palette, radius};
 
 /// A focusable wrapper around `content` (custom rows, tiles, list items). Callers size and fill
 /// it; the press handler gets [`Tx`] for dialogs, focus moves and instant commits.
@@ -31,7 +31,7 @@ fn base(key: impl Into<String>, action_label: impl Into<String>) -> El {
         .radius(radius::LG)
         .hover(c.foreground.alpha(0.06))
         .press_scale(0.985)
-        .focus_ring(3.0, 3.0, c.ring)
+        .focus_ring(focus::WIDTH, focus::OFFSET, c.ring)
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use rune::{Beat, Color, Easing, El, Sequence, Shape, col, el, row, text};
 
-use crate::theme::{motion, palette, radius, space, type_};
+use crate::theme::{border, motion, palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProgressTone {
@@ -30,15 +30,26 @@ impl ProgressTone {
         let c = palette();
         match self {
             ProgressTone::Primary => c.primary.alpha(0.1),
-            ProgressTone::Warning => c.warning.alpha(0.1),
+            // Dioxus `bg-yellow-300/10` (not the badge's yellow-400/10).
+            ProgressTone::Warning => c.progress_warning_soft,
         }
     }
 
-    fn text(self) -> Color {
+    fn label_color(self) -> Color {
         let c = palette();
         match self {
             ProgressTone::Primary => c.foreground,
-            ProgressTone::Warning => c.warning_text,
+            // Dioxus `truncate text-yellow-100`.
+            ProgressTone::Warning => c.warning_text_soft,
+        }
+    }
+
+    fn value_color(self) -> Color {
+        let c = palette();
+        match self {
+            ProgressTone::Primary => c.foreground,
+            // Dioxus `shrink-0 tabular-nums text-yellow-200`.
+            ProgressTone::Warning => c.warning_value,
         }
     }
 
@@ -76,12 +87,12 @@ pub fn progress(value: u8, tone: ProgressTone) -> El {
 /// Labelled progress row: `Installing…` and `42 %` above the bar.
 pub fn progress_panel(label: impl Into<String>, progress_value: u8, tone: ProgressTone) -> El {
     let value = progress_value.min(100);
-    let c = palette();
     let label = label.into();
-    col().key(format!("progress-panel-{label}"))
+    col()
+        .key(format!("progress-panel-{label}"))
         .w_full()
         .radius(radius::LG)
-        .border(1.0, tone.border())
+        .border(border::HAIRLINE, tone.border())
         .fill(tone.panel_fill())
         .px(space::S4)
         .py(space::S3)
@@ -95,18 +106,14 @@ pub fn progress_panel(label: impl Into<String>, progress_value: u8, tone: Progre
                     text(label)
                         .key("label")
                         .font(type_::PROGRESS)
-                        .color(tone.text())
+                        .color(tone.label_color())
                         .truncate(),
                 )
                 .child(
                     text(format!("{value}%"))
                         .key("value")
                         .font(type_::PROGRESS)
-                        .color(if tone == ProgressTone::Warning {
-                            c.warning_text
-                        } else {
-                            c.foreground
-                        }),
+                        .color(tone.value_color()),
                 ),
         )
         .child(

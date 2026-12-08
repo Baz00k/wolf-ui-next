@@ -12,7 +12,7 @@
 
 use rune::{El, Tx, el, text};
 
-use crate::theme::{motion, palette, radius, space, type_};
+use crate::theme::{border, focus, motion, palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -144,7 +144,6 @@ impl Button {
         let font = self.font.unwrap_or(size_font);
         let focus = c.ring;
 
-        let has_border = matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost);
         let mut b = el()
             .key(if self.key.is_empty() {
                 self.label.clone()
@@ -165,7 +164,8 @@ impl Button {
             .center()
             .gap(space::S3)
             .radius(corner)
-            .focus_ring(3.0, 3.0, focus)
+            // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
+            .focus_ring(focus::WIDTH, focus::OFFSET, focus)
             .press_scale(0.97);
 
         b = if icon_only {
@@ -176,9 +176,9 @@ impl Button {
             b.px(pad).w_fit().min_w(height)
         };
 
-        if has_border {
-            b = b.border(2.0, rune::Color::TRANSPARENT);
-        }
+        // Every Dioxus button carries `border` (1 px), transparent on the filled variants, so
+        // the content box is the same width in every variant.
+        b = b.border(border::HAIRLINE, rune::Color::TRANSPARENT);
 
         b = match self.variant {
             ButtonVariant::Default => b
@@ -191,7 +191,7 @@ impl Button {
                 .press(c.foreground.alpha(0.12)),
             ButtonVariant::Outline => b
                 .fill(rune::Color::TRANSPARENT)
-                .border(2.0, c.input)
+                .border(border::HAIRLINE, c.input)
                 .hover_fill(c.accent)
                 .press_fill(c.accent)
                 .hover_border(c.foreground),

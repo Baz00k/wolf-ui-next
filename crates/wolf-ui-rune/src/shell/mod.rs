@@ -91,8 +91,8 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>) -> El {
     }
 
     let safe = cx.safe_area();
-    let scale = crate::theme::scale(cx);
-    let header_height = header::height(&s.screen, scale);
+    let width = cx.window_size().0;
+    let header_height = header::height(&s.screen, width);
 
     let content = col()
         .key(content_key(&s.screen))

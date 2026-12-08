@@ -12,7 +12,7 @@
 //!   keeps one big Back chip. Pointer mode keeps the keyboard labels, since a mouse is paired
 //!   with a keyboard.
 
-use rune::{Cx, El, TextStyle, el, row, text};
+use rune::{Cx, El, el, row, text};
 
 use crate::audio::Sound;
 use crate::input::{GamepadFamily, InputMode, input_mode};
@@ -44,7 +44,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .justify_end()
         .px(space::S8 * scale)
         .gap(space::S6 * scale)
-        .border_sides([1.0, 0.0, 0.0, 0.0], c.border.alpha(0.3))
+        .border_sides([1.0, 0.0, 0.0, 0.0], c.border_faint)
         .fill(c.card.alpha(0.9));
 
     for hint in hints(s, mode) {
@@ -194,14 +194,14 @@ fn keycap(label: &str, scale: f32) -> El {
         .h(32.0 * scale)
         .min_w(32.0 * scale)
         .center()
-        .px(space::S2 * scale)
+        .px(space::S2_5 * scale)
         .radius(radius::MD)
-        .border(1.0, c.border.alpha(0.8))
+        .border(1.0, c.border_strong)
         .fill(c.card)
         .child(
             text(label.to_owned())
                 .key("text")
-                .font(TextStyle::new(14.0, 700.0).mono())
+                .font(type_::KEYCAP)
                 .color(c.card_foreground)
                 .text_case(rune::TextCase::Uppercase),
         )

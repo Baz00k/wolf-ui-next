@@ -30,7 +30,7 @@
 
 use rune::{Color, El, col, el, row, text};
 
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 
@@ -188,9 +188,8 @@ pub fn dialog_panel_sized<S: 'static>(
         .w_full()
         .max_w(width)
         .radius(radius::XL)
-        .border(2.0, c.border)
+        .border(border::THICK, c.border)
         .fill(c.card)
-        .shadow(24.0, 48.0, Color::BLACK.alpha(0.45))
         .child(header)
         .child(body);
     if let Some(footer) = footer {
@@ -199,7 +198,7 @@ pub fn dialog_panel_sized<S: 'static>(
                 .w_full()
                 .px(space::S4)
                 .py(space::S4)
-                .border_sides([2.0, 0.0, 0.0, 0.0], c.border.alpha(0.7))
+                .border_sides([border::THICK, 0.0, 0.0, 0.0], c.border_soft)
                 .child(footer),
         );
     }

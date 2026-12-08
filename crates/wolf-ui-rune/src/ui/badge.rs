@@ -2,7 +2,7 @@
 
 use rune::{El, el, text};
 
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{border, palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BadgeVariant {
@@ -18,7 +18,7 @@ impl BadgeVariant {
     fn colors(self) -> (rune::Color, rune::Color, rune::Color) {
         let c = palette();
         match self {
-            BadgeVariant::Neutral => (rune::Color::TRANSPARENT, c.border, c.muted_foreground),
+            BadgeVariant::Neutral => (c.background_half, c.border, c.muted_foreground),
             BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
             BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
             BadgeVariant::Overlay => (
@@ -51,7 +51,7 @@ pub fn badge(variant: BadgeVariant, label: impl Into<String>) -> El {
                 .truncate(),
         );
     if border.a > 0.0 {
-        pill = pill.border(1.0, border);
+        pill = pill.border(border::HAIRLINE, border);
     }
     pill
 }

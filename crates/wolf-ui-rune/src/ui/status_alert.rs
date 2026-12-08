@@ -3,7 +3,7 @@
 
 use rune::{El, col, text};
 
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{border, palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusAlertVariant {
@@ -34,7 +34,7 @@ pub fn status_alert(
         .justify_center()
         .gap(space::S4)
         .radius(radius::XL)
-        .border(1.0, border)
+        .border(border::HAIRLINE, border)
         .fill(fill)
         .px(space::S8)
         .py(space::S8);

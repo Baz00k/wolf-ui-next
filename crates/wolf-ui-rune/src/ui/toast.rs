@@ -11,7 +11,7 @@ use std::time::Duration;
 use rune::{El, Tx, col, el, row, text};
 
 use crate::state::State;
-use crate::theme::{motion, palette, radius, space, type_};
+use crate::theme::{border, motion, palette, radius, space, type_};
 
 /// Dioxus `DEFAULT_AUTO_HIDE` (5 s).
 pub const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
@@ -91,14 +91,13 @@ impl Toasts {
     /// Called from the toast element's `on_mount`: turn the relative duration into an absolute
     /// deadline and ask for the one wake that will dismiss it.
     fn arm(&mut self, id: u64, clock: f64, tx: &mut Tx) {
-        if let Some(toast) = self.items.iter_mut().find(|toast| toast.id == id) {
-            if toast.deadline.is_none()
-                && let Some(duration) = toast.auto_hide
-            {
-                let deadline = clock + duration.as_secs_f64();
-                toast.deadline = Some(deadline);
-                tx.wake_at(deadline);
-            }
+        if let Some(toast) = self.items.iter_mut().find(|toast| toast.id == id)
+            && toast.deadline.is_none()
+            && let Some(duration) = toast.auto_hide
+        {
+            let deadline = clock + duration.as_secs_f64();
+            toast.deadline = Some(deadline);
+            tx.wake_at(deadline);
         }
     }
 
@@ -219,11 +218,10 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
         .items_center()
         .gap(space::S3)
         .radius(radius::LG)
-        .border(1.0, border)
+        .border(border::HAIRLINE, border)
         .fill(fill)
         .px(space::S4)
         .py(space::S3)
-        .shadow(8.0, 24.0, rune::Color::BLACK.alpha(0.45))
         .transition(rune::Transition::scale(0.98).combined(rune::Transition::offset(0.0, 12.0)))
         .motion(motion::TOAST_IN)
         .on_mount(move |s: &mut State, tx: &mut Tx| {
