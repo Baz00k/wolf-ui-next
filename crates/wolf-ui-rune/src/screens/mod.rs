@@ -24,20 +24,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     // The app frame goes around the routed body; dialogs and toasts paint above it.
-    let mut root = col()
+    // Dialogs and the session confirmation are handed to the frame so they can be stacked
+    // between the screen body and the shell footer: Dioxus gives the footer `z-500` (above a
+    // dialog's `z-100`) so its hints stay readable over the scrim. Toasts stay last (`z-1000`).
+    let mut overlays = Vec::new();
+    if let Some(dialog) = crate::dialogs::view(s, cx) {
+        overlays.push(dialog);
+    }
+    if let Some(dialog) = crate::shell::session::dialog(s) {
+        overlays.push(dialog);
+    }
+    let root = col()
         .key("screen/root")
         .w_full()
         .h_full()
         .fill(rune::Color::BLACK)
         .on_any_press(crate::focus::refresh_on_press)
-        .child(crate::shell::frame(s, body, cx));
+        .child(crate::shell::frame(s, body, cx, overlays));
 
-    if let Some(dialog) = crate::dialogs::view(s, cx) {
-        root = root.child(dialog);
-    }
-    if let Some(dialog) = crate::shell::session::dialog(s) {
-        root = root.child(dialog);
-    }
     root.child(crate::ui::toast::viewport(s))
 }
 
@@ -165,7 +169,7 @@ mod tests {
     }
 
     fn test_view(s: &State, cx: &mut Cx<State>) -> El {
-        crate::shell::frame(s, test_body(s, cx), cx)
+        crate::shell::frame(s, test_body(s, cx), cx, Vec::new())
     }
 
     fn new_state() -> State {

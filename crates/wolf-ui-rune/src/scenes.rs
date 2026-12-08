@@ -24,7 +24,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         };
         s.focus.seed("apps/filter/available");
     }),
-    // Touch mode: the footer keeps one tappable Back chip (apps is one level down).
+    // Touch mode: same keyboard chips as Dioxus (`MouseKeyboard`); the browser footer is
+    // pointer-events-none, so the header Back button is the touch back path.
     ("shell-touch", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
@@ -32,6 +33,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         };
         crate::input::set_input_mode(s, InputMode::Touch);
         s.focus.seed("apps/filter/available");
+    }),
+    // Footer proof per input mode: apps with an app card focused, so the bar shows all four
+    // hints (Navigate / Back / Sort / Actions) with the glyphs of that device family.
+    ("footer-keyboard", |s| footer_apps(s, InputMode::Keyboard)),
+    ("footer-xbox", |s| {
+        footer_apps(s, InputMode::Gamepad(GamepadFamily::Xbox))
+    }),
+    ("footer-playstation", |s| {
+        footer_apps(s, InputMode::Gamepad(GamepadFamily::PlayStation))
+    }),
+    ("footer-nintendo", |s| {
+        footer_apps(s, InputMode::Gamepad(GamepadFamily::Switch))
     }),
     // The End session confirmation (shell-owned dialog), for a static proof of the dialog.
     ("shell-session-dialog", |s| {
@@ -123,3 +136,21 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         crate::dialogs::scene::profile_pin_wrong,
     ),
 ];
+
+/// The apps library with its first card focused and the footer in `mode`.
+fn footer_apps(s: &mut State, mode: InputMode) {
+    crate::screens::apps::scene_apps(s);
+    crate::input::set_input_mode(s, mode);
+    let first = s
+        .domain
+        .apps_ready(fixtures::STRESS_PROFILE_ID)
+        .and_then(|data| {
+            crate::domain::apps::app_cards(data, fixtures::STRESS_PROFILE_ID, s.apps.filter)
+                .first()
+                .map(|card| format!("apps/card/{}", card.id))
+        });
+    if let Some(key) = first {
+        s.focus.seed(key.clone());
+        rune::scene_focus(key, true);
+    }
+}

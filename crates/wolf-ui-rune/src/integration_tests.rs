@@ -325,10 +325,10 @@ fn pin_dialog_accepts_keyboard_digits_and_shows_wrong_pin_feedback() {
     );
 }
 
-/// Touch parity: a finger tap on the persona card, an app card, a dialog action and the footer
+/// Touch parity: a finger tap on the persona card, an app card, a dialog action and the header
 /// Back walks the same route the pointer script proves.
 #[test]
-fn touch_journey_taps_a_profile_a_card_an_action_and_the_footer_back() {
+fn touch_journey_taps_a_profile_a_card_an_action_and_the_header_back() {
     use rune::TouchPhase;
 
     fn tap(rt: &mut Runtime<State>, key: &str) {
@@ -365,11 +365,11 @@ fn touch_journey_taps_a_profile_a_card_an_action_and_the_footer_back() {
     );
     assert!(matches!(rt.state.screen, Screen::ProfileApps { .. }));
 
-    tap(&mut rt, "shell/footer/back");
+    tap(&mut rt, "shell/back");
     assert_eq!(
         rt.state.screen,
         Screen::Profiles,
-        "the footer Back chip is a touch back path"
+        "the header Back button is the touch back path (the footer hints are informational)"
     );
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
 }
