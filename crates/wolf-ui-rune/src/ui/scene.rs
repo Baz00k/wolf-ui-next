@@ -1,8 +1,8 @@
-//! The `primitives` headless scene: every shared primitive in one frame, including a focused and
-//! a hovered button, a focused card, a dialog, every toast kind, progress, badges and the numpad.
+//! The `primitives*` headless scenes: every shared primitive in one frame plus focused stills
+//! for each feedback/loading family (toasts, status alerts, skeletons, progress/spinners).
 //!
 //! Snapshot with:
-//! `scripts/run.sh --snap out.png --scene primitives --size 1280x720`
+//! `scripts/run.sh --snap out.png --scene primitives --size 1920x1080`
 
 use rune::{Cx, El, col, el, row, text};
 
@@ -11,8 +11,8 @@ use crate::theme::{palette, radius, space, type_};
 
 use super::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone, StatusAlertVariant, ToastKind,
-    badge, card_trigger, dialog_panel, numpad, progress, progress_panel, skeleton_line, spinner,
-    status_alert,
+    badge, card_trigger, dialog_panel, numpad, progress, progress_panel, skeleton, skeleton_line,
+    spinner, spinner_keyed, status_alert,
 };
 
 /// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
@@ -64,6 +64,53 @@ pub fn showcase_plain(s: &mut State) {
     rune::scene_focus("showcase-card-focus", true);
 }
 
+/// `--scene primitives-toasts`: the Dioxus toast stack alone. Four toasts prove the corner,
+/// 448 pt max width, 12 pt gap and newest-above-oldest order against a 64 pt footer mock
+/// (`bottom-16`).
+pub fn showcase_toasts(s: &mut State) {
+    s.screen = Screen::PrimitivesToasts;
+    s.toasts.clear();
+    s.toasts.push(
+        ToastKind::Info,
+        "Library refreshed",
+        Some("12 games available.".into()),
+    );
+    s.toasts.push(
+        ToastKind::Success,
+        "Profile saved",
+        Some("Big Screen is ready to play.".into()),
+    );
+    s.toasts
+        .push(ToastKind::Info, "Wolf UI image is up to date.", None);
+    s.toasts.push(
+        ToastKind::Error,
+        "Wolf is offline. Check the server connection and retry.",
+        None,
+    );
+}
+
+/// `--scene primitives-status`: both Dioxus status-alert severities, each with a heading,
+/// message and an action slot, at the Dioxus `max-w-2xl` width.
+pub fn showcase_status(s: &mut State) {
+    s.screen = Screen::PrimitivesStatus;
+    s.toasts.clear();
+    rune::scene_focus("status/retry", true);
+}
+
+/// `--scene primitives-skeletons`: the Dioxus loading skeletons (three persona cards, one app
+/// card) at their real sizes, so the pulse and the reserved caption row are provable.
+pub fn showcase_skeletons(s: &mut State) {
+    s.screen = Screen::PrimitivesSkeletons;
+    s.toasts.clear();
+}
+
+/// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and
+/// the spinner (Dioxus's only indeterminate loading state).
+pub fn showcase_progress(s: &mut State) {
+    s.screen = Screen::PrimitivesProgress;
+    s.toasts.clear();
+}
+
 pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
     let (w, h) = cx.window_size();
@@ -107,6 +154,311 @@ pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
                 .child(left_column())
                 .child(right_column()),
         )
+}
+
+/// Shared frame for the single-family proof scenes.
+fn scene_root(cx: &mut Cx<State>, title: &str, hint: &str, body: El) -> El {
+    let c = palette();
+    let (w, h) = cx.window_size();
+    col()
+        .key("primitives-scene")
+        .w_full()
+        .h_full()
+        .fill(c.background)
+        .padding(space::S8)
+        .gap(space::S6)
+        .child(
+            col()
+                .key("primitives-scene/header")
+                .gap(space::S1)
+                .child(
+                    text(title)
+                        .key("title")
+                        .font(type_::DIALOG_TITLE)
+                        .color(c.foreground),
+                )
+                .child(
+                    text(hint)
+                        .key("hint")
+                        .font(type_::BODY_SM)
+                        .color(c.muted_foreground)
+                        .wrap(),
+                ),
+        )
+        .child(body)
+        .child(
+            text(format!("{}×{}", w.round(), h.round()))
+                .key("size")
+                .font(type_::BODY_SM)
+                .color(c.muted_foreground),
+        )
+}
+
+/// `--scene primitives-toasts`: the toast stack over a 64 pt footer mock, showing the corner,
+/// width cap, gap and newest-above-oldest order.
+pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
+    let c = palette();
+    col()
+        .key("primitives-toasts")
+        .w_full()
+        .h_full()
+        .fill(c.background)
+        .child(
+            col()
+                .key("primitives-scene/header")
+                .padding(space::S8)
+                .gap(space::S1)
+                .child(
+                    text("Toast stack")
+                        .key("title")
+                        .font(type_::DIALOG_TITLE)
+                        .color(c.foreground),
+                )
+                .child(
+                    text("Dioxus ToastViewport: fixed inset-x-4 bottom-16 z-1000, flex-col-reverse, items-center, gap-3, w-[min(28rem,100vw-2rem)], rounded-lg, border, px-4 py-3, text-sm font-semibold leading-6")
+                        .key("hint")
+                        .font(type_::BODY_SM)
+                        .color(c.muted_foreground)
+                        .wrap(),
+                ),
+        )
+        .child(el().grow(1.0))
+        .child(
+            row()
+                .key("mock-footer")
+                .w_full()
+                .h(space::S16)
+                .padding(space::S4)
+                .items_center()
+                .fill(c.card)
+                .border(1.0, c.border)
+                .child(
+                    text("footer mock — toasts end exactly at its top edge (bottom-16)")
+                        .key("footer-hint")
+                        .font(type_::BODY_SM)
+                        .color(c.muted_foreground),
+                ),
+        )
+}
+
+/// `--scene primitives-status`: both status-alert severities at the Dioxus width.
+pub fn view_status(_s: &State, cx: &mut Cx<State>) -> El {
+    let error = status_alert(
+        Some("Update settings unavailable".into()),
+        "The update settings could not be loaded. Check the server and retry.",
+        StatusAlertVariant::Error,
+        Some(
+            Button::new("Retry")
+                .key("status/retry")
+                .size(ButtonSize::Lg)
+                .on_press(|_: &mut State| {}),
+        ),
+    );
+    let info = status_alert(
+        Some("No apps found".into()),
+        "Add apps to this Wolf profile before launching a Moonlight session.",
+        StatusAlertVariant::Info,
+        None,
+    );
+    let body = row()
+        .key("primitives-status/body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .gap(space::S6)
+        .child(alert_slot(error))
+        .child(alert_slot(info));
+    scene_root(
+        cx,
+        "Status alerts",
+        "Dioxus StatusAlert: max-w-2xl (672 pt), rounded-xl, border, px-8 py-8, gap-4, centered text; error = destructive/40 border + destructive/10 fill + destructive-foreground heading",
+        body,
+    )
+}
+
+fn alert_slot(alert: El) -> El {
+    col().grow(1.0).min_w(0.0).max_w(672.0).child(alert)
+}
+
+/// `--scene primitives-skeletons`: Dioxus persona and app card placeholders at real sizes.
+pub fn view_skeletons(_s: &State, cx: &mut Cx<State>) -> El {
+    let body = row()
+        .key("primitives-skeletons/body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_start()
+        .justify_center()
+        .gap(space::S6)
+        .children((0..3).map(persona_skeleton))
+        .child(app_skeleton());
+    scene_root(
+        cx,
+        "Loading skeletons",
+        "Dioxus: animate-pulse 2 s (1 → 0.5 → 1) on bg-muted, rounded-md; persona avatar 176 round, label 160×40; app poster aspect 3/4 with 20+28 badge placeholders and a 144 icon placeholder",
+        body,
+    )
+}
+
+fn persona_skeleton(index: usize) -> El {
+    let c = palette();
+    el().key(format!("persona-skeleton-{index}"))
+        .w(288.0)
+        .aspect_ratio(0.75)
+        .radius(radius::XL)
+        .border(2.0, c.border)
+        .fill(c.card)
+        .child(
+            col()
+                .key("persona")
+                .w_full()
+                .h_full()
+                .items_center()
+                .child(
+                    col()
+                        .key("persona-media")
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .items_center()
+                        .justify_center()
+                        .pt(space::S16)
+                        .child(
+                            skeleton(crate::images::AVATAR, crate::images::AVATAR)
+                                .radius(radius::FULL)
+                                .mb(space::S6),
+                        ),
+                )
+                .child(
+                    col()
+                        .key("persona-label")
+                        .w_full()
+                        .items_center()
+                        .px(space::S6)
+                        .pb(space::S12)
+                        .child(skeleton(160.0, 40.0).radius(radius::MD)),
+                ),
+        )
+}
+
+fn app_skeleton() -> El {
+    let c = palette();
+    col()
+        .key("app-skeleton")
+        .w(288.0)
+        .child(
+            el().key("app-skeleton/poster")
+                .w_full()
+                .aspect_ratio(0.75)
+                .radius(radius::XL)
+                .layer_opacity(0.7)
+                .child(
+                    skeleton(288.0, 384.0)
+                        .radius(radius::XL)
+                        .border(1.0, c.border)
+                        .child(
+                            row()
+                                .key("app-skeleton/badges")
+                                .absolute(space::S6, space::S6)
+                                .w(288.0 - space::S6 * 2.0)
+                                .items_start()
+                                .justify_between()
+                                .gap(space::S3)
+                                .child(skeleton(64.0, 20.0).radius(radius::FULL))
+                                .child(skeleton(112.0, 28.0).radius(radius::FULL)),
+                        )
+                        .child(
+                            col()
+                                .key("app-skeleton/icon")
+                                .absolute(0.0, 0.0)
+                                .w_full()
+                                .h_full()
+                                .items_center()
+                                .justify_center()
+                                .child(skeleton(144.0, 144.0).radius(radius::XL)),
+                        ),
+                ),
+        )
+        // Dioxus reserves the 36 pt caption row so loaded cards don't shift the grid.
+        .child(el().key("app-skeleton/caption").h(36.0))
+}
+
+/// `--scene primitives-progress`: determinate bars and panels in both tones, plus the spinner.
+pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
+    let c = palette();
+    let bare = |value: u8, tone: ProgressTone| {
+        row()
+            .key(format!("bare-{value}"))
+            .w_full()
+            .items_center()
+            .gap(space::S4)
+            .child(
+                text(format!("{value}%"))
+                    .key("label")
+                    .font(type_::PROGRESS)
+                    .color(c.muted_foreground)
+                    .w(56.0),
+            )
+            .child(progress(value, tone))
+    };
+    let body = col()
+        .key("primitives-progress/body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .max_w(900.0)
+        .gap(space::S6)
+        .child(progress_panel(
+            "Installing image…",
+            62,
+            ProgressTone::Primary,
+        ))
+        .child(progress_panel(
+            "Updating Wolf UI image",
+            42,
+            ProgressTone::Warning,
+        ))
+        .child(
+            col()
+                .key("bare-bars")
+                .w_full()
+                .gap(space::S4)
+                .child(bare(0, ProgressTone::Primary))
+                .child(bare(35, ProgressTone::Primary))
+                .child(bare(100, ProgressTone::Primary))
+                .child(bare(62, ProgressTone::Warning)),
+        )
+        .child(
+            col()
+                .key("spinners")
+                .w_full()
+                .gap(space::S3)
+                .child(
+                    text("Spinners — Dioxus has no indeterminate progress bar; this is its indeterminate state (32 pt default, 2 pt ring, 1 s linear turn)")
+                        .key("hint")
+                        .font(type_::BODY_SM)
+                        .color(c.muted_foreground)
+                        .wrap(),
+                )
+                .child(
+                    row()
+                        .key("spinner-row")
+                        .items_center()
+                        .gap(space::S6)
+                        .child(spinner(20.0, c.foreground))
+                        .child(spinner_keyed("spinner-24", 24.0, c.foreground))
+                        .child(spinner_keyed("spinner-32", 32.0, c.foreground))
+                        .child(spinner_keyed("spinner-36", 36.0, c.muted_foreground)),
+                ),
+        );
+    scene_root(
+        cx,
+        "Progress",
+        "Dioxus Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms; panel rounded-lg border px-4 py-3, text-sm font-bold",
+        body,
+    )
 }
 
 fn left_column() -> El {

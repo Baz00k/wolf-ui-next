@@ -87,6 +87,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("primitives", crate::ui::scene::showcase),
     ("primitives-plain", crate::ui::scene::showcase_plain),
     ("primitives-button", crate::ui::scene::showcase_button),
+    // Feedback/loading family stills (feedback agent): toast corner + order, both alert
+    // severities, the Dioxus skeleton grid, determinate progress + spinners.
+    ("primitives-toasts", crate::ui::scene::showcase_toasts),
+    ("primitives-status", crate::ui::scene::showcase_status),
+    ("primitives-skeletons", crate::ui::scene::showcase_skeletons),
+    ("primitives-progress", crate::ui::scene::showcase_progress),
     // Settings (settings agent): the index the shell's Settings screen shows, the image updates
     // page loaded from fixtures, a pull mid-way, and a failed update.
     ("settings", crate::screens::settings::scene_settings),
