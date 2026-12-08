@@ -45,6 +45,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.shell.session_focus_pending = true;
         s.focus.seed("shell/session/confirm");
     }),
+    // The same confirmation after a failed stop: inline alert, confirm reads Retry.
+    ("shell-session-failed", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        };
+        s.shell.session_dialog = true;
+        s.shell.session_failed = true;
+        s.shell.session_opener = Some("shell/session".to_owned());
+        s.shell.session_focus_pending = true;
+        s.focus.seed("shell/session/confirm");
+    }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.
     ("fixtures-dump", fixtures::scene_fixtures_dump),
     ("fixtures-profiles", fixtures::scene_profiles),
@@ -114,8 +126,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     // Dialogs agent: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
     ("dialog-app", crate::dialogs::scene::app),
     ("dialog-app-playing", crate::dialogs::scene::app_playing),
+    ("dialog-app-missing", crate::dialogs::scene::app_missing),
     ("dialog-app-busy", crate::dialogs::scene::app_busy),
+    ("dialog-app-protect", crate::dialogs::scene::app_protect),
+    ("dialog-app-coop-pin", crate::dialogs::scene::app_coop_pin),
     ("dialog-lobby", crate::dialogs::scene::lobby),
+    ("dialog-lobby-busy", crate::dialogs::scene::lobby_busy),
     ("dialog-lobby-pin", crate::dialogs::scene::lobby_pin),
     ("dialog-profile-pin", crate::dialogs::scene::profile_pin),
     (

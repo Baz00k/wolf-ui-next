@@ -2,19 +2,29 @@
 //!
 //! Port of `crates/wolf-ui/src/components/app_action_dialog.rs`. The co-op PIN question and the
 //! keypad replace the action list inside the same modal (Dioxus's `PinPrompt` signal).
+//!
+//! Matching Dioxus means the card is just title + "Select action" + one row per action + Cancel:
+//! no cover, badge or runner line (the Dioxus `AppActionDialog` has none). A running action shows
+//! its row's spinner, disables every other row and holds the menu open until Wolf answers.
 
-use rune::{Cx, El, Tx, col, row, text};
+use rune::{Cx, El, Tx, col, row, text, tok::TextStyle};
 
 use crate::domain::apps::{app_actions, docker_image};
 use crate::domain::{AppAction, AppCardData};
-use crate::images;
 use crate::state::State;
 use crate::theme::{palette, space, type_};
-use crate::ui::{BadgeVariant, Button, ButtonSize, ButtonVariant, badge, dialog_with_footer};
+use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
+use crate::ui::{Button, ButtonSize, ButtonVariant};
 
-use super::{DialogStep, PinStep, action_row, app_card, close, close_state, pin};
+use super::{
+    DialogStep, PinStep, action_row, app_card, close, icon_coop, icon_ready, icon_stop,
+    icon_update, pin,
+};
 
-pub(super) fn view(s: &State, cx: &mut Cx<State>, profile_id: &str, app_id: &str) -> El {
+/// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
+const PROTECT_BODY: TextStyle = TextStyle::new(16.0, 500.0).lh(28.0);
+
+pub(super) fn view(s: &State, _cx: &mut Cx<State>, profile_id: &str, app_id: &str) -> El {
     let Some(card) = app_card(s, profile_id, app_id) else {
         return super::unavailable(
             "App unavailable",
@@ -24,13 +34,12 @@ pub(super) fn view(s: &State, cx: &mut Cx<State>, profile_id: &str, app_id: &str
     match s.dialogs.step {
         DialogStep::ProtectCoop => protect(s, profile_id, &card),
         DialogStep::Pin(PinStep::Coop) => coop_pin(s),
-        _ => action_list(s, cx, profile_id, &card),
+        _ => action_list(s, profile_id, &card),
     }
 }
 
-/// The app's action list with its cover and status.
-fn action_list(s: &State, cx: &mut Cx<State>, profile_id: &str, card: &AppCardData) -> El {
-    let c = palette();
+/// The app's action list.
+fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
     let actions = app_actions(card);
     let pending = pending(s, profile_id, &card.id);
     let pulling = pulling(s, card);
@@ -38,39 +47,7 @@ fn action_list(s: &State, cx: &mut Cx<State>, profile_id: &str, card: &AppCardDa
     let loading = |action: AppAction| pending == Some(action) || (pulling && action.is_pull());
     let first = first_enabled(s, profile_id, card);
 
-    let cover_path = card
-        .cover_src
-        .as_deref()
-        .or(card.source.icon_png_path.as_deref());
-    let mut info = row()
-        .key("dialog-app-info")
-        .w_full()
-        .items_center()
-        .gap(space::S4)
-        .child(images::cover(s, cx, cover_path, (64.0, 85.0), &card.title))
-        .child(
-            col()
-                .key("dialog-app-meta")
-                .min_w(0.0)
-                .gap(space::S2)
-                .child(badge(status_variant(card), card.status.label.clone()))
-                .child(
-                    text(card.runner.clone())
-                        .key("dialog-app-runner")
-                        .font(type_::LABEL)
-                        .color(c.muted_foreground)
-                        .text_case(rune::TextCase::Uppercase),
-                ),
-        );
-    if card.supports_hdr {
-        info = info.child(badge(BadgeVariant::Neutral, "HDR"));
-    }
-
-    let mut body = col()
-        .key("dialog-app-actions")
-        .w_full()
-        .gap(space::S3)
-        .child(info);
+    let mut body = col().key("dialog-app-actions").w_full().gap(space::S3);
     for action in actions {
         body = body.child(action_button(
             profile_id,
@@ -82,30 +59,18 @@ fn action_list(s: &State, cx: &mut Cx<State>, profile_id: &str, card: &AppCardDa
         ));
     }
 
-    let footer = Button::new("Cancel")
-        .key("dialog/app/cancel")
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Xl)
-        .grow()
-        .on_press(|s: &mut State| {
-            close_state(s);
-        });
+    let footer = cancel_button("dialog/app/cancel", pending.is_some(), super::dismiss);
 
-    dialog_with_footer(
+    dialog_with_footer_sized(
         "dialog",
         card.title.clone(),
         Some("Select action".to_string()),
-        super::dismiss,
+        WIDTH_LG,
+        [space::S4, space::S4],
+        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
         body,
         Some(footer),
     )
-}
-
-fn status_variant(card: &AppCardData) -> BadgeVariant {
-    match card.status.tone {
-        crate::domain::AppStatusTone::Ready => BadgeVariant::Success,
-        crate::domain::AppStatusTone::Warning => BadgeVariant::Warning,
-    }
 }
 
 fn action_button(
@@ -180,6 +145,11 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .key("dialog/protect/add")
         .size(ButtonSize::Xl)
         .grow()
+        .content(action_content(
+            lock_glyph(c.primary_foreground, 20.0),
+            "Add PIN",
+            c.primary_foreground,
+        ))
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             s.dialogs.step = DialogStep::Pin(PinStep::Coop);
             pin::clear(s);
@@ -192,14 +162,16 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .child(no_pin)
         .child(add_pin);
 
-    dialog_with_footer(
+    dialog_with_footer_sized(
         "dialog",
         "Protect lobby?",
         None,
-        back_to_actions,
+        WIDTH_LG,
+        [space::S8, space::S6],
+        back_to_actions_tx,
         text("Add a PIN so other players must enter it before joining this co-op lobby.")
             .key("dialog-protect-copy")
-            .font(type_::BODY)
+            .font(PROTECT_BODY)
             .color(c.muted_foreground)
             .wrap(),
         Some(footer),
@@ -208,20 +180,18 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
 
 /// The co-op lobby PIN keypad ("Choose lobby PIN").
 fn coop_pin(s: &State) -> El {
-    let footer = pin::buttons(s, "Create", back_to_actions_tx, super::submit_pin);
+    let footer = pin::buttons(s, "Create", back_to_protect_tx, super::submit_pin);
     pin::pin_dialog(
         "Choose lobby PIN",
         Some("Players need this PIN to join".to_string()),
-        back_to_actions,
+        back_to_protect_tx,
         pin::body(s),
         footer,
     )
 }
 
-/// Leave a PIN question and show the action list again.
+/// Leave the "Protect lobby?" question and show the action list again.
 fn back_to_actions(s: &mut State) {
-    // Dismissals without a `Tx` (the header X, Escape) leave focus to Rune's modal rescue, which
-    // picks the first action row's `autofocus`.
     s.dialogs.step = DialogStep::Actions;
     pin::clear(s);
 }
@@ -229,6 +199,14 @@ fn back_to_actions(s: &mut State) {
 fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
     back_to_actions(s);
     tx.focus("dialog/app/start", true);
+}
+
+/// Cancelling the keypad returns to the "Protect lobby?" question, as Dioxus does for a
+/// `StartCoop` prompt (`PinPrompt::ProtectCoop`).
+fn back_to_protect_tx(s: &mut State, tx: &mut Tx) {
+    s.dialogs.step = DialogStep::ProtectCoop;
+    pin::clear(s);
+    tx.focus("dialog/protect/no", true);
 }
 
 pub(super) fn focus_key(action: AppAction) -> String {
@@ -265,13 +243,12 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
-    let c = palette();
     let (path, color) = match action {
-        AppAction::Start | AppAction::Connect => (PLAY, c.success),
-        AppAction::StartCoop => (GROUP, c.ring),
-        AppAction::Stop => (STOP, c.destructive),
-        AppAction::CheckUpdate => (REFRESH, c.warning),
-        AppAction::Download => (DOWNLOAD, c.warning),
+        AppAction::Start | AppAction::Connect => (PLAY, icon_ready()),
+        AppAction::StartCoop => (GROUP, icon_coop()),
+        AppAction::Stop => (STOP, icon_stop()),
+        AppAction::CheckUpdate => (REFRESH, icon_update()),
+        AppAction::Download => (DOWNLOAD, icon_update()),
     };
     rune::el().key("icon").size(20.0, 20.0).a11y_hidden().child(
         rune::el()
@@ -283,6 +260,35 @@ fn action_icon(action: AppAction) -> El {
                     .view_box(24.0, 24.0)
                     .fill_svg(path, color),
             ),
+    )
+}
+
+fn action_content(icon: El, label: &str, color: rune::Color) -> El {
+    row()
+        .key("content")
+        .items_center()
+        .gap(space::S3)
+        .child(icon)
+        .child(
+            text(label.to_owned())
+                .key("label")
+                .font(type_::BUTTON_XL)
+                .color(color)
+                .a11y_hidden(),
+        )
+}
+
+/// Material `lock` glyph on a 24×24 view box, the Dioxus `HiLockClosed` stand-in.
+fn lock_glyph(color: rune::Color, size: f32) -> El {
+    rune::el().key("lock").size(size, size).a11y_hidden().child(
+        rune::el()
+            .key("glyph")
+            .size(size, size)
+            .a11y_hidden()
+            .shape(rune::Shape::new().view_box(24.0, 24.0).fill_svg(
+                "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
+                color,
+            )),
     )
 }
 

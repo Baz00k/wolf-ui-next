@@ -1,9 +1,20 @@
 //! Modal dialog shell, its header parts and the close affordance.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/dialog.rs`. Rune owns the modal stack:
-//! mounting the layer traps focus, makes the background inert, and returns focus to the opener
-//! on unmount. The scrim dismisses on press and Escape; the panel swallows presses so clicking
-//! inside never closes it by accident.
+//! Port of `crates/wolf-ui/src/components/primitives/dialog.rs` plus the `ActionDialog` card
+//! wrapper (`card.rs` + `action_dialog.rs`). Rune owns the modal stack: mounting the layer traps
+//! focus, makes the background inert, and returns focus to the opener on unmount. The scrim
+//! dismisses on press and Escape; the panel swallows presses so clicking inside never closes it
+//! by accident.
+//!
+//! Dioxus layout, reproduced here section by section rather than through a uniform panel padding:
+//!
+//! * card `rounded-xl` (11.2), `border-2 border-border`, `bg-card`, `max-w-lg` default,
+//! * header `px-8 py-6` with a `border-b-2 border-border/70` rule, title `text-3xl` truncating,
+//! * body `px-4 py-4` (dialogs that widen it pass their own padding),
+//! * footer `border-t-2 border-border/70 p-4`.
+//!
+//! Dioxus dialogs have no header close button; the footer Cancel button (with its X glyph) and
+//! Escape are the dismissals. Keeping the same chrome is what makes the screenshots line up.
 //!
 //! ```
 //! if s.dialogs.confirm_open {
@@ -23,6 +34,16 @@ use crate::theme::{palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 
+/// Tailwind `max-w-md` (28rem): the PIN keypad dialog.
+pub const WIDTH_MD: f32 = 448.0;
+/// Tailwind `max-w-lg` (32rem): action menus and confirmations.
+pub const WIDTH_LG: f32 = 512.0;
+/// Tailwind `max-w-xl` (36rem): the End session confirmation.
+pub const WIDTH_XL: f32 = 576.0;
+
+/// Body padding from Dioxus `CardContent` (`px-4 py-4`).
+const BODY_PAD: [f32; 2] = [space::S4, space::S4];
+
 /// [`dialog`] with a pinned footer row (actions).
 pub fn dialog_with_footer<S: 'static>(
     key: impl Into<String>,
@@ -33,28 +54,52 @@ pub fn dialog_with_footer<S: 'static>(
     footer: Option<El>,
 ) -> El {
     let c = palette();
-    let title = title.into();
     let key = key.into();
-
-    let close_dismiss = dismiss.clone();
-    let close = Button::new("Close")
-        .key(format!("{key}-close"))
-        .action_label("Close")
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::IconSm)
-        .content(close_icon(c.foreground))
-        .on_press(move |s: &mut S| close_dismiss(s));
-
-    let panel = panel_body(
-        format!("{key}-panel"),
-        title.clone(),
+    let panel = dialog_panel_sized(
+        key.clone(),
+        title,
         description,
-        close,
+        WIDTH_LG,
+        BODY_PAD,
+        dismiss.clone(),
         body,
         footer,
     )
-    .modal(true, move |s: &mut S| dismiss(s));
+    .modal(true, dismiss);
+    dialog_scrim(key, panel, c)
+}
 
+/// [`dialog_with_footer`] with an explicit max width and body padding (a Dioxus `class` override
+/// such as `max-w-xl` / `px-8 py-6` on `CardContent`). The dismissal gets [`Tx`] so a step inside
+/// the dialog (a PIN prompt, the "Protect lobby?" question) can back out to where it came from
+/// and move focus, exactly like Dioxus's nested prompts.
+pub fn dialog_with_footer_sized<S: 'static>(
+    key: impl Into<String>,
+    title: impl Into<String>,
+    description: Option<String>,
+    width: f32,
+    body_pad: [f32; 2],
+    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+    body: El,
+    footer: Option<El>,
+) -> El {
+    let c = palette();
+    let key = key.into();
+    let panel = dialog_panel_sized(
+        key.clone(),
+        title,
+        description,
+        width,
+        body_pad,
+        |_: &mut S| {},
+        body,
+        footer,
+    )
+    .modal_tx(true, dismiss);
+    dialog_scrim(key, panel, c)
+}
+
+fn dialog_scrim(key: String, panel: El, c: &crate::theme::Palette) -> El {
     el().key(key)
         .absolute(0.0, 0.0)
         .w_full()
@@ -65,7 +110,8 @@ pub fn dialog_with_footer<S: 'static>(
         .child(panel)
 }
 
-/// The dialog card without a scrim or modal behaviour, for stories and side panels.
+/// The dialog card without a scrim or modal behaviour, for stories, side panels and the PIN
+/// dialog (which installs its own key handler on the panel).
 pub fn dialog_panel<S: 'static>(
     key: impl Into<String>,
     title: impl Into<String>,
@@ -74,39 +120,48 @@ pub fn dialog_panel<S: 'static>(
     body: El,
     footer: Option<El>,
 ) -> El {
-    let close_dismiss = dismiss.clone();
-    let key = key.into();
-    let close = Button::new("Close")
-        .key(format!("{key}-close"))
-        .action_label("Close")
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::IconSm)
-        .content(close_icon(palette().foreground))
-        .on_press(move |s: &mut S| close_dismiss(s));
-    panel_body(key, title.into(), description, close, body, footer)
+    dialog_panel_sized(
+        key,
+        title,
+        description,
+        WIDTH_LG,
+        BODY_PAD,
+        dismiss,
+        body,
+        footer,
+    )
 }
 
-fn panel_body(
+/// [`dialog_panel`] with an explicit max width (`max-w-md` … `max-w-xl`).
+pub fn dialog_panel_sized<S: 'static>(
     key: impl Into<String>,
-    title: String,
+    title: impl Into<String>,
     description: Option<String>,
-    close: El,
+    width: f32,
+    body_pad: [f32; 2],
+    _dismiss: impl Fn(&mut S) + Clone + 'static,
     body: El,
     footer: Option<El>,
 ) -> El {
     let c = palette();
+    let title = title.into();
+    let key = key.into();
     let dialog_label = title.clone();
+
     let mut header = col()
-        .key("dialog-header")
-        .grow(1.0)
+        .key("dialog-heading")
+        .w_full()
         .min_w(0.0)
         .gap(space::S1)
+        .px(space::S8)
+        .py(space::S6)
+        .border_sides([0.0, 0.0, 2.0, 0.0], c.border.alpha(0.7))
         .child(
             text(title)
                 .key("dialog-title")
                 .font(type_::DIALOG_TITLE)
                 .color(c.card_foreground)
-                .wrap(),
+                .truncate(),
         );
     if let Some(description) = description {
         header = header.child(
@@ -119,64 +174,96 @@ fn panel_body(
         );
     }
 
+    let body = col()
+        .key("dialog-body")
+        .w_full()
+        .px(body_pad[0])
+        .py(body_pad[1])
+        .child(body);
+
     let mut panel = col()
-        .key(key)
+        .key(format!("{key}-panel"))
         .role("dialog")
         .label(dialog_label)
         .w_full()
-        .max_w(640.0)
-        .radius(radius::R2XL)
+        .max_w(width)
+        .radius(radius::XL)
         .border(2.0, c.border)
         .fill(c.card)
         .shadow(24.0, 48.0, Color::BLACK.alpha(0.45))
-        .padding(space::S8)
-        .gap(space::S6)
-        .child(
-            row()
-                .key("dialog-heading")
-                .w_full()
-                .items_start()
-                .gap(space::S4)
-                .child(header)
-                .child(close),
-        )
-        .child(el().key("dialog-body").w_full().child(body));
+        .child(header)
+        .child(body);
     if let Some(footer) = footer {
         panel = panel.child(
-            row()
-                .key("dialog-footer")
+            el().key("dialog-footer")
                 .w_full()
-                .justify_end()
-                .gap(space::S3)
+                .px(space::S4)
+                .py(space::S4)
                 .border_sides([2.0, 0.0, 0.0, 0.0], c.border.alpha(0.7))
-                .pt(space::S4)
                 .child(footer),
         );
     }
     panel
 }
 
+/// The visible half of Dioxus `DialogCancelButton`: the muted X glyph and its label. Pair with
+/// [`Button`] (`Ghost` + `Xl` + grow) for the footer dismissal.
+pub fn cancel_content() -> El {
+    let c = palette();
+    row()
+        .key("dialog-cancel-content")
+        .items_center()
+        .gap(space::S3)
+        .child(close_glyph(c.muted_foreground, 20.0))
+        .child(
+            text("Cancel")
+                .key("label")
+                .font(type_::BUTTON_XL)
+                .color(c.muted_foreground)
+                .a11y_hidden(),
+        )
+}
+
 /// Two crossed bars: an ASCII-free close glyph that needs no icon font.
-fn close_icon(color: Color) -> El {
+pub fn close_glyph(color: Color, size: f32) -> El {
+    let bar = size * 0.11;
+    let length = size * 0.86;
+    let inset = (size - length) / 2.0;
     el().key("glyph")
-        .size(18.0, 18.0)
+        .size(size, size)
         .a11y_hidden()
         .child(
             el().key("bar-a")
-                .absolute(8.0, 1.0)
-                .size(2.0, 16.0)
-                .radius(1.0)
+                .absolute(inset, inset)
+                .size(bar * 0.9, length)
+                .radius(bar * 0.45)
                 .fill(color)
                 .rotate(0.785_398_2),
         )
         .child(
             el().key("bar-b")
-                .absolute(8.0, 1.0)
-                .size(2.0, 16.0)
-                .radius(1.0)
+                .absolute(inset, inset)
+                .size(bar * 0.9, length)
+                .radius(bar * 0.45)
                 .fill(color)
                 .rotate(-0.785_398_2),
         )
+}
+
+/// Builder convenience: the shared Ghost/Xl Cancel button with the Dioxus X glyph.
+pub fn cancel_button<S: 'static>(
+    key: impl Into<String>,
+    disabled: bool,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    Button::new("Cancel")
+        .key(key)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Xl)
+        .grow()
+        .disabled(disabled)
+        .content(cancel_content())
+        .on_press(on_press)
 }
 
 #[cfg(test)]
@@ -244,5 +331,51 @@ mod tests {
         rt.pointer_up(8.0, 8.0);
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.open, "pressing the scrim dismisses");
+    }
+
+    #[test]
+    fn chrome_matches_dioxus_without_a_header_close_button() {
+        let mut rt = rune::Runtime::new(
+            S { open: true },
+            view,
+            (1000.0, 700.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let elements = rt.elements();
+        assert!(
+            !elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("dlg-close")),
+            "Dioxus dialogs have no header close button"
+        );
+        let panel = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dlg-panel"))
+            .expect("panel");
+        assert!(
+            (panel.rect[2] - WIDTH_LG).abs() < 0.5,
+            "action menu panel is max-w-lg: {:?}",
+            panel.rect
+        );
+        let heading = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dialog-heading"))
+            .expect("heading");
+        assert!(
+            (heading.rect[2] - WIDTH_LG).abs() < 1.0,
+            "header spans the card"
+        );
+        let title = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("dialog-title"))
+            .expect("title");
+        // Header px-8 leaves the title 32 pt from the card edge.
+        assert!(
+            (title.rect[0] - heading.rect[0] - space::S8).abs() < 1.0,
+            "title is inset by px-8: title {:?} heading {:?}",
+            title.rect,
+            heading.rect
+        );
     }
 }
