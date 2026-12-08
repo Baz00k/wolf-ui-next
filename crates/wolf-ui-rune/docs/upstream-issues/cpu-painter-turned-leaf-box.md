@@ -1,6 +1,6 @@
 # CPU painter: a turned plain box (`El::rotate` on a filled leaf) sends the first frame to the GPU
 
-<!-- Draft for anomalyco/rune. Not filed. Review notes for us are at the bottom, below the line. -->
+<!-- Filed as https://github.com/anomalyco/rune/issues/4540. Review notes for us are at the bottom, below the line. -->
 
 **Rev:** `35244aa0bb7c02251a071d966881741c55d17c58` (also unchanged at `40da3c0d`, the head of `dev` on 2026-12-09).
 **Platform:** Linux, Wayland, `CpuFirst::Auto` (default), Mesa lavapipe as the only Vulkan device.
