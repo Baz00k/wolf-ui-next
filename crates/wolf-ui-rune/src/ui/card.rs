@@ -7,14 +7,14 @@
 
 use rune::{El, Tx, el};
 
-use crate::theme::{motion, palette, radius};
+use crate::theme::{border, focus, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
 pub fn card(key: impl Into<String>, content: El) -> El {
     let c = palette();
     el().key(key)
         .radius(radius::XL)
-        .border(2.0, c.border)
+        .border(border::THICK, c.border)
         .fill(c.card)
         .motion(motion::STATE)
         .child(content)
@@ -33,13 +33,13 @@ fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
         .w_full()
         .aspect_ratio(0.75)
         .radius(radius::XL)
-        .border(2.0, c.border)
+        .border(border::THICK, c.border)
         .fill(c.card)
         .hover(c.foreground.alpha(0.06))
         .hover_brightness(1.08)
         .press_scale(0.985)
-        // A couch-distance ring: 4 pt wide, 4 pt clear of the poster.
-        .focus_ring(4.0, 4.0, c.ring)
+        // Dioxus `outline-3 outline-offset-4`: a couch-distance ring clear of the poster.
+        .focus_ring(focus::CARD_WIDTH, focus::CARD_OFFSET, c.ring)
         .focus_ring_radius(radius::XL + 4.0)
 }
 

@@ -8,33 +8,48 @@
 //! `crates/wolf-ui/src/components/session_controls.rs` (icon buttons only — the dialog lives in
 //! [`super::session`]).
 
-use rune::{Color, Cx, El, TextStyle, el, row, text};
+use rune::{Color, Cx, El, el, row, text};
 
 use crate::state::{Screen, State};
-use crate::theme::{palette, radius};
+use crate::theme::{bp, palette, radius, type_};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::session;
 
-/// Header height for a screen: the icon buttons plus the title plus the Dioxus padding.
-/// Returns 0 for screens without chrome.
-pub fn height(screen: &Screen, scale: f32) -> f32 {
-    let (pad_top, pad_bottom, title) = match screen {
-        Screen::Profiles => (40.0, 16.0, 60.0),
-        // No bottom padding below the apps title: Dioxus's apps header has none, and every
-        // point here comes straight out of the card grid's height.
-        Screen::ProfileApps { .. } => (40.0, 0.0, 48.0),
-        Screen::Settings | Screen::SettingsImageUpdates => (40.0, 16.0, 48.0),
+/// Header height for a screen: the Dioxus padding plus the title's line box (the icon buttons
+/// are never taller than the heading at these sizes). Returns 0 for screens without chrome.
+///
+/// Width matters because the title ramps at `sm:`/`md:`: profiles is
+/// `text-5xl sm:text-6xl md:text-7xl`, apps/settings `text-4xl sm:text-5xl`.
+pub fn height(screen: &Screen, width: f32) -> f32 {
+    let title = match screen {
+        Screen::Profiles => type_::profile_page_title(width).size,
+        Screen::ProfileApps { .. } => type_::section_page_title(width).size,
+        Screen::Settings | Screen::SettingsImageUpdates => type_::section_page_title(width).size,
         _ => return 0.0,
     };
+    let pad_top = match screen {
+        // Dioxus profiles `pt-8 sm:pt-12`.
+        Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0, 48.0, 48.0),
+        // Apps/settings `pt-6 sm:pt-10`.
+        _ => bp::at(width, 24.0, 40.0, 40.0, 40.0, 40.0, 40.0),
+    };
     let control = 64.0; // ButtonSize::IconLg
-    (pad_top + pad_bottom) * scale + (title * scale * 1.1).max(control)
+    pad_top + title.max(control)
 }
 
 /// The header for the current screen.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let scale = crate::theme::scale(cx);
-    let pad = 48.0 * scale; // Dioxus `sm:px-12`.
+    let width = cx.window_size().0;
+    // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
+    let pad = match &s.screen {
+        Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0, 64.0, 64.0),
+        Screen::ProfileApps { .. } | Screen::Settings | Screen::SettingsImageUpdates => {
+            bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0)
+        }
+        _ => 0.0,
+    };
+    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
     let c = palette();
 
     match &s.screen {
@@ -49,12 +64,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .px(pad)
                 .items_center()
-                .gap(16.0 * scale)
+                .gap(gap)
                 .child(left)
                 .child(
                     text("Who's playing?")
                         .key("shell/title")
-                        .font(title_style(60.0 * scale))
+                        .font(type_::profile_page_title(width))
                         .color(c.foreground),
                 )
                 .child(
@@ -72,12 +87,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .px(pad)
             .items_center()
-            .gap(16.0 * scale)
+            .gap(gap)
             .child(back_button())
             .child(
                 text("Applications")
                     .key("shell/title")
-                    .font(title_style(48.0 * scale))
+                    .font(type_::section_page_title(width))
                     .color(c.foreground),
             )
             .child(el().key("shell/header/spacer").grow(1.0))
@@ -92,20 +107,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .px(pad)
             .items_center()
-            .gap(16.0 * scale)
+            .gap(gap)
             .child(back_button())
             .child(
                 text("Settings")
                     .key("shell/title")
-                    .font(title_style(48.0 * scale))
+                    .font(type_::section_page_title(width))
                     .color(c.foreground),
             ),
         _ => el(),
     }
-}
-
-fn title_style(size: f32) -> TextStyle {
-    TextStyle::new(size, 700.0).tracking(-size * 0.025)
 }
 
 /// `HiArrowLeft` in the Dioxus header: an outline icon button that goes back one level.

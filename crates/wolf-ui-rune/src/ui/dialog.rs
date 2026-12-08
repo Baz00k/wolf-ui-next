@@ -19,7 +19,7 @@
 
 use rune::{Color, El, col, el, row, text};
 
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 
@@ -124,11 +124,11 @@ fn panel_body(
         .role("dialog")
         .label(dialog_label)
         .w_full()
-        .max_w(640.0)
-        .radius(radius::R2XL)
-        .border(2.0, c.border)
+        // Dioxus `ActionDialog`: Card `max-w-lg` + `rounded-xl border-2`, no shadow.
+        .max_w(512.0)
+        .radius(radius::XL)
+        .border(border::THICK, c.border)
         .fill(c.card)
-        .shadow(24.0, 48.0, Color::BLACK.alpha(0.45))
         .padding(space::S8)
         .gap(space::S6)
         .child(
@@ -148,7 +148,7 @@ fn panel_body(
                 .w_full()
                 .justify_end()
                 .gap(space::S3)
-                .border_sides([2.0, 0.0, 0.0, 0.0], c.border.alpha(0.7))
+                .border_sides([border::THICK, 0.0, 0.0, 0.0], c.border_soft)
                 .pt(space::S4)
                 .child(footer),
         );
@@ -167,7 +167,7 @@ fn close_icon(color: Color) -> El {
                 .size(2.0, 16.0)
                 .radius(1.0)
                 .fill(color)
-                .rotate(0.785_398_2),
+                .rotate(std::f32::consts::FRAC_PI_4),
         )
         .child(
             el().key("bar-b")
@@ -175,7 +175,7 @@ fn close_icon(color: Color) -> El {
                 .size(2.0, 16.0)
                 .radius(1.0)
                 .fill(color)
-                .rotate(-0.785_398_2),
+                .rotate(-std::f32::consts::FRAC_PI_4),
         )
 }
 

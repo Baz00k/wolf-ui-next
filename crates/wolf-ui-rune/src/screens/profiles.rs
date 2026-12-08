@@ -163,7 +163,7 @@ fn ready_body(
                 .justify_center()
                 .px(page_pad)
                 .py(space::S6)
-                .child(persona_grid(window_width, grid_width, cards)),
+                .child(persona_grid(window_width, grid_width, cards.len(), cards)),
         )
 }
 
@@ -184,7 +184,12 @@ fn loading_body(window_width: f32, min_height: f32, page_pad: f32, grid_width: f
                 .justify_center()
                 .px(page_pad)
                 .py(space::S6)
-                .child(persona_grid(window_width, grid_width, skeletons)),
+                .child(persona_grid(
+                    window_width,
+                    grid_width,
+                    SKELETON_COUNT,
+                    skeletons,
+                )),
         )
 }
 
@@ -193,13 +198,18 @@ fn loading_body(window_width: f32, min_height: f32, page_pad: f32, grid_width: f
 /// The track width comes from [`crate::theme::card_width`] with the width this screen actually
 /// has to lay out in (window minus the page gutters), so it never overflows or wraps ragged.
 /// Cells are keyed individually: the shared grid helper used to give every cell the same key.
-fn persona_grid(window_width: f32, grid_width: f32, cards: impl IntoIterator<Item = El>) -> El {
+fn persona_grid(
+    window_width: f32,
+    grid_width: f32,
+    items: usize,
+    cards: impl IntoIterator<Item = El>,
+) -> El {
     let gap = if window_width >= 1280.0 {
         space::S6
     } else {
         space::S4
     };
-    let column = crate::theme::card_width(window_width, grid_width, COLUMNS);
+    let column = crate::theme::card_width_for(window_width, grid_width, COLUMNS, items);
     row()
         .key("card-grid")
         .w_full()
