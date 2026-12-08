@@ -194,4 +194,52 @@ mod tests {
         directions.set(Action::Right, false);
         assert_eq!(directions.direction(), Some(Action::Up));
     }
+
+    fn process_cpu_nanos() -> Option<u128> {
+        let schedstat = std::fs::read_to_string("/proc/self/schedstat").ok()?;
+        schedstat.split_whitespace().next()?.parse().ok()
+    }
+
+    /// Proof: `cargo test keyboard_repeat_thread_is_idle_when_nothing_is_held -- --ignored --nocapture`.
+    ///
+    /// The repeat worker blocks in `recv` while no direction is held, so it costs no CPU and wakes
+    /// no thread. The Dioxus thread polled every 16 ms whenever a direction was held; this one
+    /// sleeps to the exact 500/175 ms deadline and, at rest, sleeps forever.
+    #[test]
+    #[ignore = "5 s idle-cost proof; run explicitly with --ignored --nocapture"]
+    fn keyboard_repeat_thread_is_idle_when_nothing_is_held() {
+        use std::time::{Duration, Instant};
+
+        let app = rune::App::new(rune::AppSpec::new(
+            "repeat-idle-proof",
+            (320.0, 240.0),
+            State::default,
+            |_s: &State, _cx: &mut rune::Cx<State>| rune::el(),
+        ));
+        let handle = app.handle();
+        let mut rt = app.headless_runtime((320.0, 240.0), rune::Env::default());
+        rt.frame(0.0);
+
+        let _tx = spawn_repeat(handle);
+        std::thread::sleep(Duration::from_millis(50));
+
+        let cpu_start = process_cpu_nanos();
+        let started = Instant::now();
+        std::thread::sleep(Duration::from_secs(5));
+        let cpu = process_cpu_nanos()
+            .zip(cpu_start)
+            .map(|(end, start)| end.saturating_sub(start));
+
+        println!(
+            "keyboard repeat idle: elapsed={:?}, cpu={} ms",
+            started.elapsed(),
+            cpu.map_or(-1.0, |nanos| nanos as f64 / 1_000_000.0)
+        );
+        if let Some(cpu) = cpu {
+            assert!(
+                cpu < 50_000_000,
+                "idle repeat thread used {cpu} ns of CPU in 5 s"
+            );
+        }
+    }
 }

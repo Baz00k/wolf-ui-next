@@ -45,6 +45,18 @@ pub fn dialog_with_footer<S: 'static>(
         .content(close_icon(c.foreground))
         .on_press(move |s: &mut S| close_dismiss(s));
 
+    // The mouse's back side button means Back here too. `input::track_root` hears it everywhere
+    // outside a modal, but an open modal owns the presses inside it, so the dialog carries the
+    // same handler on its scrim and panel: Back dismisses, exactly like Escape.
+    let back_dismiss = dismiss.clone();
+    let back = move |s: &mut S, button: rune::PointerButton, _tx: &mut rune::Tx| {
+        if button != rune::PointerButton::Back {
+            return false;
+        }
+        back_dismiss(s);
+        true
+    };
+
     let panel = panel_body(
         format!("{key}-panel"),
         title.clone(),
@@ -53,7 +65,8 @@ pub fn dialog_with_footer<S: 'static>(
         body,
         footer,
     )
-    .modal(true, move |s: &mut S| dismiss(s));
+    .modal(true, move |s: &mut S| dismiss(s))
+    .on_button(back.clone());
 
     el().key(key)
         .absolute(0.0, 0.0)
@@ -62,6 +75,7 @@ pub fn dialog_with_footer<S: 'static>(
         .center()
         .padding(space::S5)
         .fill(c.scrim)
+        .on_button(back)
         .child(panel)
 }
 
@@ -244,5 +258,29 @@ mod tests {
         rt.pointer_up(8.0, 8.0);
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.open, "pressing the scrim dismisses");
+    }
+
+    #[test]
+    fn the_mouse_back_button_dismisses_like_escape() {
+        let mut rt = rune::Runtime::new(
+            S { open: true },
+            view,
+            (800.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let panel = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dlg-panel"))
+            .unwrap();
+        let [x, y, w, h] = panel.rect;
+
+        // Over the panel: an open modal owns the presses inside it, so the dialog itself takes
+        // the back button (the window-wide root handler never hears it).
+        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
+        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.open, "the back side button dismisses the dialog");
     }
 }
