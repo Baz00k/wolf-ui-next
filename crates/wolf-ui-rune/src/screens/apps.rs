@@ -29,8 +29,9 @@
 
 use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
+use std::time::Duration;
 
-use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, TextStyle, Tx, WakeKey, col, el, row, text};
 
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
@@ -54,6 +55,16 @@ const CARD_PREFIX: &str = "apps/card/";
 
 const CAPTION: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
 
+/// Dioxus `ACTIVE_POLL_DELAY`: refetch while the apps screen is on screen.
+pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
+/// Dioxus `BACKGROUND_POLL_DELAY`: refetch more slowly while it is hidden/covered.
+pub const BACKGROUND_POLL_DELAY: Duration = Duration::from_secs(60);
+/// Runtime-local key of the one apps refresh timer. Rune's toast timer is unkeyed, so any key
+/// is free; a constant keeps it replaceable across frames without allocating.
+const POLL_WAKE: WakeKey = WakeKey::new(0x4150_5053); // "APPS"
+/// Frame-clock tolerance for "the deadline has arrived".
+const DUE_EPSILON: f64 = 1e-6;
+
 /// Screen-local state (stored on `State::apps` by `state.rs`).
 #[derive(Default)]
 pub struct AppsState {
@@ -61,6 +72,14 @@ pub struct AppsState {
     pub filter: AppFilter,
     /// Whether the first laid-out frame has placed focus (first card / seeded card / shell).
     pub booted: bool,
+    /// The next timed refresh, on Rune's frame clock. `Some` only while the apps screen is open,
+    /// so leaving it cannot leave a timer running.
+    pub poll_due: Option<f64>,
+    /// A timed refresh is in flight; the next tick must not stack another request.
+    pub poll_in_flight: bool,
+    /// A scene seeded `s.focus` before the first layout, so `boot` must honour it instead of the
+    /// screen's default first card. Never set by the product path.
+    seed_focus: bool,
     /// View models for the loaded library, reused across focus/pointer commits.
     cards: RefCell<Option<CardCache>>,
 }
@@ -122,9 +141,74 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .px(gutter)
         .pt(pad_top)
         .fill(c.background)
-        .on_layout_tx(move |s, _rect, tx| boot(s, tx, &boot_target))
+        .on_layout_tx(move |s, _rect, tx| on_layout(s, tx, &boot_target))
         .on_any_press(crate::focus::refresh_on_press)
         .child(body)
+}
+
+/// Entering a profile's apps screen: the Dioxus route remounts `ProfileApps`, so its sort,
+/// autofocus and scroll position all start over. Do the same here, and forget the previous
+/// visit's remembered card so the first card (not the last one seen) takes focus.
+pub fn prepare_entry(s: &mut State) {
+    s.apps.filter = AppFilter::Available;
+    s.apps.booted = false;
+    s.apps.poll_due = None;
+    s.apps.poll_in_flight = false;
+    s.apps.seed_focus = false;
+    s.apps.cards.borrow_mut().take();
+    crate::focus::forget_screen(s);
+}
+
+/// The apps screen's timed refresh, chained into the app's one `poll` hook.
+///
+/// Mirrors the Dioxus `use_effect` loop: 15 s while the window is on screen, 60 s while it is
+/// hidden or covered, re-armed after every attempt. Rune's poll has no `document.hasFocus`
+/// equivalent; `Tx::window_visible` is the closest signal, and a fullscreen Wolf session is
+/// focused whenever it is visible. The timer only exists while [`Screen::ProfileApps`] is
+/// showing: leaving takes the deadline down and cancels the keyed wake.
+///
+/// Returns whether state changed. It never returns true for a quiet library: the refresh lands
+/// through [`crate::domain::apps::store_apps_result`], which drops identical data before it can
+/// bump `apps_revision`.
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let profile_id = match &s.screen {
+        Screen::ProfileApps { profile_id } => profile_id.clone(),
+        _ => {
+            if s.apps.poll_due.take().is_some() {
+                tx.cancel_wake(POLL_WAKE);
+            }
+            return false;
+        }
+    };
+    match s.apps.poll_due {
+        None => schedule_poll(s, clock, tx),
+        Some(due) if clock + DUE_EPSILON < due => {
+            // Keep the same absolute deadline alive while the screen is being drawn.
+            tx.wake_at_key(POLL_WAKE, due);
+        }
+        Some(_) => {
+            if !s.apps.poll_in_flight && crate::domain::apps::refresh_apps(s, &profile_id) {
+                s.apps.poll_in_flight = true;
+            }
+            schedule_poll(s, clock, tx);
+        }
+    }
+    false
+}
+
+/// The Dioxus delay for the current window state.
+pub fn poll_delay(active: bool) -> Duration {
+    if active {
+        ACTIVE_POLL_DELAY
+    } else {
+        BACKGROUND_POLL_DELAY
+    }
+}
+
+fn schedule_poll(s: &mut State, clock: f64, tx: &mut Tx) {
+    let due = clock + poll_delay(tx.window_visible()).as_secs_f64();
+    s.apps.poll_due = Some(due);
+    tx.wake_at_key(POLL_WAKE, due);
 }
 
 /// Move a page of the grid, PageUp (-1) / PageDown (+1). The one-line hook lives in
@@ -594,19 +678,25 @@ fn status_pill(dot: rune::Color, label: &str) -> El {
 // Focus boot
 // ---------------------------------------------------------------------------
 
+/// The apps screen's first laid-out frame: place initial focus. Later data changes reconcile
+/// focus from the load/refresh path ([`focus_after_load`], [`focus_after_refresh`]), because the
+/// screen root's own rect does not change when a card is added or removed.
+fn on_layout(s: &mut State, tx: &mut Tx, target: &str) {
+    if s.apps.booted {
+        return;
+    }
+    boot(s, tx, target);
+}
+
 /// First laid-out frame: the Dioxus app autofocuses the first card (or the Retry button of the
 /// error alert). A scene may seed `apps/card/<id>` (see [`scene_scrolled`]); otherwise the screen
 /// takes focus even if the shell's first focusable was its back button, like the Dioxus autofocus.
 fn boot(s: &mut State, tx: &mut Tx, target: &str) {
-    if s.apps.booted {
-        return;
-    }
     s.apps.booted = true;
-    if let Some(key) = s.focus.current().map(str::to_owned) {
-        if let Some(seeded) = key.strip_prefix(CARD_PREFIX) {
-            if !seeded.is_empty() {
-                crate::focus::focus_key(s, tx, key);
-            }
+    if s.apps.seed_focus {
+        s.apps.seed_focus = false;
+        if let Some(key) = s.focus.current().map(str::to_owned) {
+            crate::focus::focus_key(s, tx, key);
             return;
         }
     }
@@ -614,6 +704,84 @@ fn boot(s: &mut State, tx: &mut Tx, target: &str) {
         crate::focus::on_screen_changed(s, tx);
     } else {
         crate::focus::focus_key(s, tx, target.to_owned());
+    }
+}
+
+/// A load (first visit or Retry) finished: the Dioxus grid remounts and its `autofocus` card
+/// takes focus, or the error alert's Retry button does. The loading skeleton had no cards, so
+/// this deliberately moves focus even if the user parked it in the header meanwhile.
+pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
+    let Screen::ProfileApps { profile_id: shown } = &s.screen else {
+        return;
+    };
+    if shown != profile_id {
+        // The response arrived after the user moved to another profile's library.
+        return;
+    }
+    let profile_id = profile_id.to_owned();
+    // `Some(Some(card))`, `Some(None)` (ready but empty), or `None` (nothing to focus yet).
+    let target = match s.domain.apps(&profile_id) {
+        Some(Loadable::Ready(data)) => Some(cards_for(s, &profile_id, data).first().map(card_key)),
+        Some(Loadable::Failed(_)) => Some(Some("apps/retry".to_owned())),
+        _ => None,
+    };
+    match target {
+        Some(Some(key)) => crate::focus::focus_key(s, tx, key),
+        Some(None) => crate::focus::on_screen_changed(s, tx),
+        None => {}
+    }
+}
+
+/// A refresh changed the library. If the focused card (or the error state's Retry) disappeared,
+/// Dioxus's focus MutationObserver focuses the first candidate again; do the same. Focus that is
+/// already on a surviving card, or in the header/filter, is left alone.
+pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
+    let Screen::ProfileApps { profile_id: shown } = &s.screen else {
+        return;
+    };
+    if shown != profile_id {
+        return;
+    }
+    let profile_id = profile_id.to_owned();
+    let Some(current) = s
+        .focus
+        .current()
+        .map(str::to_owned)
+        .or_else(|| tx.focused().map(str::to_owned))
+    else {
+        // Nothing focused (the previous body had nothing focusable): take the new default.
+        focus_after_load(s, tx, &profile_id);
+        return;
+    };
+    let was_body_control = current.starts_with(CARD_PREFIX) || current == "apps/retry";
+    if !was_body_control {
+        return;
+    }
+
+    let mut lost = false;
+    let mut target = None;
+    match s.domain.apps(&profile_id) {
+        Some(Loadable::Ready(data)) => {
+            let cards = cards_for(s, &profile_id, data);
+            if !cards.iter().any(|card| card_key(card) == current) {
+                lost = true;
+                target = cards.first().map(card_key);
+            }
+        }
+        Some(Loadable::Failed(_)) => {
+            if current != "apps/retry" {
+                lost = true;
+                target = Some("apps/retry".to_owned());
+            }
+        }
+        _ => lost = true,
+    }
+    if !lost {
+        return;
+    }
+    match target {
+        Some(key) => crate::focus::focus_key(s, tx, key),
+        None => crate::focus::on_screen_changed(s, tx),
     }
 }
 
@@ -688,6 +856,7 @@ pub fn scene_pulling(s: &mut State) {
     });
     if let Some(key) = pulling {
         s.focus.seed(key);
+        s.apps.seed_focus = true;
     }
 }
 
@@ -702,6 +871,7 @@ pub fn scene_scrolled(s: &mut State) {
         .map(|card| card_key(&card));
     if let Some(key) = last {
         s.focus.seed(key);
+        s.apps.seed_focus = true;
     }
 }
 
@@ -764,6 +934,23 @@ mod tests {
             crate::screens::view,
         ))
         .on_key_capture(crate::input::on_key_capture);
+        let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
+        settle(&mut rt);
+        rt
+    }
+
+    /// The production app has `ui::toast::poll` installed; these tests need it to see the timer.
+    fn poll_runtime() -> Runtime<State> {
+        let spec = AppSpec {
+            poll: Some(crate::ui::toast::poll),
+            ..AppSpec::new(
+                "apps-poll-test",
+                (1280.0, 720.0),
+                scene_state,
+                crate::screens::view,
+            )
+        };
+        let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
         let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
         settle(&mut rt);
         rt
@@ -1024,7 +1211,8 @@ mod tests {
     #[test]
     fn the_screen_at_rest_draws_no_frames() {
         let mut rt = runtime();
-        // Land on a card with covers decoded and springs settled.
+        // Land on a card with covers decoded and springs settled. This runtime has no `poll`
+        // hook, so it isolates rendering: nothing here animates on its own.
         settle(&mut rt);
         assert!(
             rt.wake_deadline().is_none(),
@@ -1036,5 +1224,143 @@ mod tests {
                 "frame {i}: an idle apps screen draws nothing"
             );
         }
+    }
+
+    #[test]
+    fn the_refresh_timer_is_fifteen_seconds_visible_and_a_minute_hidden() {
+        assert_eq!(ACTIVE_POLL_DELAY, Duration::from_secs(15));
+        assert_eq!(BACKGROUND_POLL_DELAY, Duration::from_secs(60));
+        assert_eq!(poll_delay(true), ACTIVE_POLL_DELAY);
+        assert_eq!(poll_delay(false), BACKGROUND_POLL_DELAY);
+    }
+
+    #[test]
+    fn an_idle_apps_screen_arms_one_far_refresh_and_draws_nothing_before_it() {
+        let mut rt = poll_runtime();
+        // The first poll armed the timer; the screen is not due for another ~15 s.
+        let due = rt.state.apps.poll_due.expect("the apps timer is armed");
+        let mut now = 0.0;
+        rt.update(|_, tx| now = tx.clock());
+        assert!(
+            due - now > ACTIVE_POLL_DELAY.as_secs_f64() - 2.0 && due - now <= 15.0,
+            "due in {:.2} s of {now:.2} s (due {due:.2})",
+            due - now
+        );
+        assert!(rt.wake_deadline().is_some(), "the timer keeps a wake armed");
+        for i in 0..60 {
+            assert!(
+                !rt.frame(1.0 / 60.0),
+                "frame {i}: nothing redraws before the refresh is due"
+            );
+        }
+    }
+
+    #[test]
+    fn the_refresh_timer_fires_at_its_deadline_and_rearms() {
+        let mut rt = poll_runtime();
+        let due = rt.state.apps.poll_due.expect("armed");
+        let mut now = 0.0;
+        rt.update(|_, tx| now = tx.clock());
+        assert!(
+            !rt.frame(due - now + 0.001),
+            "a due tick with no API and no data change draws nothing"
+        );
+        let next = rt.state.apps.poll_due.expect("re-armed after firing");
+        assert!(
+            next > due + 10.0,
+            "the timer waits another interval (due {due:.2} -> {next:.2})"
+        );
+    }
+
+    #[test]
+    fn leaving_the_apps_screen_cancels_the_refresh_timer() {
+        let mut rt = poll_runtime();
+        assert!(rt.state.apps.poll_due.is_some());
+
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Profiles));
+        settle(&mut rt);
+
+        assert!(
+            rt.state.apps.poll_due.is_none(),
+            "the deadline is dropped when the screen closes"
+        );
+        assert!(
+            rt.wake_deadline().is_none(),
+            "and the keyed wake is cancelled, leaving no hidden background work"
+        );
+    }
+
+    #[test]
+    fn a_removed_focused_card_falls_back_to_the_first_card() {
+        let mut rt = poll_runtime();
+        let ids = card_ids(&rt.state);
+        let last = format!("{CARD_PREFIX}{}", ids.last().expect("cards"));
+        let last_id = ids.last().expect("cards").clone();
+        let last_key = last.clone();
+        rt.update(move |s, tx| crate::focus::focus_key(s, tx, last_key));
+        settle(&mut rt);
+        assert_eq!(focused(&rt), Some(last));
+
+        // Wolf now omits that app from the profile; land the refresh the way the API path does.
+        rt.update(move |s, tx| {
+            let mut data = s
+                .domain
+                .apps_ready(fixtures::STRESS_PROFILE_ID)
+                .expect("fixture apps are ready")
+                .clone();
+            data.apps.retain(|app| app.id != last_id);
+            assert!(crate::domain::apps::store_apps_result(
+                s,
+                fixtures::STRESS_PROFILE_ID,
+                Ok(data)
+            ));
+            focus_after_refresh(s, tx, fixtures::STRESS_PROFILE_ID);
+        });
+        settle(&mut rt);
+
+        assert_eq!(
+            focused(&rt),
+            Some(format!("{CARD_PREFIX}{}", ids[0])),
+            "the Dioxus focus observer focuses the first card when the focused one disappears"
+        );
+    }
+
+    #[test]
+    fn reentering_the_profile_resets_the_filter_and_focuses_the_first_card() {
+        let mut rt = poll_runtime();
+        let ids = card_ids(&rt.state);
+
+        rt.click("apps/filter/alphabetical");
+        settle(&mut rt);
+        let last = format!("{CARD_PREFIX}{}", ids.last().expect("cards"));
+        let last_key = last.clone();
+        rt.update(move |s, tx| crate::focus::focus_key(s, tx, last_key));
+        settle(&mut rt);
+        assert_eq!(focused(&rt), Some(last));
+
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Profiles));
+        settle(&mut rt);
+        let profile_id = fixtures::STRESS_PROFILE_ID.to_string();
+        rt.update(move |s, tx| {
+            crate::screens::navigate(
+                s,
+                tx,
+                Screen::ProfileApps {
+                    profile_id: profile_id.clone(),
+                },
+            )
+        });
+        settle(&mut rt);
+
+        assert_eq!(
+            rt.state.apps.filter,
+            AppFilter::Available,
+            "the Dioxus route remount resets the sort to Available"
+        );
+        assert_eq!(
+            focused(&rt),
+            Some(format!("{CARD_PREFIX}{}", ids[0])),
+            "and autofocus lands on the first card, not the last one from the previous visit"
+        );
     }
 }

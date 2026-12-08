@@ -121,7 +121,9 @@ fn finish_app_action(
 ) {
     s.domain.pending_app_action = None;
     match result {
-        Ok(()) => crate::domain::apps::refresh_apps(s, profile_id),
+        Ok(()) => {
+            crate::domain::apps::refresh_apps(s, profile_id);
+        }
         Err(error) => {
             s.toasts
                 .push(ToastKind::Error, error_message(action, &error), None);
