@@ -1,10 +1,16 @@
-//! Toast notifications. OWNER: theme agent. The signatures at the bottom are a contract other
+//! Toast notifications. OWNER: feedback agent. The signatures at the bottom are a contract other
 //! agents code against — keep them.
 //!
 //! Port of `crates/wolf-ui/src/components/primitives/toast.rs`. Auto-dismiss is a real Rune
 //! timer: each toast mounts, records a deadline from `Tx::clock()` and asks `Tx::wake_at` for
 //! that one wake. `poll` fires the dismissal when the clock reaches the deadline and asks for
 //! the next remaining deadline. No polling wakes happen while no toast is on screen.
+//!
+//! Look matches Dioxus: a bottom-centre stack 64 pt above the bottom edge, 448 pt max width,
+//! 12 pt gap, 16/12 padding, `rounded-lg`, one `text-sm font-semibold leading-6` line, and the
+//! Dioxus tones (plain card 95 %, destructive 30 %). Dioxus has no success tone, so
+//! [`ToastKind::Success`] renders exactly like [`ToastKind::Info`]. The optional description is
+//! a Rune-only second line (Dioxus toasts are one line).
 
 use std::time::Duration;
 
@@ -13,7 +19,8 @@ use rune::{El, Tx, col, el, row, text};
 use crate::state::State;
 use crate::theme::{motion, palette, radius, space, type_};
 
-/// Dioxus `DEFAULT_AUTO_HIDE` (5 s).
+/// Dioxus `DEFAULT_AUTO_HIDE` (5 s). Errors and info both hide after it in Dioxus; use
+/// [`Toasts::push_with`] with `None` for a persistent toast.
 pub const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +141,10 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 
 /// Bottom-center stack for the newest toast. A keyed absolute layer: zero cost when empty and
 /// no hit target (the layer has no handlers), so it never blocks hover or presses.
+///
+/// Dioxus renders `flex-col-reverse`, so the oldest toast sits closest to the bottom edge and
+/// newer ones stack above it. A plain column draws the newest at the top when the list is
+/// iterated newest-first, which is the same arrangement.
 pub fn view_bottom(s: &State) -> El {
     let messages = s.toasts.messages();
     if messages.is_empty() {
@@ -146,7 +157,7 @@ pub fn view_bottom(s: &State) -> El {
         .max_w(448.0)
         .items_center()
         .gap(space::S3);
-    for toast in messages {
+    for toast in messages.iter().rev() {
         stack = stack.child(toast_el(c, toast));
     }
     col()
@@ -162,24 +173,15 @@ pub fn view_bottom(s: &State) -> El {
 }
 
 fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
-    let (fill, border, title_color, desc_color) = match toast.kind {
-        ToastKind::Info => (
-            c.toast_card,
-            c.border,
-            c.card_foreground,
-            c.muted_foreground,
-        ),
-        ToastKind::Success => (
-            c.card,
-            c.success.alpha(0.45),
-            c.success_text,
-            c.success_text.alpha(0.8),
-        ),
+    // Dioxus tones: info is `bg-card/95 text-card-foreground border-border`; error is
+    // `bg-destructive/30 text-destructive-foreground border-destructive`. There is no
+    // success tone in Dioxus, so success messages use the info look.
+    let (fill, border, title_color) = match toast.kind {
+        ToastKind::Info | ToastKind::Success => (c.toast_card, c.border, c.card_foreground),
         ToastKind::Error => (
             c.destructive.alpha(0.3),
             c.destructive,
             c.destructive_foreground,
-            c.destructive_foreground.alpha(0.85),
         ),
     };
     let id = toast.id;
@@ -200,7 +202,7 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
             text(description.clone())
                 .key("toast-description")
                 .font(type_::TOAST_DESC)
-                .color(desc_color)
+                .color(title_color.alpha(0.8))
                 .wrap(),
         );
     }
@@ -219,7 +221,6 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
         .fill(fill)
         .px(space::S4)
         .py(space::S3)
-        .shadow(8.0, 24.0, rune::Color::BLACK.alpha(0.45))
         .transition(rune::Transition::scale(0.98).combined(rune::Transition::offset(0.0, 12.0)))
         .motion(motion::TOAST_IN)
         .on_mount(move |s: &mut State, tx: &mut Tx| {
@@ -276,6 +277,77 @@ mod tests {
             !rt.elements()
                 .iter()
                 .any(|e| e.key.as_deref() == Some("toast-layer"))
+        );
+    }
+
+    #[test]
+    fn newest_toast_sits_above_the_older_one_and_ends_64pt_up() {
+        fn view(s: &State, _: &mut rune::Cx<State>) -> El {
+            viewport(s)
+        }
+        let mut rt = rune::Runtime::new(
+            State::default(),
+            view,
+            (1920.0, 1080.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.toasts.push(ToastKind::Info, "Old", None);
+            s.toasts.push(ToastKind::Error, "New", None);
+        });
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let index = |key: &str| {
+            elements
+                .iter()
+                .position(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key}"))
+        };
+        // Dioxus `flex-col-reverse`: the first-pushed toast is closest to the bottom edge.
+        assert!(index("wolf-toast-1") < index("wolf-toast-0"));
+        let oldest = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("wolf-toast-0"))
+            .unwrap();
+        let newest = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("wolf-toast-1"))
+            .unwrap();
+        assert_eq!(oldest.rect[2], 448.0, "w-[min(28rem,100vw-2rem)]");
+        assert!(
+            (oldest.rect[1] + oldest.rect[3] - (1080.0 - 64.0)).abs() < 0.5,
+            "bottom-16"
+        );
+        assert!(
+            newest.rect[1] + newest.rect[3] <= oldest.rect[1] + 0.5,
+            "newest stacks above"
+        );
+    }
+
+    #[test]
+    fn success_toast_uses_the_info_tone() {
+        fn view(s: &State, _: &mut rune::Cx<State>) -> El {
+            viewport(s)
+        }
+        let mut rt = rune::Runtime::new(
+            State::default(),
+            view,
+            (800.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.update(|s, _| {
+            s.toasts.push(ToastKind::Success, "Saved", None);
+        });
+        rt.frame(0.0);
+        let toast = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("wolf-toast-0"))
+            .expect("toast");
+        assert_eq!(
+            toast.fill,
+            crate::theme::palette().toast_card,
+            "Dioxus has no success tone; success messages use bg-card/95"
         );
     }
 }

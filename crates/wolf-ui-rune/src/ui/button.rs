@@ -26,6 +26,7 @@ pub enum ButtonVariant {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum ButtonSize {
     /// `h-14 px-6 text-base` (the `sm:` value of `h-12`).
     #[default]
@@ -38,7 +39,9 @@ pub enum ButtonSize {
     Xl,
     /// Square `sm:h-12 w-12`, round.
     IconSm,
-    /// Square `sm:h-16 w-16`, round.
+    /// Square `sm:h-14 w-14`, rounded-lg.
+    Icon,
+    /// Square `sm:h-16 w-16`, rounded-lg.
     IconLg,
 }
 
@@ -50,7 +53,8 @@ fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle, f32, bool) {
         ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG, radius::LG, false),
         ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL, radius::LG, false),
         ButtonSize::IconSm => (48.0, 0.0, type_::BUTTON, radius::FULL, true),
-        ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG, radius::FULL, true),
+        ButtonSize::Icon => (56.0, 0.0, type_::BUTTON, radius::LG, true),
+        ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG, radius::LG, true),
     }
 }
 
@@ -165,7 +169,8 @@ impl Button {
             .center()
             .gap(space::S3)
             .radius(corner)
-            .focus_ring(3.0, 3.0, focus)
+            // Dioxus `outline-3 outline-offset-2 outline-foreground`.
+            .focus_ring(3.0, 2.0, focus)
             .press_scale(0.97);
 
         b = if icon_only {
@@ -177,33 +182,45 @@ impl Button {
         };
 
         if has_border {
-            b = b.border(2.0, rune::Color::TRANSPARENT);
+            // Dioxus keeps a 1 pt transparent border on every variant.
+            b = b.border(1.0, rune::Color::TRANSPARENT);
         }
 
         b = match self.variant {
+            // Dioxus focus-visible:bg-primary/90.
             ButtonVariant::Default => b
                 .fill(c.primary)
+                .focus_fill(c.background.alpha(0.10))
                 .hover_brightness(0.92)
                 .press_brightness(0.82),
+            // Dioxus focus-visible:bg-secondary/80.
             ButtonVariant::Secondary => b
                 .fill(c.secondary)
+                .focus_fill(c.background.alpha(0.20))
                 .hover(c.foreground.alpha(0.06))
                 .press(c.foreground.alpha(0.12)),
+            // Dioxus `border border-input bg-background`, focus-visible:bg-accent.
             ButtonVariant::Outline => b
-                .fill(rune::Color::TRANSPARENT)
-                .border(2.0, c.input)
+                .fill(c.background)
+                .border(1.0, c.input)
+                .focus_fill(c.accent)
                 .hover_fill(c.accent)
                 .press_fill(c.accent)
                 .hover_border(c.foreground),
+            // Dioxus focus-visible:bg-destructive/90.
             ButtonVariant::Destructive => b
                 .fill(c.destructive)
+                .focus_fill(c.background.alpha(0.10))
                 .hover_brightness(0.9)
                 .press_brightness(0.8),
+            // Dioxus `focus-visible:border-foreground focus-visible:bg-accent`.
             ButtonVariant::Ghost => b
                 .fill(rune::Color::TRANSPARENT)
+                .focus_fill(c.accent)
                 .hover_fill(c.accent)
                 .press_fill(c.accent)
-                .focus_border(c.foreground),
+                .focus_border(c.foreground)
+                .hover_border(c.foreground),
         };
 
         let color = match self.variant {
@@ -300,6 +317,29 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.presses, 3, "Space");
+    }
+
+    #[test]
+    fn button_sizes_match_the_dioxus_metrics() {
+        use crate::theme::{radius, space};
+        // (size, height, horizontal padding, corner radius, square/icon-only)
+        let expected = [
+            (ButtonSize::Default, 56.0, space::S6, radius::LG, false),
+            (ButtonSize::Sm, 48.0, space::S4, radius::LG, false),
+            (ButtonSize::Lg, 64.0, space::S8, radius::LG, false),
+            (ButtonSize::Xl, 64.0, space::S8, radius::LG, false),
+            (ButtonSize::IconSm, 48.0, 0.0, radius::FULL, true),
+            (ButtonSize::Icon, 56.0, 0.0, radius::LG, true),
+            (ButtonSize::IconLg, 64.0, 0.0, radius::LG, true),
+        ];
+        for (size, height, pad, corner, icon_only) in expected {
+            let (h, p, _, r, icon) = metrics(size);
+            assert_eq!(
+                (h, p, r, icon),
+                (height, pad, corner, icon_only),
+                "{size:?}"
+            );
+        }
     }
 
     #[test]

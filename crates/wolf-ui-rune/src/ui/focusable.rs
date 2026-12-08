@@ -31,7 +31,7 @@ fn base(key: impl Into<String>, action_label: impl Into<String>) -> El {
         .radius(radius::LG)
         .hover(c.foreground.alpha(0.06))
         .press_scale(0.985)
-        .focus_ring(3.0, 3.0, c.ring)
+        .focus_ring(3.0, 2.0, c.ring)
 }
 
 #[cfg(test)]

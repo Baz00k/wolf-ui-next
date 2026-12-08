@@ -65,6 +65,10 @@ pub struct Palette {
     pub warning: Color,
     pub warning_soft: Color,
     pub warning_text: Color,
+    /// Warning labels on the `text-yellow-100` rung of the Dioxus progress panel.
+    pub warning_label: Color,
+    /// Warning values on the `text-yellow-200` rung of the Dioxus progress panel.
+    pub warning_value: Color,
     /// Overlay badge veil (Dioxus `bg-black/55`).
     pub overlay_badge: Color,
     /// Track behind progress bars and sliders (Dioxus `bg-background/80`).
@@ -103,6 +107,8 @@ impl Palette {
             warning: oklch(0.852, 0.199, 91.936),      // yellow-400
             warning_soft: oklcha(0.905, 0.182, 98.111, 0.10), // yellow-300/10
             warning_text: oklch(0.905, 0.182, 98.111), // yellow-300
+            warning_label: oklch(0.973, 0.071, 103.193), // yellow-100
+            warning_value: oklch(0.945, 0.129, 101.540), // yellow-200
             overlay_badge: rgba(0.0, 0.0, 0.0, 0.55),
             track: rgba(0.0, 0.0, 0.0, 0.80),
         }
@@ -158,7 +164,7 @@ pub mod type_ {
     /// Extra-large button label (`text-xl font-semibold`).
     pub const BUTTON_XL: TextStyle = TextStyle::new(20.0, 600.0).lh(22.0);
     /// Uppercase badge (`text-sm font-semibold uppercase tracking-wider`).
-    pub const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(16.0).tracking(0.7);
+    pub const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
     /// Card title (`text-2xl font-bold tracking-tight`).
     pub const CARD_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(28.0).tracking(-0.6);
     /// Dialog title (`text-3xl font-bold tracking-tight`).
@@ -173,11 +179,11 @@ pub mod type_ {
     /// Numpad digit (`text-2xl font-bold`).
     pub const NUMPAD: TextStyle = TextStyle::new(24.0, 700.0).lh(26.0);
     /// Progress label (`text-sm font-bold`).
-    pub const PROGRESS: TextStyle = TextStyle::new(14.0, 700.0).lh(18.0);
+    pub const PROGRESS: TextStyle = TextStyle::new(14.0, 700.0).lh(20.0);
     /// Toast text (`text-sm font-semibold leading-6`).
-    pub const TOAST: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
-    /// Small toast description.
-    pub const TOAST_DESC: TextStyle = TextStyle::new(14.0, 400.0).lh(18.0);
+    pub const TOAST: TextStyle = TextStyle::new(14.0, 600.0).lh(24.0);
+    /// Small toast description (Rune-only second line; `text-sm leading-6` in Dioxus terms).
+    pub const TOAST_DESC: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
 }
 
 /// Motion. Springs are retargetable and exact, so state changes never need timers.
