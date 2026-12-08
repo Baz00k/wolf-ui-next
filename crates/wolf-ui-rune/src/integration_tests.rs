@@ -40,6 +40,24 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
+/// The window Wolf's compositor captured the focus-restore bug in: five persona cards fit one
+/// row at 1920, so Right x3 from Alice lands on Stress (the 4th card). At 1280 the grid wraps
+/// after three cards and the same keys instead test the wrap.
+const WIDE: (f32, f32) = (1920.0, 1080.0);
+
+fn wide_runtime() -> Runtime<State> {
+    let spec = AppSpec {
+        poll: Some(crate::ui::toast::poll),
+        ..AppSpec::new("integration-wide", WIDE, state, crate::screens::view)
+    };
+    let app = App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture);
+    let mut rt = app.headless_runtime(WIDE, Env::new(true, 1.0));
+    settle(&mut rt);
+    rt
+}
+
 fn settle(rt: &mut Runtime<State>) {
     for _ in 0..40 {
         rt.frame(1.0 / 60.0);
@@ -891,6 +909,167 @@ fn session_dialog_focuses_cancel_by_default() {
         Some("shell/session/cancel"),
         "End session starts on Cancel, not on the destructive action"
     );
+}
+
+/// F. Back from a profile's apps returns focus to the card that opened it, whichever profile it
+/// was: focus is product state, and the card the user left is where the next arrow press must
+/// continue from (not the header chrome).
+#[test]
+fn back_from_apps_restores_focus_to_the_profile_you_came_from() {
+    let stress = fixtures::STRESS_PROFILE_ID;
+    for (rights, profile_id) in [(0usize, ALICE), (3, stress)] {
+        let mut rt = wide_runtime();
+        let card = format!("profiles/card/{profile_id}");
+        for _ in 0..rights {
+            action_now(&mut rt, Action::Right);
+        }
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(card.as_str()),
+            "{card} is reachable"
+        );
+
+        // {card}'s card press and the Escape back arrive as gamepad actions: each is one
+        // `AppHandle::update` with no animation time in between, the input thread's real shape.
+        action_now(&mut rt, Action::Confirm);
+        assert_eq!(
+            rt.state.screen,
+            Screen::ProfileApps {
+                profile_id: profile_id.to_string()
+            },
+            "Enter on {card} opens its apps"
+        );
+
+        action_now(&mut rt, Action::Back);
+        assert_eq!(
+            rt.state.screen,
+            Screen::Profiles,
+            "Back returns to the grid"
+        );
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(card.as_str()),
+            "Back restores focus to {card}, the card the user came from"
+        );
+        assert_eq!(
+            rt.state.focus.current(),
+            Some(card.as_str()),
+            "the product focus and the drawn ring rest on the same card"
+        );
+    }
+}
+
+/// G. The Wolf compositor repro: Alice's apps, Escape, then Right x3, Enter. With focus restored
+/// to Alice the three Rights reach Stress (the 4th card) and Enter opens Stress's apps. Before the
+/// fix the restored focus was missing, the Rights walked from a stale apps snapshot and Enter
+/// opened the End session dialog instead. The directions arrive as a gamepad burst with no
+/// animation time between them, exactly as the input thread delivers them.
+#[test]
+fn back_from_alices_apps_then_three_rights_and_enter_opens_stress() {
+    let mut rt = wide_runtime();
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string()
+        }
+    );
+
+    action_now(&mut rt, Action::Back);
+    assert_eq!(rt.state.screen, Screen::Profiles);
+
+    for _ in 0..3 {
+        action_now(&mut rt, Action::Right);
+    }
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("profiles/card/stress"),
+        "Right x3 from the restored Alice card reaches Stress"
+    );
+
+    action_now(&mut rt, Action::Confirm);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string()
+        },
+        "Enter opens Stress's apps, not the End session dialog"
+    );
+    assert!(rt.state.dialogs.open.is_none());
+    assert!(
+        !rt.state.shell.session_dialog,
+        "the End session confirmation never opened"
+    );
+}
+
+/// H. Settings -> Back restores focus to the header control that opened it (`shell/settings`).
+/// Dioxus remounts the profiles route and autofocuses its first card; Rune's shell chrome holds
+/// the opener, so Back returns there instead of falling back to the first card or the header's
+/// End session control.
+#[test]
+fn back_from_settings_restores_focus_to_the_settings_entry() {
+    let mut rt = wide_runtime();
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/settings"));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
+
+    enter(&mut rt);
+    assert_eq!(rt.state.screen, Screen::SettingsImageUpdates);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("settings/image-updates"),
+        "the settings sidebar takes focus on entry"
+    );
+
+    action_now(&mut rt, Action::Back);
+    assert_eq!(rt.state.screen, Screen::Profiles);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("shell/settings"),
+        "Back restores focus to the settings entry button"
+    );
+}
+
+/// I. No visible dead frame: the restored card holds the drawn focus ring from the first frame
+/// after Back, with nothing focused in between. Dioxus' remount keeps a focused control on screen
+/// in the same commit; a frame with no ring (or a stray header ring) is a product bug.
+#[test]
+fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
+    let mut rt = wide_runtime();
+    for _ in 0..3 {
+        key(&mut rt, Key::Right);
+    }
+    enter(&mut rt);
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string()
+        }
+    );
+
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    rt.frame(0.0);
+    for frame in 0..3 {
+        let ring = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.focus_visible)
+            .unwrap_or_else(|| panic!("frame {frame}: nothing draws a focus ring"));
+        assert_eq!(
+            ring.key.as_deref(),
+            Some("profiles/card/stress"),
+            "frame {frame}: the restored card owns the ring"
+        );
+        assert_eq!(
+            rt.state.focus.current(),
+            Some("profiles/card/stress"),
+            "frame {frame}: the product focus agrees"
+        );
+        rt.frame(1.0 / 60.0);
+    }
 }
 
 /// Live Wolf: boot the real app against the dev Wolf socket, wait for profiles from the API,
