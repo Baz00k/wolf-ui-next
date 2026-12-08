@@ -36,7 +36,9 @@ pub use focusable::focusable_tx;
 #[allow(unused_imports)]
 pub use numpad::numpad;
 #[allow(unused_imports)]
-pub use progress::{ProgressTone, progress, progress_panel, skeleton, skeleton_line, spinner};
+pub use progress::{
+    ProgressTone, progress, progress_panel, skeleton, skeleton_line, spinner, spinner_keyed,
+};
 #[allow(unused_imports)]
 pub use status_alert::{StatusAlertVariant, status_alert};
 #[allow(unused_imports)]

@@ -21,6 +21,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
         Screen::FocusGrid => crate::focus::demo_view(s, cx),
         Screen::Primitives => crate::ui::scene::view(s, cx),
+        Screen::PrimitivesToasts => crate::ui::scene::view_toasts(s, cx),
+        Screen::PrimitivesStatus => crate::ui::scene::view_status(s, cx),
+        Screen::PrimitivesSkeletons => crate::ui::scene::view_skeletons(s, cx),
+        Screen::PrimitivesProgress => crate::ui::scene::view_progress(s, cx),
     };
 
     // The app frame goes around the routed body; dialogs and toasts paint above it.

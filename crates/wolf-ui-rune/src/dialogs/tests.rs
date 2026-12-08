@@ -551,7 +551,7 @@ fn cancelling_the_coop_pin_returns_to_the_protect_question() {
 
 #[test]
 fn cancelling_the_lobby_pin_returns_to_the_action_list() {
-    let mut state = fixture_state();
+    let state = fixture_state();
     let lobby_id = state.domain.lobbies[0].id.clone();
     let mut rt = runtime(state);
     rt.update(|s, tx| {
@@ -707,7 +707,7 @@ fn escape_on_a_coop_prompt_steps_back_instead_of_closing_the_menu() {
 
 #[test]
 fn escape_on_a_lobby_pin_prompt_returns_to_the_action_list() {
-    let mut state = fixture_state();
+    let state = fixture_state();
     let lobby_id = state.domain.lobbies[0].id.clone();
     let mut rt = runtime(state);
     rt.update(|s, tx| {

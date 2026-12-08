@@ -20,7 +20,9 @@ impl BadgeVariant {
         match self {
             BadgeVariant::Neutral => (c.background_half, c.border, c.muted_foreground),
             BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
-            BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
+            // Dioxus `border-yellow-400/30 bg-yellow-400/10 text-yellow-300`.
+            BadgeVariant::Warning => (c.warning.alpha(0.1), c.warning.alpha(0.3), c.warning_text),
+            // Dioxus `border-transparent bg-black/55 text-muted-foreground backdrop-blur-sm`.
             BadgeVariant::Overlay => (
                 c.overlay_badge,
                 rune::Color::TRANSPARENT,
@@ -69,5 +71,55 @@ mod tests {
         let mut rt = rune::Runtime::new((), view, (220.0, 60.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(rt.elements().iter().all(|e| !e.focusable));
+    }
+
+    #[test]
+    fn badge_matches_the_dioxus_tones_and_metrics() {
+        use crate::theme::radius;
+        let c = palette();
+        let cases = [
+            (
+                BadgeVariant::Neutral,
+                c.background.alpha(0.5),
+                Some(c.border),
+                c.muted_foreground,
+            ),
+            (
+                BadgeVariant::Success,
+                c.success_soft,
+                Some(c.success.alpha(0.3)),
+                c.success_text,
+            ),
+            (
+                BadgeVariant::Warning,
+                c.warning.alpha(0.1),
+                Some(c.warning.alpha(0.3)),
+                c.warning_text,
+            ),
+        ];
+        for (variant, fill, border, ink) in cases {
+            fn view(variant: &BadgeVariant, _: &mut rune::Cx<BadgeVariant>) -> El {
+                el().size(400.0, 100.0).child(badge(*variant, "Ready"))
+            }
+            let mut rt =
+                rune::Runtime::new(variant, view, (420.0, 120.0), rune::Env::new(true, 1.0));
+            rt.frame(0.0);
+            let pill = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.radius == radius::FULL && e.rect[3] == 28.0)
+                .expect("badge");
+            assert_eq!(pill.fill, fill, "{variant:?} fill");
+            assert_eq!(pill.border_color, border, "{variant:?} border");
+            assert_eq!(pill.radius, radius::FULL, "{variant:?} radius");
+            // py-1 (4) + text-sm line-height 20 + py-1.
+            assert_eq!(pill.rect[3], 28.0, "{variant:?} height");
+            let label = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("label"))
+                .expect("label");
+            assert_eq!(label.text_color, Some(ink), "{variant:?} ink");
+        }
     }
 }

@@ -4,8 +4,6 @@
 //! spinner and skeleton animate on Rune's shared render clock (a repeating keyframe sequence,
 //! display-rate paced, reduced-motion aware); nothing polls while the screen is idle.
 
-use std::sync::LazyLock;
-
 use rune::{Beat, Color, Easing, El, Sequence, Shape, col, el, row, text};
 
 use crate::theme::{border, motion, palette, radius, space, type_};
@@ -22,7 +20,8 @@ impl ProgressTone {
         let c = palette();
         match self {
             ProgressTone::Primary => c.primary.alpha(0.3),
-            ProgressTone::Warning => c.warning.alpha(0.3),
+            // Dioxus `border-yellow-300/30`.
+            ProgressTone::Warning => c.warning_text.alpha(0.3),
         }
     }
 
@@ -57,7 +56,8 @@ impl ProgressTone {
         let c = palette();
         match self {
             ProgressTone::Primary => c.primary,
-            ProgressTone::Warning => c.warning,
+            // Dioxus `bg-yellow-300`.
+            ProgressTone::Warning => c.warning_text,
         }
     }
 }
@@ -126,39 +126,55 @@ pub fn progress_panel(label: impl Into<String>, progress_value: u8, tone: Progre
 
 const TAU: f32 = std::f32::consts::TAU;
 
-static SPIN_ARC: LazyLock<Vec<[f32; 2]>> = LazyLock::new(|| {
-    // A 3/4 circle at radius 9 in a 24 pt box, round caps.
-    let n = 48;
-    (0..=n)
+/// A full-circle ring of `segments` points, centred in a `size` box at `radius` (element units).
+fn circle_points(size: f32, radius: f32, segments: usize, from: f32, sweep: f32) -> Vec<[f32; 2]> {
+    let c = size / 2.0;
+    (0..=segments)
         .map(|i| {
-            let t = i as f32 / n as f32 * (TAU * 0.75);
-            [12.0 + 9.0 * t.cos(), 12.0 + 9.0 * t.sin()]
+            let t = from + sweep * (i as f32 / segments as f32);
+            [c + radius * t.cos(), c + radius * t.sin()]
         })
         .collect()
-});
+}
 
 const SPIN: &[Beat] = &[
     Beat::new(0.0),
-    Beat::new(0.9).rotate(TAU).easing(Easing::LINEAR),
+    // Dioxus `animate-spin`: one linear revolution per second.
+    Beat::new(1.0).rotate(TAU).easing(Easing::LINEAR),
 ];
 
-/// An indeterminate spinner: a 3/4 arc turning once per 900 ms on the render clock.
+/// An indeterminate spinner, matching Dioxus `h-8 w-8 animate-spin rounded-full border-2
+/// border-current/30 border-t-current`: a 32 pt ring in the current colour at 30 % alpha with
+/// the top quarter at full colour, turning once per second. `color` is Dioxus's `currentColor`;
+/// `size` replaces the default 32 pt box (Dioxus callers pass `h-5 w-5` etc.).
 pub fn spinner(size: f32, color: Color) -> El {
-    el().key("spinner")
+    spinner_keyed("spinner", size, color)
+}
+
+/// [`spinner`] with an explicit key, for a screen that shows more than one.
+pub fn spinner_keyed(key: impl Into<String>, size: f32, color: Color) -> El {
+    let size = size.max(4.0);
+    // CSS `border-2` is 2 physical points regardless of the box size.
+    let width = 2.0;
+    let radius = (size / 2.0 - width / 2.0).max(0.5);
+    // The top border of a CSS circle spans the top 90°: -135° to -45° in screen coordinates.
+    let ring = circle_points(size, radius, 64, 0.0, TAU);
+    let arc = circle_points(size, radius, 24, -TAU * 3.0 / 8.0, TAU / 4.0);
+    let shape = Shape::new()
+        .stroke_with(ring, true, width, rune::LineCap::Butt, color.alpha(0.3))
+        .stroke_with(arc, false, width, rune::LineCap::Butt, color);
+    el().key(key)
         .size(size, size)
         .a11y_hidden()
         .sequence(Sequence::new(SPIN).repeating())
-        .child(el().key("arc").size(size, size).shape(Shape::new().stroke(
-            SPIN_ARC.clone(),
-            (size / 8.0).max(2.0),
-            color,
-        )))
+        .child(el().size(size, size).shape(shape))
 }
 
 const PULSE: &[Beat] = &[
+    // Dioxus `animate-pulse`: 2 s, opacity 1 → 0.5 → 1.
     Beat::new(0.0).opacity(1.0),
-    Beat::new(0.7).opacity(0.45).easing(Easing::EASE_IN_OUT),
-    Beat::new(1.4).opacity(1.0).easing(Easing::EASE_IN_OUT),
+    Beat::new(1.0).opacity(0.5).easing(Easing::EASE_IN_OUT),
+    Beat::new(2.0).opacity(1.0).easing(Easing::EASE_IN_OUT),
 ];
 
 /// A pulsing placeholder block, sized to stand in for the content it replaces.
@@ -201,5 +217,138 @@ mod tests {
             .unwrap();
         assert_eq!(bar.role, "progressbar");
         assert!(!rt.animating, "clamped width should settle");
+    }
+
+    #[test]
+    fn progress_bar_matches_the_dioxus_metrics() {
+        let c = palette();
+        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+            col().w_full().child(progress(35, ProgressTone::Primary))
+        }
+        let mut rt = rune::Runtime::new((), view, (400.0, 100.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let bar = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.test_id.as_deref() == Some("progress"))
+            .expect("progress");
+        assert_eq!(bar.rect[2], 400.0, "bar spans the panel width");
+        assert_eq!(bar.rect[3], 6.0, "h-1.5");
+        assert_eq!(bar.radius, radius::FULL, "rounded-full");
+        assert_eq!(bar.fill, c.track, "bg-background/80 track");
+    }
+
+    #[test]
+    fn warning_panel_uses_the_yellow_ramp() {
+        let c = palette();
+        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+            col()
+                .size(500.0, 200.0)
+                .child(progress_panel("Updating", 42, ProgressTone::Warning))
+        }
+        let mut rt = rune::Runtime::new((), view, (520.0, 220.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let panel = elements
+            .iter()
+            .find(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("progress-panel"))
+            })
+            .expect("panel");
+        assert_eq!(panel.border_color, Some(c.warning_text.alpha(0.3)));
+        assert_eq!(panel.fill, c.progress_warning_soft);
+        let label = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("label"))
+            .expect("label");
+        assert_eq!(label.text_color, Some(c.warning_text_soft), "text-yellow-100");
+        let value = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("value"))
+            .expect("value");
+        assert_eq!(value.text_color, Some(c.warning_value), "text-yellow-200");
+    }
+
+    #[test]
+    fn spinner_is_a_32pt_ring_turning_once_a_second() {
+        #[derive(Default)]
+        struct S {
+            show: bool,
+        }
+        fn view(s: &S, _: &mut rune::Cx<S>) -> El {
+            if s.show {
+                el().size(64.0, 64.0)
+                    .child(spinner(32.0, crate::theme::palette().foreground))
+            } else {
+                el()
+            }
+        }
+        let mut rt = rune::Runtime::new(
+            S { show: true },
+            view,
+            (80.0, 80.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let ring = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("spinner"))
+            .expect("spinner");
+        assert_eq!((ring.rect[2], ring.rect[3]), (32.0, 32.0));
+        assert!(rt.animating, "the spinner runs on the render clock");
+
+        rt.update(|s, _| s.show = false);
+        // Rune fades a removed element out over ~0.24 s; after that the runtime is idle.
+        for _ in 0..30 {
+            rt.frame(0.016);
+        }
+        assert!(!rt.animating, "no spinner, no frames");
+    }
+
+    #[test]
+    fn skeleton_pulses_to_half_opacity_and_stops_when_loading_ends() {
+        let c = palette();
+        #[derive(Default)]
+        struct S {
+            show: bool,
+        }
+        fn view(s: &S, _: &mut rune::Cx<S>) -> El {
+            if s.show {
+                el().size(200.0, 80.0).child(skeleton(100.0, 16.0))
+            } else {
+                el()
+            }
+        }
+        let mut rt = rune::Runtime::new(
+            S { show: true },
+            view,
+            (220.0, 100.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let block = |rt: &rune::Runtime<S>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.fill == c.muted && e.rect[2] == 100.0)
+                .expect("skeleton")
+        };
+        assert_eq!(block(&rt).opacity, 1.0);
+        rt.frame(1.0);
+        let mid = block(&rt).opacity;
+        assert!(
+            (mid - 0.5).abs() < 0.06,
+            "halfway through the 2 s pulse: {mid}"
+        );
+        assert!(rt.animating);
+
+        rt.update(|s, _| s.show = false);
+        // Rune fades a removed element out over ~0.24 s; after that the runtime is idle.
+        for _ in 0..30 {
+            rt.frame(0.016);
+        }
+        assert!(!rt.animating, "the shimmer stops with the skeleton");
     }
 }

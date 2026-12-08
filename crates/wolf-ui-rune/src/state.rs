@@ -21,8 +21,13 @@ pub enum Screen {
     Images,
     /// Spatial-focus proof grid (`--scene focus-grid`). Owned by the focus agent.
     FocusGrid,
-    /// Design-system showcase (`crate::ui::scene`), scene-only.
+    /// Design-system showcase (`crate::ui::scene`), scene-only. The `Primitives*` variants are
+    /// the per-family proof stills (toasts, status alerts, skeletons, progress).
     Primitives,
+    PrimitivesToasts,
+    PrimitivesStatus,
+    PrimitivesSkeletons,
+    PrimitivesProgress,
 }
 
 #[derive(Default)]
