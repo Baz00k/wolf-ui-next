@@ -418,7 +418,7 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 }
                 Step::Settings => {
                     rt.update(|s, tx| {
-                        crate::screens::navigate(s, tx, Screen::Settings);
+                        crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
                     });
                     settle(&mut rt);
                     assert_eq!(focused(&rt).as_deref(), Some("settings/image-updates"));
@@ -426,6 +426,10 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 Step::ImageUpdates => {
                     rt.update(|s, tx| {
                         crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
+                    });
+                    settle(&mut rt);
+                    rt.update(|s, tx| {
+                        crate::focus::focus_key(s, tx, crate::screens::image_updates::UPDATE_KEY);
                     });
                     settle(&mut rt);
                     assert_eq!(
@@ -484,7 +488,7 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 Step::Settings => assert_eq!(
                     rt.state.screen,
                     Screen::SettingsImageUpdates,
-                    "{device} on settings opens image updates"
+                    "{device} on the selected sidebar item keeps the image-updates page"
                 ),
                 Step::ImageUpdates => {
                     assert!(

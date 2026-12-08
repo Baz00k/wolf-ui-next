@@ -44,6 +44,9 @@ mod tests {
     /// first screen (profiles loads with skeletons).
     #[test]
     fn no_element_rotation_outside_the_spinner() {
+        // Concatenated at compile time so this test's own scan line never contains the needle
+        // (rustfmt splits long conditions onto their own lines).
+        let needle = concat!(".rot", "ate(");
         let mut offenders = Vec::new();
         let mut stack = vec![std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),

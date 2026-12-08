@@ -10,11 +10,15 @@ use rune::{El, Tx, el};
 use crate::theme::{border, focus, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
+///
+/// Dioxus `Card` is `border-2`, and a CSS border takes layout space: content starts 2 pt inside
+/// the card's outer edge. `border_layout` gives Rune the same inset.
 pub fn card(key: impl Into<String>, content: El) -> El {
     let c = palette();
     el().key(key)
         .radius(radius::XL)
         .border(border::THICK, c.border)
+        .border_layout()
         .fill(c.card)
         .motion(motion::STATE)
         .child(content)

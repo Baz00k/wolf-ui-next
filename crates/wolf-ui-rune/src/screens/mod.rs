@@ -14,7 +14,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = match &s.screen {
         Screen::Profiles => profiles::view(s, cx),
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
-        Screen::Settings => settings::view(s, cx),
         Screen::SettingsImageUpdates => image_updates::view(s, cx),
         Screen::FixturesDump => crate::domain::fixtures_dump::view(s, cx),
         Screen::Images => crate::images::demo_view(s, cx),
@@ -62,7 +61,7 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
         Screen::ProfileApps { .. } => Screen::Profiles,
         // Dioxus pushes `/settings/image-updates` from the profiles cog (and `/settings`
         // immediately replaces itself with that route), so Back pops straight to Profiles.
-        Screen::SettingsImageUpdates | Screen::Settings => Screen::Profiles,
+        Screen::SettingsImageUpdates => Screen::Profiles,
         // Profiles is the root; debug/scene screens do not participate in app navigation.
         _ => return false,
     };
@@ -109,7 +108,6 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
             crate::domain::load_profiles(s);
             crate::domain::start_lobby_listener(s, LobbyScope::Profiles);
         }
-        Screen::Settings => settings::on_enter(s, tx),
         Screen::SettingsImageUpdates => image_updates::on_enter(s, tx),
         _ => {}
     }

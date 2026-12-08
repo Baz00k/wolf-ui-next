@@ -209,7 +209,7 @@ fn screen_change_restores_the_remembered_card() {
     focus_on(&mut rt, "grid/card-6");
 
     rt.update(|s, tx| {
-        s.screen = Screen::Settings;
+        s.screen = Screen::SettingsImageUpdates;
         on_screen_changed(s, tx);
     });
     settle(&mut rt);

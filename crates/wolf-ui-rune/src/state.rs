@@ -13,7 +13,8 @@ pub enum Screen {
     ProfileApps {
         profile_id: String,
     },
-    Settings,
+    /// The settings layout and its one section (Dioxus `/settings/image-updates`; `/settings`
+    /// replaces itself with that route, so Rune has no separate index screen).
     SettingsImageUpdates,
     /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
     FixturesDump,
