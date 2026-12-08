@@ -10,6 +10,10 @@ publish = false
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58" }
+# Audio backend + Ogg Vorbis decoder for UI sounds. Already in `rune`'s dependency graph
+# (default features `audio-decode`/`ogg-audio`), so no new crates or compile time — only the
+# previously dead-stripped decode/worker code gets linked.
+rune-media = { git = "https://github.com/anomalyco/rune", rev = "35244aa0bb7c02251a071d966881741c55d17c58", default-features = false }
 wolf-api = { path = "../wolf-api" }
 gilrs = "0.11"
 serde = { version = "1", features = ["derive"] }
