@@ -111,6 +111,11 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 let _ = repeat.send(keyboard::RepeatEvent::Pressed(action));
             }
         }
+        // `activate_focused` presses the focused control with a synthesised Space/Return. It
+        // returns false for that echo (and for a press that only moved focus onto the first
+        // control), which must fall through to Rune's own press routing instead of being
+        // swallowed here — otherwise Enter/Space/gamepad A never reach a control in the app.
+        Action::Confirm => return dispatch(s, tx, action),
         _ => {
             dispatch(s, tx, action);
         }

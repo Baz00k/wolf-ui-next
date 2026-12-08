@@ -21,6 +21,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
         Screen::FocusGrid => crate::focus::demo_view(s, cx),
         Screen::Primitives => crate::ui::scene::view(s, cx),
+        // Dialogs agent proof scene (temporary route; the shell will draw `dialogs::view` over
+        // every screen instead).
+        Screen::Dialogs => crate::dialogs::scene::scene_view(s, cx),
     };
     col().w_full().h_full().fill(rune::Color::BLACK).child(body).child(crate::ui::toast::viewport(s))
 }
