@@ -35,3 +35,32 @@ pub fn layer(key: &'static str, size: f32, shape: Shape) -> El {
         .size(size, size)
         .shape(shape)
 }
+
+#[cfg(test)]
+mod tests {
+    /// Guard for the launch regression (rune#4540): `El::rotate` on anything but a leaf `Shape`
+    /// makes the first frame wait ~1.3 s for the GPU on software Vulkan. Draw tilted strokes with
+    /// [`super::bar`]. The spinner's `Beat::rotate` is the one allowed turn: it never shows on the
+    /// first screen (profiles loads with skeletons).
+    #[test]
+    fn no_element_rotation_outside_the_spinner() {
+        let mut offenders = Vec::new();
+        let mut stack = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for (n, line) in text.lines().enumerate() {
+                    if line.contains(".rotate(") && !line.contains("Beat::new") && !line.trim_start().starts_with("//") && !line.contains("contains(\".rotate(\")") {
+                        offenders.push(format!("{}:{}", path.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(offenders.is_empty(), "El::rotate forces the GPU first frame: {offenders:?}");
+    }
+}
