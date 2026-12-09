@@ -17,6 +17,7 @@ pub mod card;
 pub mod dialog;
 pub mod focusable;
 pub mod glyph;
+pub mod list;
 pub mod numpad;
 pub mod progress;
 pub mod scene;

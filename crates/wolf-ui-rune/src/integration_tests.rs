@@ -449,24 +449,21 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 }
                 Step::Settings => {
                     rt.update(|s, tx| {
-                        crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
+                        crate::screens::navigate(s, tx, Screen::Settings);
                     });
                     settle(&mut rt);
-                    assert_eq!(focused(&rt).as_deref(), Some("settings/image-updates"));
+                    assert_eq!(focused(&rt).as_deref(), Some("settings/device/controller"));
                 }
                 Step::ImageUpdates => {
                     rt.update(|s, tx| {
-                        crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
+                        crate::screens::navigate(s, tx, Screen::Settings);
                     });
                     settle(&mut rt);
                     rt.update(|s, tx| {
                         crate::focus::focus_key(s, tx, crate::screens::image_updates::UPDATE_KEY);
                     });
                     settle(&mut rt);
-                    assert_eq!(
-                        focused(&rt).as_deref(),
-                        Some("settings/image-updates/update")
-                    );
+                    assert_eq!(focused(&rt).as_deref(), Some("settings/updates/update"));
                 }
                 Step::AppDialog => {
                     enter(&mut rt);
@@ -522,9 +519,11 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     "{device} on apps opens the app dialog"
                 ),
                 Step::Settings => assert_eq!(
-                    rt.state.screen,
-                    Screen::SettingsImageUpdates,
-                    "{device} on the selected sidebar item keeps the image-updates page"
+                    rt.state.dialogs.open,
+                    Some(Dialog::DeviceSetting {
+                        setting: crate::domain::device::DeviceSetting::Controller
+                    }),
+                    "{device} on Controller type opens its picker"
                 ),
                 Step::ImageUpdates => {
                     assert!(
@@ -533,8 +532,8 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     );
                     assert_eq!(
                         focused(&rt).as_deref(),
-                        Some("settings/image-updates/update"),
-                        "the update button keeps focus"
+                        Some("settings/updates/update"),
+                        "the update row keeps focus"
                     );
                 }
                 Step::AppDialog => assert!(
@@ -1016,11 +1015,11 @@ fn back_from_settings_restores_focus_to_the_settings_entry() {
     assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
 
     enter(&mut rt);
-    assert_eq!(rt.state.screen, Screen::SettingsImageUpdates);
+    assert_eq!(rt.state.screen, Screen::Settings);
     assert_eq!(
         focused(&rt).as_deref(),
-        Some("settings/image-updates"),
-        "the settings sidebar takes focus on entry"
+        Some("settings/device/controller"),
+        "the first settings row takes focus on entry"
     );
 
     action_now(&mut rt, Action::Back);

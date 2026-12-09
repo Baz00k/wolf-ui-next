@@ -145,9 +145,7 @@ pub fn apply_profiles_lobby_event(lobbies: &mut Vec<Lobby>, event: &WolfEvent) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wolf_api::types::{
-        AppCmd, AppCmdType, JoinLobbyEvent, LeaveLobbyEvent, Runner,
-    };
+    use wolf_api::types::{AppCmd, AppCmdType, JoinLobbyEvent, LeaveLobbyEvent, Runner};
 
     #[test]
     fn multi_user_lobbies_filters_single_user_lobbies() {

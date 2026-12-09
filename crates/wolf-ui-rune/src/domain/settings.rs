@@ -4,6 +4,7 @@
 use wolf_api::apps::App;
 use wolf_api::types::{AppDocker, Runner};
 
+use crate::domain::Loadable;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::state::State;
 
@@ -77,22 +78,33 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
     })
 }
 
-/// Load the update screen's data into state (`NotLoaded -> Loading -> Ready/Failed`).
+/// Load the update section's data into state (`NotLoaded -> Loading -> Ready/Failed`).
+///
+/// Refreshing data that is already ready keeps it on screen (no placeholder flash, the focused
+/// row stays focusable); a failed refresh keeps the last good data. Never stacks requests.
 pub fn load_wolf_ui_image(s: &mut State) {
-    if s.domain.wolf_ui_image.is_loading() {
+    if s.domain.wolf_ui_image_requesting {
         return;
     }
     let Some(api) = s.api.clone() else {
         return;
     };
 
-    s.domain.wolf_ui_image.set_loading();
+    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
+        s.domain.wolf_ui_image.set_loading();
+    }
+    s.domain.wolf_ui_image_requesting = true;
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
         |s, tx, result| {
+            s.domain.wolf_ui_image_requesting = false;
             match result {
                 Ok(image) => s.domain.wolf_ui_image.set_ready(image),
-                Err(message) => s.domain.wolf_ui_image.set_failed(message),
+                Err(message) => {
+                    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
+                        s.domain.wolf_ui_image.set_failed(message);
+                    }
+                }
             }
             tx.instant();
         },

@@ -50,7 +50,7 @@ Register a scene in `src/scenes.rs` for every screen/state you build. Prefer hea
 Read the module doc comments for details; the main entry points:
 
 - **Theme** `src/theme.rs`: `theme::palette()`, `theme::type_::*`, `theme::radius::*`, `theme::space::*`,
-  `theme::motion::*`, `theme::scale(cx)`, `theme::card_width(window_width, content_width, columns)`
+  `theme::motion::*`, `theme::bp::at(width, ..)` (per-breakpoint sizes), `theme::card_width(window_width, content_width, columns)`
   (both card grids use it; pass the width the grid lays out in, not the window). Never hard-code
   colours.
 - **Primitives** `src/ui/`: `Button::new(..)`, `ui::card*`, `ui::card_trigger*`,

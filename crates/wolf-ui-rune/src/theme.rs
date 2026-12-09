@@ -15,7 +15,7 @@
 //! **Tailwind's breakpoint classes**: `sm:` at 80 rem, `md:` at 96 rem, `lg:` at 120 rem,
 //! `xl:` at 160 rem, `2xl:` at 240 rem (16 px root → 1280/1536/1920/2560/3840 px).
 //!
-//! [`scale`] and [`scale_for_width`] therefore return exactly `1.0` at every window size — the
+//! [`scale_for_width`] therefore returns exactly `1.0` at every window size — the
 //! old smooth 1.0→1.75 multiplier made text and chrome bigger than Dioxus on 1440p and 4K
 //! screens. Responsive size differences are encoded per token with [`bp`] (for example
 //! [`type_::profile_page_title`]), not by multiplying every dimension. If you need a value that
@@ -560,16 +560,6 @@ pub fn width_or_default(width: f32) -> f32 {
 /// at 1920×1080 the Dioxus app's poster cards are exactly 22 rem = 352 px and persona names are
 /// exactly 36 px, so no rem multiplier is in play.
 pub fn scale_for_width(_width: f32) -> f32 {
-    1.0
-}
-
-/// [`scale_for_width`] from the commit's viewport size.
-///
-/// It still reads the window size so a resize re-runs shell chrome the same way it did when the
-/// value changed; the returned number is constant.
-#[inline]
-pub fn scale<S>(cx: &mut Cx<S>) -> f32 {
-    let _ = cx.window_size();
     1.0
 }
 

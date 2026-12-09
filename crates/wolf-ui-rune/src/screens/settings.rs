@@ -1,37 +1,48 @@
-//! Settings layout: the sidebar of sections and the content pane it frames.
-//! OWNER: settings agent.
+//! Settings: one scrolling column of sections, built for a controller at TV distance first.
+//! OWNER: settings agent. Design and rationale: `docs/settings-design.md`.
 //!
-//! Port of `crates/wolf-ui/src/views/settings/layout.rs`. Dioxus has no settings index page:
-//! `/settings` immediately replaces itself with `/settings/image-updates` (`views/settings/index.rs`)
-//! and the profiles cog pushes `/settings/image-updates` directly, so entering settings always
-//! lands on the one section inside this layout. [`crate::screens::image_updates`] therefore draws
-//! its page through [`layout`]; there is no separate Rune settings screen and Back leaves settings
-//! in one step, exactly like popping the Dioxus route.
+//! * **This device**: what this stream is (resolution, refresh, audio, address) and the three
+//!   Wolf client settings a player can change from the couch: controller type, mouse speed and
+//!   scroll speed. Each opens a picker ([`crate::dialogs::Dialog::DeviceSetting`]).
+//! * **Sound**: interface sounds on/off ([`crate::preferences`]).
+//! * **Wolf UI**: update the launcher image ([`crate::screens::image_updates`]).
 //!
-//! Focus is the shared geometric system: Left/Right moves between the sidebar and the content,
-//! Back (shell) leaves settings. Dioxus autofocuses the selected sidebar item
-//! (`SettingsNavItem`'s `autofocus: selected`), so entering settings focuses
-//! [`IMAGE_UPDATES_ENTRY`], not the page action.
+//! Focus is the shared geometric system over one column: Up/Down walk the rows, Up from the
+//! first row reaches the header Back button, Left/Right do nothing, Back leaves for Profiles.
+//! Entering focuses the first row that can act (Controller type, or Interface sounds while this
+//! device's settings are unavailable), every visit.
 
-use rune::{Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, col};
 
+use crate::dialogs::Dialog;
+use crate::domain::Loadable;
+use crate::domain::device::{Device, DeviceSetting, DeviceState};
 use crate::state::{Screen, State};
-use crate::theme::{palette, radius, space, type_};
+use crate::theme::{bp, palette, space};
 use crate::ui;
+use crate::ui::list::{ListRow, Tone, Trailing};
 
-/// Stable focus key for the one category the Dioxus settings layout lists.
-pub const IMAGE_UPDATES_ENTRY: &str = "settings/image-updates";
+/// The scroll viewport (shared scroll-into-view margin is registered on it).
+pub const SCROLL_KEY: &str = "settings/scroll";
+/// Interface sounds toggle.
+pub const SOUNDS_KEY: &str = "settings/sound/ui-sounds";
+/// Retry after this device's settings failed to load.
+pub const DEVICE_RETRY_KEY: &str = "settings/device/retry";
 
-/// The sidebar label, verbatim from Dioxus `SettingsCategory::label`.
-pub const IMAGE_UPDATES_LABEL: &str = "Image Updates";
+const SAVED_NOTE: &str = "Saved in Wolf for this device. Changes apply the next time you connect.";
+const NEXT_SESSION_NOTE: &str = "Applies the next time you connect";
+const NOT_STREAMING: &str = "Device settings are available while streaming from Moonlight.";
+
+/// Focus key of a device setting row.
+pub fn device_key(setting: DeviceSetting) -> String {
+    format!("settings/device/{}", setting.id())
+}
 
 /// Screen-local state kept on `State::settings`.
 #[derive(Default)]
 pub struct SettingsState {
-    /// The shell has entered the image updates page at least once (diagnostics/test seam).
-    pub image_updates_entered: bool,
-    /// Focus to resolve on the next layout: the screen's autofocus control (Dioxus
-    /// `autofocus`). `None` falls back to the shared remembered/first-focusable rule.
+    /// Focus to resolve on the next layout (the page's entry row). `None` falls back to the shared
+    /// remembered/first-focusable rule.
     pub entry_focus: Option<String>,
     /// The entry focus above was already resolved for this visit.
     pub focus_resolved: bool,
@@ -51,53 +62,52 @@ impl SettingsState {
     }
 }
 
-/// Entering settings: the selected sidebar section is the autofocus target, like the Dioxus
-/// `SettingsNavItem`'s `autofocus: selected`. Both Dioxus settings routes mount this layout, so
-/// there is no other entry point.
-pub fn on_enter(s: &mut State, _tx: &mut Tx) {
-    s.settings.focus_on_entry(IMAGE_UPDATES_ENTRY);
+/// The row entering settings focuses: the first one that can act right now.
+pub fn entry_key(s: &State) -> String {
+    if s.domain.device.streaming().is_some() {
+        device_key(DeviceSetting::Controller)
+    } else {
+        SOUNDS_KEY.to_string()
+    }
 }
 
-/// The settings layout around `content`: Dioxus `SettingsLayout` minus its header (the app shell
-/// draws that).
-///
-/// Dioxus classes:
-/// `flex h-full min-h-0 flex-col bg-background px-6 pt-6 sm:px-12 sm:pt-10` (page),
-/// `flex min-h-0 flex-1 flex-col gap-4 sm:flex-row sm:gap-6` (body),
-/// `shrink-0 rounded-xl border border-border bg-card p-2 mb-4 sm:w-72` (sidebar) and
-/// `min-h-0 flex-1 overflow-y-auto scroll-py-4 pb-6 scrollbar-hide` (content pane).
-pub fn layout(_s: &State, cx: &mut Cx<State>, content: El) -> El {
+/// Entering settings (from `screens::navigate`): refresh both data sources (a refresh keeps rows
+/// that are already on screen) and focus the entry row once the page has laid out.
+pub fn on_enter(s: &mut State, _tx: &mut Tx) {
+    crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
+    crate::domain::device::load_device(s);
+    crate::domain::load_wolf_ui_image(s);
+    let key = entry_key(s);
+    s.settings.focus_on_entry(key);
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
-    let scale = crate::theme::scale(cx);
-    let wide = cx.window_size().0 >= 1280.0;
+    let width = cx.window_size().0;
+    let pad = bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0);
 
-    // `sm:px-12` / `px-6`, `sm:gap-6` / `gap-4`.
-    let px = if wide { 48.0 } else { 24.0 } * scale;
-    let gap = if wide { space::S6 } else { space::S4 } * scale;
+    let mut list = col()
+        .key("settings/list")
+        .w_full()
+        .gap(bp::at(width, 32.0, 40.0, 40.0, 40.0, 48.0, 64.0))
+        .child(device_section(s, width))
+        .child(sound_section(s, width))
+        .child(crate::screens::image_updates::section(s, width));
+    if let Some(max) = ui::list::column_max_width(width) {
+        list = list.max_w(max);
+    }
 
-    // `sm:w-72` (18rem) on a row, full width above the content on a narrow window.
-    let sidebar_width = if wide { Some(288.0 * scale) } else { None };
-
-    let pane = col()
-        .key("settings/content")
+    let scroll = col()
+        .key(SCROLL_KEY)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        // `scroll-py-4` and `pb-6`.
-        .scroll_margin(space::S4 * scale)
-        .pb(space::S6 * scale)
-        .child(content);
-
-    let mut body = if wide { row() } else { col() };
-    body = body
-        .key("settings/body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(gap)
-        .child(sidebar(scale, sidebar_width))
-        .child(pane);
+        .scroll_margin(space::S4)
+        .px(pad)
+        .pt(space::S2)
+        .pb(space::S12)
+        .child(list);
 
     col()
         .key("settings/screen")
@@ -105,16 +115,15 @@ pub fn layout(_s: &State, cx: &mut Cx<State>, content: El) -> El {
         .grow(1.0)
         .min_h(0.0)
         .fill(c.background)
-        .px(px)
         .on_layout_tx(boot)
-        .child(body)
+        .child(scroll)
 }
 
-/// First laid-out frame: focus the requested control, else the shared resolved focus.
+/// First laid-out frame: focus the entry row, else the shared resolved focus.
 fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     // A layout report can arrive after this route was left; a stale boot must not move the next
     // screen's focus.
-    if s.screen != Screen::SettingsImageUpdates || s.settings.focus_resolved {
+    if s.screen != Screen::Settings || s.settings.focus_resolved {
         return;
     }
     s.settings.focus_resolved = true;
@@ -125,85 +134,249 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
-/// `nav` card of section buttons: `rounded-xl border border-border bg-card p-2 mb-4 sm:w-72`.
-///
-/// The row's default cross-axis stretch gives the sidebar the body height minus its `mb-4`
-/// bottom margin, exactly like the Dioxus flex row (`x=48–335`, ending 16 pt above the footer).
-fn sidebar(scale: f32, width: Option<f32>) -> El {
-    let c = palette();
-    let mut nav = col()
-        .key("settings/sidebar")
-        .padding(space::S2 * scale)
-        // `mb-4`, with the body's stretch supplying the height.
-        .mb(space::S4 * scale)
-        .radius(radius::XL)
-        .border(1.0, c.border)
-        .fill(c.card);
-    nav = match width {
-        Some(width) => nav.w(width),
-        None => nav.w_full(),
+fn device_section(s: &State, width: f32) -> El {
+    let (notes, rows) = match &s.domain.device.state {
+        // Same line count as the loaded section, so a late load never shifts the rows below.
+        Loadable::NotLoaded | Loadable::Loading => (
+            vec![
+                ("Checking this device…".to_string(), Tone::Muted),
+                (SAVED_NOTE.to_string(), Tone::Muted),
+            ],
+            DeviceSetting::ALL
+                .into_iter()
+                .map(|setting| {
+                    ListRow::new(
+                        format!("settings/device/{}/loading", setting.id()),
+                        setting.title(),
+                        width,
+                    )
+                    .description(setting.description())
+                    .loading()
+                })
+                .collect(),
+        ),
+        Loadable::Failed(message) => (
+            Vec::new(),
+            vec![
+                ListRow::new(DEVICE_RETRY_KEY, message.clone(), width)
+                    .description("Check that Wolf is running, then try again.")
+                    .action_label("Retry")
+                    .trailing(Trailing::Status("Try again".to_string(), Tone::Normal))
+                    .on_press_tx(|s: &mut State, tx: &mut Tx| {
+                        crate::domain::device::load_device(s);
+                        tx.instant();
+                    }),
+            ],
+        ),
+        Loadable::Ready(Device::NotStreaming) => (
+            Vec::new(),
+            vec![ui::list::notice_row(
+                "settings/device/unavailable",
+                NOT_STREAMING,
+                Tone::Muted,
+                width,
+            )],
+        ),
+        Loadable::Ready(Device::Streaming(state)) => {
+            let mut notes = Vec::with_capacity(2);
+            let summary = state.stream.line();
+            if !summary.is_empty() {
+                notes.push((summary, Tone::Normal));
+            }
+            notes.push((SAVED_NOTE.to_string(), Tone::Muted));
+            (
+                notes,
+                DeviceSetting::ALL
+                    .into_iter()
+                    .map(|setting| device_row(state, setting, width))
+                    .collect(),
+            )
+        }
     };
-    nav.child(nav_item(scale))
+    ui::list::section("settings/device", "This device", notes, rows, width)
 }
 
-/// One sidebar section button: the active section is Dioxus `ButtonVariant::Default` (solid
-/// primary), and a focused solid button turns into `focus-visible:bg-primary/90`. That 90 %
-/// primary over the card is the #e2e2e2-ish fill the Dioxus screenshot shows, not plain primary.
-fn nav_item(scale: f32) -> El {
-    let c = palette();
+fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
+    let value = match setting {
+        DeviceSetting::Controller => state.saved.controller.label().to_string(),
+        DeviceSetting::Mouse => state.saved.mouse.label(),
+        DeviceSetting::Scroll => state.saved.scroll.label(),
+    };
+    let trailing = if state.saving == Some(setting) {
+        Trailing::Busy(value)
+    } else {
+        Trailing::Choice(value)
+    };
+    let mut row = ListRow::new(device_key(setting), setting.title(), width)
+        .description(setting.description())
+        .action_label(format!("Change {}", setting.title().to_lowercase()))
+        .trailing(trailing);
+    if state.applies_next_session(setting) {
+        row = row.note(NEXT_SESSION_NOTE, Tone::Warning);
+    }
+    row.on_press_tx(move |s: &mut State, tx: &mut Tx| open_picker(s, tx, setting))
+}
 
-    let content = row()
-        .key("settings/image-updates/label")
-        .w_full()
-        .items_center()
-        .child(
-            text(IMAGE_UPDATES_LABEL)
-                .key("text")
-                .font(type_::BUTTON_XL)
-                .color(c.primary_foreground)
-                .truncate(),
-        );
+/// Open the picker for `setting`, unless a save for this device is still in flight.
+fn open_picker(s: &mut State, tx: &mut Tx, setting: DeviceSetting) {
+    let Some(state) = s.domain.device.streaming() else {
+        return;
+    };
+    if state.saving.is_some() {
+        return;
+    }
+    crate::dialogs::open(s, tx, Dialog::DeviceSetting { setting });
+}
 
-    ui::focusable_tx(
-        IMAGE_UPDATES_ENTRY,
-        IMAGE_UPDATES_LABEL,
-        |s: &mut State, tx: &mut Tx| {
-            crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
+fn sound_section(s: &State, width: f32) -> El {
+    let on = s.preferences.values.ui_sounds;
+    let row = ListRow::new(SOUNDS_KEY, "Interface sounds", width)
+        .description("Short sounds when you move, select and go back")
+        .action_label(if on {
+            "Turn off interface sounds"
+        } else {
+            "Turn on interface sounds"
+        })
+        .trailing(Trailing::Toggle(on))
+        .on_press_tx(|s: &mut State, _tx: &mut Tx| {
+            let on = !s.preferences.values.ui_sounds;
+            crate::preferences::set_ui_sounds(s, on);
+            if on {
+                // The press that turned sounds on had none; confirm with one.
+                crate::audio::play(s, crate::audio::Sound::Select);
+            }
+        });
+    ui::list::section("settings/sound", "Sound", Vec::new(), vec![row], width)
+}
+
+// --- Scenes ---
+
+/// The page with fixtures and nothing in flight, as entering it shows it. Focus is set by the
+/// caller ([`scene_focus`]).
+pub fn scene_page(s: &mut State) {
+    crate::fixtures::fill(s);
+    s.screen = Screen::Settings;
+    s.domain.pulls = crate::domain::ImagePullsState::default();
+    s.settings.focus_handled();
+    s.shell.focus_pending = false;
+}
+
+/// Seed `key` as the focused control in a headless scene.
+pub fn scene_focus(s: &mut State, key: impl Into<String>) {
+    let key = key.into();
+    s.focus.seed(key.clone());
+    rune::scene_focus(key, true);
+}
+
+/// `--scene settings`: what entering from the cog shows (Controller type focused).
+pub fn scene_settings(s: &mut State) {
+    scene_page(s);
+    let key = entry_key(s);
+    scene_focus(s, key);
+}
+
+/// `--scene settings-loading`: both lookups in flight; the sounds row is the entry focus.
+pub fn scene_loading(s: &mut State) {
+    scene_page(s);
+    s.domain.device.state.set_loading();
+    s.domain.wolf_ui_image.set_loading();
+    let key = entry_key(s);
+    scene_focus(s, key);
+}
+
+/// `--scene settings-device-error`: this device's settings failed to load; Retry is focused.
+pub fn scene_device_error(s: &mut State) {
+    scene_page(s);
+    s.domain
+        .device
+        .state
+        .set_failed(crate::domain::device::LOAD_ERROR);
+    scene_focus(s, DEVICE_RETRY_KEY);
+}
+
+/// `--scene settings-not-streaming`: no Moonlight session (a dev run): the device rows explain.
+pub fn scene_not_streaming(s: &mut State) {
+    scene_page(s);
+    s.domain.device.state.set_ready(Device::NotStreaming);
+    s.preferences.values.ui_sounds = false;
+    let key = entry_key(s);
+    scene_focus(s, key);
+}
+
+/// `--scene settings-picker`: the Controller type picker over the page.
+pub fn scene_picker(s: &mut State) {
+    scene_page(s);
+    scene_focus(s, device_key(DeviceSetting::Controller));
+    crate::dialogs::open(
+        s,
+        &mut Tx::default(),
+        Dialog::DeviceSetting {
+            setting: DeviceSetting::Controller,
         },
-        content,
-    )
-    .w_full()
-    // `h-16 px-8` (`ButtonSize::Xl`) and `justify-start`.
-    .h(64.0 * scale)
-    .px(space::S8 * scale)
-    .radius(radius::LG)
-    .fill(c.primary)
-    // `focus-visible:bg-primary/90` = 90 % primary over the card. Rune paints `focus_fill` over
-    // the element, so the equivalent overlay is the card colour at 10 %: 0.9·250 + 0.1·7 = 226.
-    .focus_fill(c.card.alpha(0.1))
-    .border(1.0, rune::Color::TRANSPARENT)
+    );
+    let key = crate::dialogs::device_setting::first_focus_key(s, DeviceSetting::Controller);
+    rune::scene_focus(key, true);
+}
+
+/// `--scene settings-changed`: Controller type saved as PlayStation (applies next connect) and a
+/// Mouse speed save in flight.
+pub fn scene_changed(s: &mut State) {
+    use crate::domain::device::{ControllerSetting, ControllerType, Speed, SpeedPreset};
+    scene_page(s);
+    if let Some(Device::Streaming(state)) = s.domain.device.state.ready_mut() {
+        state.saved.controller = ControllerSetting::Uniform(ControllerType::PlayStation);
+        state.saved.mouse = Speed::Preset(SpeedPreset::Faster);
+        state.saving = Some(DeviceSetting::Mouse);
+    }
+    scene_focus(s, device_key(DeviceSetting::Mouse));
 }
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Runtime};
+    use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
     use super::*;
+    use crate::domain::device::{
+        ControllerSetting, ControllerType, DeviceChoice, Speed, SpeedPreset,
+    };
     use crate::focus::NavDirection;
+    use crate::screens::image_updates::UPDATE_KEY;
 
-    fn fixture_state(screen: Screen) -> State {
+    fn profiles_state() -> State {
         let mut s = State::default();
         crate::fixtures::fill(&mut s);
         s.domain.pulls = crate::domain::ImagePullsState::default();
-        s.screen = screen;
-        s.settings.focus_handled();
         s
     }
 
+    /// The real app wiring (key capture → input → focus), sized like a 1080p TV.
+    fn app_runtime(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
+        let app = App::new(AppSpec::new(
+            "settings-test",
+            size,
+            init,
+            crate::screens::view,
+        ))
+        .on_key_capture(crate::input::on_key_capture)
+        .on_key_up_capture(crate::input::on_key_up_capture);
+        let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+        settle(&mut rt);
+        rt
+    }
+
+    /// Long enough for the 200 ms state springs and the 220 ms scroll glide to land.
     fn settle(rt: &mut Runtime<State>) {
-        for _ in 0..12 {
+        for _ in 0..30 {
             rt.frame(0.016);
         }
+    }
+
+    fn press(rt: &mut Runtime<State>, key: Key) {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        settle(rt);
     }
 
     fn focused(rt: &Runtime<State>) -> Option<String> {
@@ -213,160 +386,416 @@ mod tests {
             .and_then(|e| e.key)
     }
 
-    #[test]
-    fn sidebar_lists_the_image_updates_section() {
-        let mut rt = Runtime::new(
-            fixture_state(Screen::SettingsImageUpdates),
-            crate::screens::view,
-            (1280.0, 720.0),
-            Env::new(true, 1.0),
-        );
-        settle(&mut rt);
-
-        let entry = rt
-            .elements()
+    fn element(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {
+        rt.elements()
             .into_iter()
-            .find(|e| e.key.as_deref() == Some(IMAGE_UPDATES_ENTRY))
-            .expect("sidebar entry");
-        assert!(entry.focusable, "the sidebar section must be focusable");
-        assert_eq!(entry.role, "button");
-        assert_eq!(entry.label.as_deref(), Some(IMAGE_UPDATES_LABEL));
+            .find(|e| e.key.as_deref() == Some(key))
+    }
 
-        for e in rt.elements() {
-            assert_ne!(
-                e.text.as_deref(),
-                Some("App images"),
-                "Rune invented an App images section; Dioxus has none"
-            );
+    fn open_settings(rt: &mut Runtime<State>) {
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Settings));
+        settle(rt);
+        assert_eq!(rt.state.screen, Screen::Settings);
+    }
+
+    fn controller() -> String {
+        device_key(DeviceSetting::Controller)
+    }
+
+    #[test]
+    fn entering_from_the_cog_focuses_controller_type() {
+        let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/settings"));
+        settle(&mut rt);
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.screen, Screen::Settings, "the cog opens settings");
+        assert_eq!(focused(&rt), Some(controller()));
+
+        // Every visit re-runs the entry focus, even after focus was spent further down.
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, SOUNDS_KEY));
+        settle(&mut rt);
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.screen, Screen::Profiles);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("shell/settings"),
+            "Back returns focus to the cog"
+        );
+        press(&mut rt, Key::Enter);
+        assert_eq!(focused(&rt), Some(controller()));
+    }
+
+    #[test]
+    fn entering_without_device_settings_focuses_interface_sounds() {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            let mut s = profiles_state();
+            s.domain.session_id = Err("WOLF_SESSION_ID is not set.".into());
+            s.domain.device = Default::default();
+            s
+        });
+        open_settings(&mut rt);
+        assert_eq!(
+            rt.state.domain.device.state,
+            Loadable::Ready(Device::NotStreaming),
+            "no session id: the page knows at once, no request"
+        );
+        assert_eq!(focused(&rt).as_deref(), Some(SOUNDS_KEY));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(NOT_STREAMING)),
+            "the device section says why it is empty"
+        );
+    }
+
+    #[test]
+    fn dpad_walks_one_column_without_traps_or_wrapping() {
+        let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
+        open_settings(&mut rt);
+        let order = [
+            controller(),
+            device_key(DeviceSetting::Mouse),
+            device_key(DeviceSetting::Scroll),
+            SOUNDS_KEY.to_string(),
+            UPDATE_KEY.to_string(),
+        ];
+        assert_eq!(focused(&rt).as_deref(), Some(order[0].as_str()));
+        for next in &order[1..] {
+            press(&mut rt, Key::Down);
+            assert_eq!(focused(&rt).as_deref(), Some(next.as_str()), "Down");
+        }
+        press(&mut rt, Key::Down);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(UPDATE_KEY),
+            "Down on the last row stays put (no wrap)"
+        );
+        press(&mut rt, Key::Right);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(UPDATE_KEY),
+            "Right has no target in a single column"
+        );
+        for prev in order[..order.len() - 1].iter().rev() {
+            press(&mut rt, Key::Up);
+            assert_eq!(focused(&rt).as_deref(), Some(prev.as_str()), "Up");
+        }
+        press(&mut rt, Key::Up);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("shell/back"),
+            "Up from the first row reaches the header Back button"
+        );
+        press(&mut rt, Key::Down);
+        assert_eq!(focused(&rt), Some(controller()), "and Down comes back");
+        // Left has no row to go to; the shared engine's region fallback takes it to the header
+        // Back button, as on every other screen. Never anywhere else, never a trap.
+        press(&mut rt, Key::Left);
+        assert_eq!(focused(&rt).as_deref(), Some("shell/back"));
+    }
+
+    #[test]
+    fn back_leaves_settings_in_one_step_from_any_row() {
+        for key in [controller(), SOUNDS_KEY.to_string(), UPDATE_KEY.to_string()] {
+            let mut rt = app_runtime((1280.0, 720.0), profiles_state);
+            open_settings(&mut rt);
+            let target = key.clone();
+            rt.update(move |s, tx| crate::focus::focus_key(s, tx, target.clone()));
+            settle(&mut rt);
+            press(&mut rt, Key::Escape);
+            assert_eq!(rt.state.screen, Screen::Profiles, "Back from {key}");
         }
     }
 
     #[test]
-    fn right_and_left_move_between_the_sidebar_and_content() {
-        let mut rt = Runtime::new(
-            fixture_state(Screen::SettingsImageUpdates),
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
-        settle(&mut rt);
-        rt.update(|s, tx| crate::focus::focus_key(s, tx, IMAGE_UPDATES_ENTRY));
-        settle(&mut rt);
-        assert_eq!(rt.state.focus.current(), Some(IMAGE_UPDATES_ENTRY));
-
-        rt.update(|s, tx| {
-            assert!(
-                crate::focus::move_focus(s, tx, NavDirection::Right),
-                "Right leaves the sidebar"
-            );
-        });
-        settle(&mut rt);
+    fn a_device_row_opens_its_picker_and_back_closes_only_the_picker() {
+        let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
+        open_settings(&mut rt);
+        press(&mut rt, Key::Enter);
         assert_eq!(
-            rt.state.focus.current(),
-            Some(crate::screens::image_updates::UPDATE_KEY),
-            "Right from the sidebar lands on the section's Update action"
+            rt.state.dialogs.open,
+            Some(Dialog::DeviceSetting {
+                setting: DeviceSetting::Controller
+            })
         );
-
-        rt.update(|s, tx| {
-            assert!(
-                crate::focus::move_focus(s, tx, NavDirection::Left),
-                "Left returns to the sidebar"
-            );
-        });
-        settle(&mut rt);
         assert_eq!(
-            rt.state.focus.current(),
-            Some(IMAGE_UPDATES_ENTRY),
-            "Left from the content returns to the sidebar"
+            focused(&rt).as_deref(),
+            Some("dialog/device/controller/automatic"),
+            "the picker opens on the current value"
+        );
+        let current = element(&rt, "dialog/device/controller/automatic").unwrap();
+        assert_eq!(current.label.as_deref(), Some("Automatic"));
+
+        press(&mut rt, Key::Down);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("dialog/device/controller/xbox")
+        );
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.dialogs.open.is_none(), "Back closes the picker");
+        assert_eq!(rt.state.screen, Screen::Settings, "and only the picker");
+        assert_eq!(
+            focused(&rt),
+            Some(controller()),
+            "focus returns to the row that opened it"
+        );
+        assert_eq!(
+            rt.state.domain.device.streaming().unwrap().saved.controller,
+            ControllerSetting::Uniform(ControllerType::Automatic),
+            "cancelling saves nothing"
         );
     }
 
     #[test]
-    fn sidebar_stretches_to_the_body_minus_its_bottom_margin() {
-        let mut rt = Runtime::new(
-            fixture_state(Screen::SettingsImageUpdates),
-            crate::screens::view,
+    fn picking_a_value_saves_it_and_a_failed_save_puts_it_back() {
+        let spec = AppSpec::new(
+            "settings-save",
             (1920.0, 1080.0),
-            Env::new(true, 1.0),
+            || {
+                let mut s = profiles_state();
+                s.screen = Screen::Settings;
+                s
+            },
+            crate::screens::view,
         );
+        let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
+        let handle = app.handle();
+        // A real API with no Wolf behind it: the save request fails like an unreachable Wolf.
+        let mut rt = app
+            .on_ready(move |_| {
+                let api = crate::api::Api::start(handle.clone());
+                handle.update(move |s, _| s.api = Some(api));
+            })
+            .headless_runtime_with_on_ready((1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
-        let rect = |key: &str| {
-            rt.elements()
-                .into_iter()
-                .find(|e| e.key.as_deref() == Some(key))
-                .unwrap_or_else(|| panic!("{key} missing"))
-                .rect
-        };
-        let sidebar = rect("settings/sidebar");
-        let pane = rect("settings/content");
-        assert_eq!(sidebar[2], 288.0, "sm:w-72");
-        assert_eq!(sidebar[1], pane[1], "the sidebar starts at the body top");
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, device_key(DeviceSetting::Controller)));
+        settle(&mut rt);
+
+        press(&mut rt, Key::Enter);
+        rt.update(|s, tx| {
+            crate::focus::focus_key(s, tx, "dialog/device/controller/playstation");
+        });
+        settle(&mut rt);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("dialog/device/controller/playstation")
+        );
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.dialogs.open.is_none(), "picking closes the picker");
+        assert_eq!(
+            focused(&rt),
+            Some(controller()),
+            "focus is back on the row that opened the picker"
+        );
+
+        // No Wolf: the request fails, the old value comes back with a toast.
+        wait_for_save(&mut rt);
+        let state = rt.state.domain.device.streaming().unwrap();
+        assert_eq!(
+            state.saved.controller,
+            ControllerSetting::Uniform(ControllerType::Automatic),
+            "a failed save restores the old value"
+        );
         assert!(
-            (sidebar[1] + sidebar[3] + space::S4 - (pane[1] + pane[3])).abs() < 0.5,
-            "the sidebar ends mb-4 above the body (Dioxus sidebar bottom border at y=1007): \
-             sidebar {sidebar:?}, pane {pane:?}"
+            rt.state
+                .toasts
+                .messages()
+                .iter()
+                .any(|toast| toast.title == "Couldn't save controller type. Try again."),
+            "and says so"
+        );
+
+        // The optimistic half, checked synchronously (the reply cannot land mid-update).
+        rt.update(|s, tx| {
+            crate::domain::device::save_device_choice(s, DeviceChoice::Mouse(SpeedPreset::Faster));
+            let state = s.domain.device.streaming().unwrap();
+            assert_eq!(
+                state.saved.mouse,
+                Speed::Preset(SpeedPreset::Faster),
+                "the row shows the new value at once"
+            );
+            assert_eq!(state.saving, Some(DeviceSetting::Mouse));
+            open_picker(s, tx, DeviceSetting::Scroll);
+            assert!(
+                s.dialogs.open.is_none(),
+                "no picker opens while a save for this device is in flight"
+            );
+        });
+        wait_for_save(&mut rt);
+        assert_eq!(
+            rt.state.domain.device.streaming().unwrap().saved.mouse,
+            Speed::Preset(SpeedPreset::Default)
         );
     }
 
+    fn wait_for_save(rt: &mut Runtime<State>) {
+        for _ in 0..600 {
+            rt.frame(0.016);
+            if rt.state.domain.device.streaming().unwrap().saving.is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the save never finished");
+    }
+
     #[test]
-    fn entering_settings_lands_on_the_image_updates_page() {
+    fn a_saved_value_this_session_is_not_using_says_when_it_applies() {
+        let mut s = State::default();
+        scene_changed(&mut s);
         let mut rt = Runtime::new(
-            fixture_state(Screen::Profiles),
+            s,
             crate::screens::view,
             (1920.0, 1080.0),
             Env::new(true, 1.0),
         );
         settle(&mut rt);
-
-        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::SettingsImageUpdates));
-        settle(&mut rt);
-
+        let notes = rt
+            .elements()
+            .iter()
+            .filter(|e| e.text.as_deref() == Some(NEXT_SESSION_NOTE))
+            .count();
         assert_eq!(
-            rt.state.screen,
-            Screen::SettingsImageUpdates,
-            "Dioxus pushes /settings/image-updates directly: there is no settings index"
+            notes, 2,
+            "controller and mouse differ from this session; scroll does not"
         );
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some(IMAGE_UPDATES_ENTRY),
-            "the selected sidebar item is the Dioxus autofocus target"
-        );
-
-        // Spend focus in the content, leave, and come back: Dioxus remounts the route and its
-        // autofocus runs again, so the sidebar item wins over the remembered page action.
-        rt.update(|s, tx| {
-            crate::focus::focus_key(s, tx, crate::screens::image_updates::UPDATE_KEY);
-        });
-        settle(&mut rt);
-        rt.update(|s, tx| assert!(crate::screens::on_back(s, tx)));
-        settle(&mut rt);
-        assert_eq!(rt.state.screen, Screen::Profiles);
-
-        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::SettingsImageUpdates));
-        settle(&mut rt);
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some(IMAGE_UPDATES_ENTRY),
-            "re-entering settings autofocuses the sidebar item again"
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("PlayStation")),
+            "the row shows the saved value"
         );
     }
 
     #[test]
-    fn back_leaves_settings_in_one_step() {
-        let mut rt = Runtime::new(
-            fixture_state(Screen::SettingsImageUpdates),
-            crate::screens::view,
-            (1280.0, 720.0),
-            Env::new(true, 1.0),
-        );
+    fn interface_sounds_toggle_flips_in_place() {
+        let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
+        open_settings(&mut rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, SOUNDS_KEY));
         settle(&mut rt);
+        assert!(rt.state.preferences.values.ui_sounds);
+        let row = element(&rt, SOUNDS_KEY).unwrap();
+        assert_eq!(row.role, "switch");
+        assert_eq!(row.label.as_deref(), Some("Turn off interface sounds"));
 
-        rt.update(|s, tx| assert!(crate::screens::on_back(s, tx)));
+        press(&mut rt, Key::Enter);
+        assert!(!rt.state.preferences.values.ui_sounds, "A turns it off");
+        assert_eq!(focused(&rt).as_deref(), Some(SOUNDS_KEY), "focus stays");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Off")),
+            "the state is spelled out, not only coloured"
+        );
+
+        rt.click(SOUNDS_KEY);
+        settle(&mut rt);
+        assert!(
+            rt.state.preferences.values.ui_sounds,
+            "a tap turns it back on"
+        );
+    }
+
+    #[test]
+    fn loading_rows_are_placeholders_and_a_late_load_keeps_focus() {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            let mut s = profiles_state();
+            s.domain.device.state.set_loading();
+            s.domain.wolf_ui_image.set_loading();
+            s
+        });
+        open_settings(&mut rt);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(SOUNDS_KEY),
+            "while the device loads, the first row that can act is focused"
+        );
+        assert!(element(&rt, &controller()).is_none());
+        let loading = element(&rt, "settings/device/controller/loading").unwrap();
+        assert!(!loading.focusable, "placeholders never take focus");
+        let before = element(&rt, SOUNDS_KEY).unwrap().rect;
+
+        rt.update(|s, _| {
+            s.domain
+                .device
+                .state
+                .set_ready(Device::Streaming(crate::fixtures::device()));
+        });
         settle(&mut rt);
         assert_eq!(
-            rt.state.screen,
-            Screen::Profiles,
-            "Dioxus pushes /settings/image-updates from the profiles cog, so Back pops to Profiles"
+            focused(&rt).as_deref(),
+            Some(SOUNDS_KEY),
+            "a late load never steals focus"
         );
+        let after = element(&rt, SOUNDS_KEY).unwrap().rect;
+        assert_eq!(
+            before[1], after[1],
+            "placeholders hold the rows' height, so nothing below moves"
+        );
+    }
+
+    #[test]
+    fn device_error_offers_retry_in_the_focus_order() {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            let mut s = profiles_state();
+            s.domain
+                .device
+                .state
+                .set_failed(crate::domain::device::LOAD_ERROR);
+            s
+        });
+        open_settings(&mut rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, SOUNDS_KEY));
+        settle(&mut rt);
+        press(&mut rt, Key::Up);
+        assert_eq!(focused(&rt).as_deref(), Some(DEVICE_RETRY_KEY));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(crate::domain::device::LOAD_ERROR))
+        );
+    }
+
+    #[test]
+    fn phone_sized_window_keeps_every_row_reachable_and_on_screen() {
+        let mut rt = app_runtime((412.0, 915.0), profiles_state);
+        open_settings(&mut rt);
+        for _ in 0..4 {
+            press(&mut rt, Key::Down);
+        }
+        assert_eq!(focused(&rt).as_deref(), Some(UPDATE_KEY));
+        let row = element(&rt, UPDATE_KEY).unwrap();
+        assert!(
+            row.rect[0] >= 0.0 && row.rect[0] + row.rect[2] <= 412.0,
+            "{row:?}"
+        );
+        assert!(
+            row.rect[1] + row.rect[3] <= 915.0 - 56.0,
+            "the focused row scrolls above the footer: {:?}",
+            row.rect
+        );
+    }
+
+    #[test]
+    fn rows_grow_on_a_4k_tv() {
+        let mut rt = app_runtime((3840.0, 2160.0), profiles_state);
+        open_settings(&mut rt);
+        let row = element(&rt, &controller()).unwrap();
+        assert!(row.rect[3] >= 120.0, "{:?}", row.rect);
+        assert!(
+            row.rect[2] <= 1600.0,
+            "the column is capped: {:?}",
+            row.rect
+        );
+    }
+
+    #[test]
+    fn move_focus_matches_the_key_path() {
+        // The gamepad path goes through `focus::move_focus` directly; same order as the keys.
+        let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
+        open_settings(&mut rt);
+        rt.update(|s, tx| assert!(crate::focus::move_focus(s, tx, NavDirection::Down)));
+        settle(&mut rt);
+        assert_eq!(focused(&rt), Some(device_key(DeviceSetting::Mouse)));
     }
 }

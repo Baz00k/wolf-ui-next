@@ -29,6 +29,7 @@
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
 
 mod app_actions;
+pub mod device_setting;
 mod lobby_actions;
 mod pin;
 mod profile_pin;
@@ -103,6 +104,10 @@ pub enum Dialog {
     LobbyActions { lobby_id: String },
     /// PIN gate before entering a PIN-protected profile; on success navigates to its apps.
     ProfilePin { profile_id: String },
+    /// Settings: pick a value for one of this device's Wolf settings.
+    DeviceSetting {
+        setting: crate::domain::device::DeviceSetting,
+    },
 }
 
 /// Which step inside an action dialog is showing. A PIN prompt replaces the action list in the
@@ -254,6 +259,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
         Dialog::AppActions { profile_id, app_id } => app_actions::view(s, cx, profile_id, app_id),
         Dialog::LobbyActions { lobby_id } => lobby_actions::view(s, cx, lobby_id),
         Dialog::ProfilePin { profile_id } => profile_pin::view(s, cx, profile_id),
+        Dialog::DeviceSetting { setting } => device_setting::view(s, cx, *setting),
     };
     Some(overlay.on_layout_tx(boot))
 }
@@ -277,6 +283,7 @@ fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
             .map(app_actions::focus_key),
         Dialog::LobbyActions { lobby_id } => Some(lobby_actions::focus_key(s, lobby_id)),
         Dialog::ProfilePin { .. } => Some(pin::digit_key(1)),
+        Dialog::DeviceSetting { setting } => Some(device_setting::first_focus_key(s, *setting)),
     }
 }
 

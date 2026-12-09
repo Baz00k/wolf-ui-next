@@ -10,10 +10,12 @@
 //! - Profiles: [`load_profiles`], [`start_lobby_listener`] with [`LobbyScope::Profiles`],
 //!   [`join_lobby`], [`stop_lobby`], [`session::stop_current_session`].
 //! - Apps: [`open_profile_apps`], [`load_apps`], [`run_app_action`], [`refresh_apps`].
-//! - Update settings: [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`].
+//! - Settings: [`device::load_device`], [`device::save_device_choice`],
+//!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`].
 
 pub mod app_actions;
 pub mod apps;
+pub mod device;
 pub mod fixtures_dump;
 pub mod image_pulls;
 #[cfg(test)]
@@ -73,8 +75,12 @@ pub struct DomainState {
     /// lobby list, or a finished image pull. The apps screen keys its cached card view models on
     /// it, so focus moves never rebuild the list and real changes always do.
     pub apps_revision: u64,
-    /// The Wolf UI image shown on the update screen.
+    /// The Wolf UI image shown on the settings page.
     pub wolf_ui_image: Loadable<WolfUiImageState>,
+    /// A Wolf UI image load is in flight (a refresh keeps the ready data on screen).
+    pub wolf_ui_image_requesting: bool,
+    /// This device's Wolf client settings and stream summary (settings page).
+    pub device: device::DeviceData,
     /// Bumped whenever the lobby listener is replaced, so stale tasks never write state.
     lobby_generation: u64,
     /// Cancelled (aborted) when replaced or when the screen closes.
@@ -96,6 +102,8 @@ impl Default for DomainState {
             pulls: ImagePullsState::default(),
             apps_revision: 0,
             wolf_ui_image: Loadable::NotLoaded,
+            wolf_ui_image_requesting: false,
+            device: device::DeviceData::default(),
             lobby_generation: 0,
             lobby_task: None,
         }

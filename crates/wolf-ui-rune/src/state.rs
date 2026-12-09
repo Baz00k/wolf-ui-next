@@ -13,9 +13,9 @@ pub enum Screen {
     ProfileApps {
         profile_id: String,
     },
-    /// The settings layout and its one section (Dioxus `/settings/image-updates`; `/settings`
-    /// replaces itself with that route, so Rune has no separate index screen).
-    SettingsImageUpdates,
+    /// Settings: this device's controller and pointer settings, interface sounds and the Wolf UI
+    /// update, one scrolling page (`docs/settings-design.md`).
+    Settings,
     /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
     FixturesDump,
     /// Icon/cover loading proof screen (`--scene images`). OWNER: images agent.
@@ -39,6 +39,7 @@ pub struct State {
     pub input: crate::input::InputState,
     pub focus: crate::focus::FocusState,
     pub audio: crate::audio::AudioState,
+    pub preferences: crate::preferences::PreferencesState,
     pub domain: crate::domain::DomainState,
     pub profiles: crate::screens::profiles::ProfilesState,
     pub apps: crate::screens::apps::AppsState,
@@ -68,6 +69,7 @@ pub fn start_services(handle: AppHandle<State>) {
         // xdg_toplevel.set_fullscreen before the first commit); asking again here only cost Wolf's
         // compositor an extra configure and a full repaint.
         s.api = Some(api);
+        s.preferences = crate::preferences::PreferencesState::load_from_env();
         crate::domain::on_services_started(s);
     });
     crate::input::start_gamepad(handle.clone());

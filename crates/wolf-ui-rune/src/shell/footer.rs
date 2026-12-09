@@ -13,7 +13,7 @@
 //! [`crate::focus`] with every element snapshot) replaces the `data-actions` attribute, and the
 //! scopes above are the screen/state checks in [`hints`]. Nothing polls.
 //!
-//! Geometry is **not** scaled by [`crate::theme::scale`]: the Dioxus footer is a fixed 56 pt bar
+//! Geometry is **not** scaled per breakpoint: the Dioxus footer is a fixed 56 pt bar
 //! with 32 pt keycaps and 14 pt mono labels at every window size, and 1:1 fidelity is the point.
 //! The hints are informational; in Dioxus the bar is `pointer-events-none`, so touch and pointer
 //! users go back through the header button, and every input mode keeps the same chip labels
@@ -148,6 +148,24 @@ fn accept_label(s: &State) -> Option<String> {
             || label == "Retry"
         {
             "Select"
+        } else if key.starts_with("dialog/device/") && key != "dialog/device/cancel" {
+            // Settings pickers: every choice row picks that value.
+            "Select"
+        } else if label.starts_with("Change ") {
+            // Settings choice rows ("Change controller type") open their picker.
+            "Change"
+        } else if let Some(rest) = label.strip_prefix("Turn ") {
+            // Settings toggles ("Turn off interface sounds"): the verb is the hint.
+            if rest.starts_with("off ") {
+                "Turn off"
+            } else {
+                "Turn on"
+            }
+        } else if label == "Update Wolf UI" {
+            "Update"
+        } else if label == "Updating Wolf UI" || label == "Downloading Wolf UI" {
+            // A running update has nothing to confirm.
+            return None;
         } else if label == "Update Wolf UI image" {
             // Dioxus's single update action is `action_label: "Update image"`; the Rune button's
             // accessible name is longer because it lists other images too.
