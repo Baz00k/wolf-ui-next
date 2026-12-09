@@ -44,7 +44,6 @@ mod tests;
 use rune::{Cx, El, Tx};
 
 use crate::audio::Sound;
-use crate::domain::apps::{AppFilter, app_cards};
 use crate::domain::{AppCardData, LobbyAction};
 use crate::state::State;
 use crate::theme::{palette, space, type_};
@@ -405,10 +404,7 @@ fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
 
 /// The ready app card behind an `AppActions` dialog, if its data is still loaded.
 pub(crate) fn app_card(s: &State, profile_id: &str, app_id: &str) -> Option<AppCardData> {
-    let data = s.domain.apps_ready(profile_id)?;
-    app_cards(data, profile_id, AppFilter::Alphabetical)
-        .into_iter()
-        .find(|card| card.id == app_id)
+    crate::domain::apps::app_card(s.domain.apps_ready(profile_id)?, profile_id, app_id)
 }
 
 /// A lobby from either the profiles screen's list or a profile's apps data.

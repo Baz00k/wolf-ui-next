@@ -11,6 +11,7 @@ use crate::theme::palette;
 use crate::ui::{Button, ButtonVariant};
 
 use super::*;
+use crate::domain::apps::AppFilter;
 
 const SIZE: (f32, f32) = (1000.0, 700.0);
 const OPENER: &str = "apps/card/steam";
@@ -1012,4 +1013,19 @@ fn the_mouse_back_button_over_the_scrim_closes_a_top_level_dialog_once() {
         "the press is the dialog's, not a second Back for the screen underneath"
     );
     assert!(focused(&rt, OPENER));
+}
+
+#[test]
+fn the_dialog_card_is_the_library_card() {
+    let s = fixture_state();
+    let mut checked = 0;
+    for (profile_id, apps) in &s.domain.profile_apps {
+        let Some(data) = apps.ready() else { continue };
+        for card in crate::domain::apps::app_cards(data, profile_id, AppFilter::Alphabetical) {
+            assert_eq!(app_card(&s, profile_id, &card.id).as_ref(), Some(&card));
+            checked += 1;
+        }
+        assert_eq!(app_card(&s, profile_id, "no-such-app"), None);
+    }
+    assert!(checked > 0, "fixtures have apps");
 }
