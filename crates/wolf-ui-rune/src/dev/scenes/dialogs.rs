@@ -140,8 +140,8 @@ pub fn profile_pin(s: &mut State) {
     rune::scene_focus(pin::digit_key(3), true);
 }
 
-/// The profile PIN gate after a wrong PIN: Dioxus closes the prompt and shows an error toast.
-/// There is no inline error state to draw (`profiles_grid.rs`), so this is the real result.
+/// The profile PIN gate after a wrong PIN: the prompt closes and an error toast carries the
+/// message. There is no inline error state to draw, so this is the real result.
 pub fn profile_pin_wrong(s: &mut State) {
     profiles_base(s);
     s.toasts.push(

@@ -1,9 +1,9 @@
 //! Fixture data for scenes and tests (no network).
 //!
-//! `fixtures/profiles.json` was captured from the dev Wolf API (`GET /api/v1/profiles`) and is
+//! `fixtures/profiles.json` is a captured `GET /api/v1/profiles` response from the dev Wolf API,
 //! deserialized through the generated `wolf_api::types`, so the fixtures exercise the real
-//! response shapes, not hand-written ones. Lobbies, sessions and pairing requests are synthesized
-//! on top because the dev Wolf had no active stream while it was captured.
+//! response shapes rather than hand-written ones. Lobbies, sessions and pairing requests are
+//! synthesized on top because the capture had no active stream.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -52,7 +52,7 @@ pub fn apps_for(profile_id: &str) -> AppListResponse {
     AppListResponse { success, apps }
 }
 
-/// Lobbies the dev Wolf did not have: one running multi-user lobby with a PIN and two
+/// Lobbies the capture does not contain: one running multi-user lobby with a PIN and two
 /// connected sessions, plus a single-user lobby for the stress profile's "Arcade 02".
 pub fn lobbies() -> Vec<Lobby> {
     let stress_lobby_runner = apps_for(STRESS_PROFILE_ID)

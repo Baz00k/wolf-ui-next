@@ -20,7 +20,7 @@ use crate::ui::{
 
 use super::{DevScreen, show};
 
-/// `text-sm leading-6`: the showcase's captions.
+/// The showcase's captions.
 const CAPTION: rune::TextStyle = rune::TextStyle::new(14.0, 400.0).lh(24.0);
 
 /// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
@@ -79,9 +79,8 @@ pub fn showcase_plain(s: &mut State) {
     rune::scene_focus("showcase-card-focus", true);
 }
 
-/// `--scene primitives-toasts`: the Dioxus toast stack alone. Four toasts prove the corner,
-/// 448 pt max width, 12 pt gap and newest-above-oldest order against a 64 pt footer mock
-/// (`bottom-16`).
+/// `--scene primitives-toasts`: the toast stack alone. Four toasts prove the corner, 448 pt max
+/// width, 12 pt gap and newest-above-oldest order against a 64 pt footer mock.
 pub fn showcase_toasts(s: &mut State) {
     show(s, DevScreen::PrimitivesToasts);
     let mut tx = rune::Tx::default();
@@ -111,21 +110,21 @@ pub fn showcase_toasts(s: &mut State) {
     );
 }
 
-/// `--scene primitives-status`: both Dioxus status-alert severities, each with a heading,
-/// message and an action slot, at the Dioxus `max-w-2xl` width.
+/// `--scene primitives-status`: both status-alert severities, each with a heading, message and an
+/// action slot, at the alerts' 672 pt width cap.
 pub fn showcase_status(s: &mut State) {
     show(s, DevScreen::PrimitivesStatus);
     rune::scene_focus("status/retry", true);
 }
 
-/// `--scene primitives-skeletons`: the Dioxus loading skeletons (three persona cards, one app
-/// card) at their real sizes, so the pulse and the reserved caption row are provable.
+/// `--scene primitives-skeletons`: the loading skeletons (three persona cards, one app card) at
+/// their real sizes, so the pulse and the reserved caption row are provable.
 pub fn showcase_skeletons(s: &mut State) {
     show(s, DevScreen::PrimitivesSkeletons);
 }
 
-/// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and
-/// the spinner (Dioxus's only indeterminate loading state).
+/// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and the
+/// spinner, the only indeterminate loading state.
 pub fn showcase_progress(s: &mut State) {
     show(s, DevScreen::PrimitivesProgress);
 }
@@ -264,7 +263,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
         )
 }
 
-/// `--scene primitives-status`: both status-alert severities at the Dioxus width.
+/// `--scene primitives-status`: both status-alert severities at the 672 pt width cap.
 pub fn view_status(_s: &State, cx: &mut Cx<State>) -> El {
     let error = status_alert(
         Some("Update settings unavailable".into()),
@@ -305,7 +304,7 @@ fn alert_slot(alert: El) -> El {
     col().grow(1.0).min_w(0.0).max_w(672.0).child(alert)
 }
 
-/// `--scene primitives-skeletons`: Dioxus persona and app card placeholders at real sizes.
+/// `--scene primitives-skeletons`: persona and app card placeholders at real sizes.
 pub fn view_skeletons(_s: &State, cx: &mut Cx<State>) -> El {
     let body = row()
         .key("primitives-skeletons/body")
@@ -404,7 +403,7 @@ fn app_skeleton() -> El {
                         ),
                 ),
         )
-        // Dioxus reserves the 36 pt caption row so loaded cards don't shift the grid.
+        // Reserve the 36 pt caption row so loaded cards don't shift the grid.
         .child(el().key("app-skeleton/caption").h(36.0))
 }
 
@@ -558,7 +557,7 @@ fn right_column() -> El {
         .w(380.0)
         .gap(space::S4)
         .child(
-            // `rounded-2xl`.
+            // 0.9 rem, a little larger than the panel's own radius.
             el().key("showcase-dialog").radius(14.4).child(
                 DialogShell::<State>::new(
                     "showcase-panel",

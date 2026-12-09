@@ -87,10 +87,11 @@ pub fn scrolled(s: &mut State) {
     }
 }
 
-/// Proof scene for the sort-scroll bug: the screen boots the loading skeleton, and eight apps
-/// arrive on the next frame with their order reversed, so the alphabetical first card is the last
-/// one of the availability order. The grid keeps the skeleton's box (same rows), so no layout
-/// observer refreshes the focus snapshot: exactly the state the real app reports on.
+/// Proof scene for the late library: the screen boots the loading skeleton, and eight apps arrive
+/// on the next frame with their order reversed, so the alphabetical first card is the last one of
+/// the availability order. The grid keeps the skeleton's box (same rows), so its layout callback
+/// never fires and the focus snapshot keeps the skeleton's targets: the state where a hover or an
+/// arrow can miss.
 pub fn sort_scroll(s: &mut State) {
     common(s, fixtures::STRESS_PROFILE_ID);
     s.domain.pulls = crate::domain::ImagePullsState::default();
@@ -105,15 +106,15 @@ pub fn sort_scroll(s: &mut State) {
 }
 
 /// `apps-sort-scroll` starting sorted A-Z, so the footer Sort action (Menu, then Confirm on
-/// Available) re-sorts while a card is focused. Same stale-snapshot state as the scene above.
+/// Available) re-sorts while a card is focused. The same stale-snapshot state as `sort_scroll`.
 pub fn sort_action(s: &mut State) {
     sort_scroll(s);
     s.apps.filter = AppFilter::Alphabetical;
 }
 
 /// The stress profile's synthetic process apps have no icon paths. Give them the dev Wolf's
-/// checked-in fixture icons so the proof snapshot exercises the real `images::cover` path (data
-/// is otherwise untouched). The Dioxus app would draw these coverless.
+/// checked-in fixture icons so the proof snapshot exercises the real `images::cover` path (data is
+/// otherwise untouched).
 fn decorate_covers(s: &mut State, profile_id: &str) {
     let Some(data) = s
         .domain

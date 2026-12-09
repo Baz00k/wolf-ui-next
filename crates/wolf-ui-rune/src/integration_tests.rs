@@ -44,9 +44,9 @@ fn runtime() -> Runtime<State> {
     runtime_at(SIZE)
 }
 
-/// The window Wolf's compositor captured the focus-restore bug in: five persona cards fit one
-/// row at 1920, so Right x3 from Alice lands on Stress (the 4th card). At 1280 the grid wraps
-/// after three cards and the same keys instead test the wrap.
+/// A 1920×1080 window: five persona cards fit one row, so Right x3 from Alice lands on Stress
+/// (the 4th card). At 1280 the grid wraps after three cards and the same keys instead test the
+/// wrap.
 const WIDE: (f32, f32) = (1920.0, 1080.0);
 
 fn wide_runtime() -> Runtime<State> {
@@ -301,9 +301,8 @@ fn gamepad_press(
     }
 }
 
-/// Regression: every gamepad button counted twice on a real Wolf session (gilrs reports each
-/// press as `ButtonPressed` and `ButtonChanged`). A opening the app dialog then also pressed the
-/// dialog's first action.
+/// One gilrs press arrives as `ButtonPressed` and `ButtonChanged`, so a reader that acts on both
+/// counts every button twice: A opening the app dialog would also press the dialog's first action.
 #[test]
 fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     let (handle, mut rt) = gamepad_runtime();
@@ -345,7 +344,7 @@ fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     assert_eq!(focused(&rt).as_deref(), Some("dialog/app/start"));
 }
 
-/// Regression: A on Settings entered and B went straight back out (or two screens back).
+/// One press per button: A enters Settings and a single B goes back out, not two screens back.
 #[test]
 fn one_gamepad_press_enters_settings_and_one_goes_back() {
     let (handle, mut rt) = gamepad_runtime();
@@ -383,9 +382,8 @@ fn one_gamepad_press_enters_settings_and_one_goes_back() {
     assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
 }
 
-/// Journey (b): Bob's PIN gate. A wrong PIN closes the prompt with an error toast (Dioxus
-/// `profiles_grid.rs`); the right one enters his apps. Digits arrive as typed keys, not through
-/// the numpad.
+/// Journey (b): Bob's PIN gate. A wrong PIN closes the prompt with an error toast; the right one
+/// enters his apps. Digits arrive as typed keys, not through the numpad.
 #[test]
 fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
     let mut rt = runtime();
@@ -740,7 +738,7 @@ fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     );
 }
 
-/// A game action that settles (success or error) dismisses its dialog like the Dioxus app.
+/// A game action that settles (success or error) dismisses its dialog.
 #[test]
 fn app_action_completion_closes_the_dialog_and_restores_focus() {
     let mut rt = runtime();
@@ -765,8 +763,8 @@ fn app_action_completion_closes_the_dialog_and_restores_focus() {
     );
 }
 
-/// A settled Profiles screen costs nothing. A settled apps screen keeps the Dioxus 15 s refresh
-/// timer armed, but draws nothing until the timer is due; leaving apps cancels it.
+/// A settled Profiles screen costs nothing. A settled apps screen keeps its 15 s refresh timer
+/// armed, but draws nothing until the timer is due; leaving apps cancels it.
 #[test]
 fn profiles_and_apps_are_idle_after_settling() {
     let mut rt = runtime();
@@ -840,10 +838,9 @@ fn focus_moves_do_not_rebuild_the_app_card_models() {
     );
 }
 
-/// A. PIN dialog: Enter on digit 1, Right to digit 2, Enter again. The capture tool drove these
-/// through `AppHandle::update` + `input::dispatch` (the gallery's Enter token), which is the same
-/// public path the gamepad thread uses. Both Confirms must enter a digit; the second one must not
-/// be dropped.
+/// A. PIN dialog: Enter on digit 1, Right to digit 2, Enter again, driven through
+/// `AppHandle::update` + `input::dispatch` like the gamepad thread. Both Confirms must enter a
+/// digit; the second one must not be dropped.
 #[test]
 fn pin_dialog_registers_a_second_enter_after_an_arrow() {
     let mut rt = runtime();
@@ -911,9 +908,9 @@ fn escape_then_left_then_enter_opens_alices_apps() {
     ));
 
     // Escape, Left and Enter, each delivered and committed before the next one, but with no
-    // animation time between them: a gamepad burst (and the reference capture tool) looks like
-    // this. The Enter must not be eaten by the earlier activation, and it must follow the focus
-    // Left moved to (Alice), not the dialog control that Escape unmounted.
+    // animation time between them: a gamepad burst looks like this. The Enter must not be eaten by
+    // the earlier activation, and it must follow the focus Left moved to (Alice), not the dialog
+    // control that Escape unmounted.
     action_now(&mut rt, Action::Back);
     assert!(
         rt.state.dialogs.open.is_none(),
@@ -933,10 +930,9 @@ fn escape_then_left_then_enter_opens_alices_apps() {
     );
 }
 
-/// C. Arriving on the apps screen from the profiles screen focuses the first app card, as the
-/// Dioxus route's autofocus does, not the header Back button. On live data the route draws the
-/// loading skeleton first and the cards land a change later, which is when this used to stick on
-/// the header.
+/// C. Arriving on the apps screen from the profiles screen focuses the first app card, not the
+/// header Back button. On live data the route draws the loading skeleton first and the cards land
+/// a change later, so a fallback that keys off the skeleton's layout would stick on the header.
 #[test]
 fn entering_apps_from_profiles_focuses_the_first_card() {
     let mut rt = runtime();
@@ -1003,9 +999,8 @@ fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
     );
 }
 
-/// E. The End session confirmation starts on Cancel, as the Dioxus dialog does (its autofocus
-/// effect sees the already-focused Cancel and keeps it), so the destructive action needs a
-/// deliberate move.
+/// E. The End session confirmation starts on Cancel (already focused when the dialog opens), so
+/// the destructive action needs a deliberate move.
 #[test]
 fn session_dialog_focuses_cancel_by_default() {
     let mut rt = runtime();
@@ -1116,10 +1111,8 @@ fn back_from_alices_apps_then_three_rights_and_enter_opens_stress() {
     );
 }
 
-/// H. Settings -> Back restores focus to the header control that opened it (`shell/settings`).
-/// Dioxus remounts the profiles route and autofocuses its first card; Rune's shell chrome holds
-/// the opener, so Back returns there instead of falling back to the first card or the header's
-/// End session control.
+/// H. Settings -> Back restores focus to the header control that opened it (`shell/settings`),
+/// not the profiles grid's first card or the header's End session control.
 #[test]
 fn back_from_settings_restores_focus_to_the_settings_entry() {
     let mut rt = wide_runtime();
@@ -1145,8 +1138,8 @@ fn back_from_settings_restores_focus_to_the_settings_entry() {
 }
 
 /// I. No visible dead frame: the restored card holds the drawn focus ring from the first frame
-/// after Back, with nothing focused in between. Dioxus' remount keeps a focused control on screen
-/// in the same commit; a frame with no ring (or a stray header ring) is a product bug.
+/// after Back, with nothing focused in between. A frame with no ring (or a stray header ring) is a
+/// product bug.
 #[test]
 fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
     let mut rt = wide_runtime();
@@ -1193,11 +1186,11 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
 /// The app wired exactly like `main`: image decodes commit the view through
 /// `ImagesState::wake_on_load` (`state::initial_state`), not fixtures. Every icon therefore draws
 /// a placeholder first and the decoded pixels a later commit, as on a fresh launch against Wolf.
-/// The repro window for the decode races: `auto-fit` fits three tracks here, but these tests
-/// only care about the image commits and focus restoration, not the persona columns.
+/// The 1600×900 window: `auto-fit` fits three tracks here, and these tests only care about the
+/// image commits and focus restoration, not the persona columns.
 const REPRO: (f32, f32) = (1600.0, 900.0);
 
-/// The 1920 window where Dioxus fits four 22 rem tracks, so four profiles fill row 1 and
+/// The 1920 window where four 22 rem persona tracks fit one row, so four profiles fill row 1 and
 /// "Alice's lobby" wraps beneath Alice on row 2.
 const LOBBY_REPRO: (f32, f32) = (1920.0, 1080.0);
 
@@ -1281,8 +1274,8 @@ fn land_decode(rt: &mut Runtime<State>, path: &str, bytes: Vec<u8>, expected_rea
 }
 
 /// The real first launch: profiles and their avatar land, the decode finishes after the grid has
-/// settled (the 6 s idle wait in the repro), and only then does the user press Down. The late
-/// commit must not move focus or drop the layout snapshot.
+/// settled, and only then does the user press Down. The late commit must not move focus or drop the
+/// layout snapshot.
 #[test]
 fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
     let mut rt = decoding_runtime_at(LOBBY_REPRO);
@@ -1329,11 +1322,11 @@ fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
     );
 }
 
-/// The real launch ordering, including the race the image-decode commits exposed: Enter opens
-/// Alice's library and the local Wolf request lands a frame later, while the new screen's first
-/// layout is still the loading skeleton. The library's `focus_when_shown` for its first card must
-/// survive that screen-change fallback (which only sees the header's Back button). Then the covers
-/// decode, and the next Enter must open the card's dialog instead of pressing Back.
+/// The real launch ordering, with the race late image-decode commits create: Enter opens Alice's
+/// library and the local Wolf request lands a frame later, while the new screen's first layout is
+/// still the loading skeleton. The library's `focus_when_shown` for its first card must survive
+/// that screen-change fallback (which only sees the header's Back button). Then the covers decode,
+/// and the next Enter must open the card's dialog instead of pressing Back.
 #[test]
 fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
     let mut rt = decoding_runtime();
@@ -1343,7 +1336,7 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
         tx.instant();
     });
     settle(&mut rt);
-    // The profile avatar decodes while the user is still on the grid, as in the repro.
+    // The profile avatar decodes while the user is still on the grid.
     land_decode(
         &mut rt,
         &alice_avatar_path(),
@@ -1542,8 +1535,8 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
 
 /// Live Wolf: the profiles list lands first and the lobby list a moment later, after the grid has
 /// laid out and taken focus. The lobby row grows the card grid but not the screen root (its
-/// wrapper has a min-height), so the focus snapshot must still learn the new card: Down from
-/// Alice reaches "Alice's lobby" exactly as in Dioxus.
+/// wrapper has a min-height), so the focus snapshot must still learn the new card: Down from Alice
+/// reaches "Alice's lobby".
 #[test]
 fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
     let mut rt = decoding_runtime_at(LOBBY_REPRO);
@@ -1569,7 +1562,7 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
     );
 }
 
-// --- Pointer parity: hover is focus, in every state the user reported broken. ---
+// --- Pointer parity: hover is focus. ---
 
 fn hover(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
@@ -1591,9 +1584,9 @@ fn paints_focus(rt: &Runtime<State>, key: &str) -> bool {
     e.focus_visible || e.hover > 0.0
 }
 
-/// Item 4: a library whose cards take exactly the loading skeleton's rect (eight placeholders,
-/// eight cards, two rows at four columns) never re-reported its layout, so the focus snapshot
-/// kept the skeleton's header-only targets and hovering a card did nothing until an arrow press.
+/// A library whose cards take exactly the loading skeleton's rect (eight placeholders, eight
+/// cards, two rows at four columns) never re-reports its layout, so the focus snapshot would keep
+/// the skeleton's header-only targets and hovering a card would do nothing until an arrow press.
 #[test]
 fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
     let mut rt = runtime_at(WIDE);
@@ -1632,8 +1625,9 @@ fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
     assert!(paints_focus(&rt, &cards[5]));
 }
 
-/// Item 2: after a press on the background (which blurs Rune's focus), hovering the control the
-/// product still remembered as focused was a no-op, so the header Back button showed nothing.
+/// After a press on the background (which blurs Rune's focus), hovering the control the product
+/// still remembers as focused must focus it again, not no-op, so the header Back button shows its
+/// focus look.
 #[test]
 fn hovering_back_again_after_a_background_click_focuses_it() {
     let mut rt = runtime_at(SIZE);
@@ -1677,9 +1671,9 @@ fn hovering_a_dialog_row_focuses_it() {
     assert_eq!(focused(&rt).as_deref(), Some(other.as_str()));
 }
 
-/// Item 3: pressing End session disables both buttons while the request runs. Rune moves focus
-/// off the disabled control onto the modal panel, and every focus-styled descendant of a
-/// focus-visible panel used to paint its focus look: both buttons looked focused.
+/// Pressing End session disables both buttons while the request runs. Rune moves focus off the
+/// disabled control onto the modal panel, which is focus-visible, so a descendant that inherits
+/// the panel's focus style would paint both buttons as focused.
 #[test]
 fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
     use crate::dialogs::end_session::{CANCEL_KEY, CONFIRM_KEY};
@@ -1718,8 +1712,8 @@ fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
     assert!(!paints_focus(&rt, CANCEL_KEY));
 }
 
-/// Item 3 for the app actions menu: the running row's siblings are disabled and none of them
-/// may keep (or inherit) the focus look.
+/// The app actions menu while an action runs: the running row's siblings are disabled and none of
+/// them may keep (or inherit) the focus look.
 #[test]
 fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
     let mut rt = runtime_at(SIZE);

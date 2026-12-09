@@ -5,8 +5,8 @@
 //!
 //! One journey, four devices: Profiles → a profile's apps → the app's action dialog → back out of
 //! the dialog → back to Profiles → Settings → back to Profiles. After every step the focused
-//! control must be the one the Dioxus app puts focus on, both in Rune (what the user sees) and in
-//! the product focus state (where the next arrow press starts).
+//! control must be the control the step lands on, both in Rune (what the user sees) and in the
+//! product focus state (where the next arrow press starts).
 
 use rune::{AppHandle, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
@@ -203,7 +203,7 @@ fn second_app_card(s: &State) -> String {
     app_card(s, 1)
 }
 
-/// Profiles → apps → dialog → back → back → Settings → back, with the focus Dioxus gives each step.
+/// Profiles → apps → dialog → back → back → Settings → back, with the focus each step must land on.
 fn journey(device: Device) {
     let mut d = Driver::new(device);
     let alice = format!("profiles/card/{ALICE}");
@@ -211,11 +211,11 @@ fn journey(device: Device) {
         profile_id: ALICE.to_owned(),
     };
 
-    // Dioxus autofocuses the first persona card.
+    // The first persona card takes focus on arrival.
     d.expect_screen(&Screen::Profiles, "launch");
     d.expect_focus(&alice, "launch");
 
-    // The library route remounts and autofocuses its first card, whatever device entered it.
+    // The library screen mounts and focuses its first card, whatever device entered it.
     d.activate(&alice);
     d.expect_screen(&apps, "enter Alice's apps");
     let card = first_app_card(&d.rt.state);
@@ -339,8 +339,8 @@ fn confirm_hints(name: &str) -> Vec<String> {
     rows
 }
 
-/// The Confirm hint of every focusable control on every product scene, as the footer drew it
-/// before hints were declared by the controls: `scene<TAB>key<TAB>hint` (`-` for no hint).
+/// The Confirm hint of every focusable control on every product scene, recorded from the drawn
+/// footer: `scene<TAB>key<TAB>hint` (`-` for no hint).
 const FOOTER_HINTS: &str = include_str!("parity_footer_hints.tsv");
 
 /// The row of a scene with no focusable control.
@@ -475,9 +475,9 @@ fn print_confirm_hints() {
 // --- Focus state: asks settle on commits, entry focus is placed once. ---
 
 /// Rune resolves a focus ask when the change that asked commits; after that its realized focus is
-/// the truth. That used to be judged by the animation clock moving, so with a still clock (two
-/// inputs handled before time steps, a paused clock) an ask that could not land (its control was
-/// not built) stayed "pending" and the next arrow started from a control that does not exist.
+/// the truth. Judging a pending ask by the animation clock breaks with a still clock (two inputs
+/// handled before time steps, a paused clock): an ask that cannot land (its control was not built)
+/// stays "pending" and the next arrow starts from a control that does not exist.
 #[test]
 fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
     let (_, mut rt) = production();
@@ -505,8 +505,7 @@ fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
 }
 
 /// A scene that starts with a control focused keeps it: the screen's first laid-out frame places
-/// the seed instead of the screen's own entry control (the profiles-lobby scene showed Alice
-/// focused instead of the lobby it seeds).
+/// the seed instead of the screen's own entry control.
 #[test]
 fn a_seeded_scene_keeps_its_focus_after_the_first_layout() {
     fn lobby_scene() -> State {
