@@ -112,7 +112,8 @@ under settings (settings is only reachable from profiles), so pairing adds no co
 ### Preference file
 
 Local preferences live in `$XDG_CONFIG_HOME/wolf-ui/preferences.json`, or
-`$HOME/.config/wolf-ui/preferences.json`. One small JSON object (`{"ui_sounds": true}`), read
+`/home/retro/.config/wolf-ui/preferences.json`: Wolf bind-mounts `/home/retro` persistently in
+every app container, while `$HOME` is `/root` here and dies with the container. One small JSON object (`{"ui_sounds": true}`), read
 once after the first frame, written only when the player changes a preference (temp file plus
 rename). Unknown keys are ignored. Without the `sounds` grant the file is still read, so an
 admin who removes the switch keeps the last choice.
