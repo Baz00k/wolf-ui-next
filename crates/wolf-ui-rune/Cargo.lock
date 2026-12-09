@@ -4269,6 +4269,7 @@ dependencies = [
 name = "wolf-ui-rune"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "futures-util",
  "gilrs",
  "rune",

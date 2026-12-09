@@ -18,7 +18,16 @@
 //!   second concurrent request for the same path only draws the loading placeholder (dedupe).
 //! - Once an entry exists it is never fetched again, and decoded once per display size (a later,
 //!   larger request re-decodes from the bytes it kept). Rune's `ImageCache` is also
-//!   content-addressed, so two paths that return the same bytes share one decode.
+//!   content-addressed, so two paths that return the same bytes share one decode. While a
+//!   re-decode runs, the entry keeps drawing its previous pixels: no placeholder flash.
+//! - Bytes persist across sessions in [`crate::image_cache`] (Wolf's per-client app state mount,
+//!   see that module for where, how to turn it off, and the size cap). The first request for a
+//!   path reads the disk off the UI thread; a hit decodes and draws without the network, then one
+//!   background `get-icon` per path and process revalidates it (Wolf sends no ETag or
+//!   Last-Modified, so the check is the bytes' BLAKE3 hash). Unchanged: nothing else happens.
+//!   Changed: the new bytes decode while the cached image stays drawn, then swap in, and the disk
+//!   entry is replaced. Gone (404 for a local icon path): the entry is dropped and the monogram
+//!   shows. A 404 for a URL keeps the cached copy, because Wolf answers 404 when it is offline.
 //! - Headless runs (`--snap`, `--scene`, tests) have no API: [`ImagesState::fixtures`] reads
 //!   `fixtures/images/<basename of path>` instead, and waits for the decode so a snapshot is
 //!   deterministic. The snapshots that prove this module live in `/tmp/wolf-rune-proof/images/`.
@@ -38,6 +47,7 @@ use rune::{
 };
 
 use crate::api::Api;
+use crate::image_cache::{Cached, DiskCache, Hash, content_hash};
 use crate::state::State;
 
 /// Profile avatar diameter in the Dioxus app (`h-44 w-44`, a circle).
@@ -78,6 +88,10 @@ enum Entry {
         image: Image,
         px: f32,
         bytes: Arc<[u8]>,
+        /// What this entry drew before `image` was swapped in (a larger re-decode, or a refreshed
+        /// cover). Drawn until `image` has decoded, then dropped, so a swap never flashes the
+        /// placeholder.
+        previous: Option<rune::Pixels>,
     },
     /// The fetch or decode failed; draw the monogram from now on and never ask again.
     Failed,
@@ -93,16 +107,23 @@ pub struct ImagesState {
     waker: Option<Waker>,
     cache: OnceCell<ImageCache>,
     entries: RefCell<HashMap<Arc<str>, Entry>>,
-    /// Paths with a fetch or decode in flight, so concurrent `view` builds do not spawn twice.
+    /// Paths with a disk read or fetch in flight, so concurrent `view` builds do not spawn twice.
     inflight: RefCell<HashSet<Arc<str>>>,
+    /// The persistent byte cache, resolved from the environment on the first API fetch (`None`:
+    /// turned off). Never used in fixture mode.
+    disk: OnceCell<Option<Arc<DiskCache>>>,
     /// Grayscale + dim variants for app cards whose image is not installed (Dioxus
     /// `grayscale brightness-40`). One entry per source image signature: a focus rebuild must
     /// never rescan the pixels.
     dimmed: RefCell<HashMap<(u64, u64), rune::Pixels>>,
     /// Decodes handed to `ImageCache` (fixture or API bytes). Proof for the dedupe tests.
     loads: Cell<usize>,
-    /// API icon fetches started. Proof for the dedupe tests.
+    /// API icon fetches started (misses and revalidations). Proof for the dedupe tests.
     fetches: Cell<usize>,
+    /// Paths drawn from the persistent cache.
+    disk_hits: Cell<usize>,
+    /// Cached paths whose bytes changed in Wolf and were swapped in.
+    refreshed: Cell<usize>,
     /// Decodes that finished and woke the app. Proof for the redraw test.
     completed: Cell<usize>,
     /// `resolve` calls, i.e. view builds that asked for an icon. Proof that a decode's wake
@@ -126,6 +147,7 @@ impl ImagesState {
         self.waker = Some(Arc::new(move || {
             handle.update(|s, tx| {
                 s.images.completed.set(s.images.completed.get() + 1);
+                trace_apps_grid_settled(s);
                 tx.instant();
             });
         }));
@@ -142,19 +164,99 @@ impl ImagesState {
         self.cache().load_scaled(bytes, px, 1.0)
     }
 
-    fn finish_fetch(&self, key: &Arc<str>, px: f32, result: Result<Vec<u8>, wolf_api::ApiError>) {
+    fn disk(&self) -> Option<Arc<DiskCache>> {
+        self.disk
+            .get_or_init(|| DiskCache::from_env().map(Arc::new))
+            .clone()
+    }
+
+    /// A fetch landed. `cached` is the hash of the bytes already drawn from the disk cache when
+    /// this fetch is a revalidation, `None` when it is the first load.
+    fn finish_fetch(&self, key: &Arc<str>, px: f32, fetched: Fetched, cached: Option<Hash>) {
         self.inflight.borrow_mut().remove(key);
-        let bytes: Arc<[u8]> = match result {
-            Ok(bytes) if !bytes.is_empty() => bytes.into(),
-            _ => {
-                self.entries.borrow_mut().insert(key.clone(), Entry::Failed);
-                return;
-            }
+        let Some(cached) = cached else {
+            let bytes: Arc<[u8]> = match fetched {
+                Fetched::Bytes { bytes, .. } if !bytes.is_empty() => bytes,
+                _ => {
+                    self.entries.borrow_mut().insert(key.clone(), Entry::Failed);
+                    return;
+                }
+            };
+            let image = self.load(bytes.clone(), px);
+            self.entries.borrow_mut().insert(
+                key.clone(),
+                Entry::Ready {
+                    image,
+                    px,
+                    bytes,
+                    previous: None,
+                },
+            );
+            return;
         };
-        let image = self.load(bytes.clone(), px);
-        self.entries
-            .borrow_mut()
-            .insert(key.clone(), Entry::Ready { image, px, bytes });
+        match fetched {
+            Fetched::Bytes { hash, .. } if hash == cached => {}
+            Fetched::Bytes { bytes, .. } if !bytes.is_empty() => {
+                // The cover changed in Wolf: decode the new bytes at the size the entry draws at
+                // now, and keep drawing the cached pixels until they are ready.
+                let (px, previous) = match self.entries.borrow().get(key) {
+                    Some(Entry::Ready {
+                        image,
+                        px,
+                        previous,
+                        ..
+                    }) => {
+                        let shown = image.size().map(|_| image.pixels().clone());
+                        (*px, shown.or_else(|| previous.clone()))
+                    }
+                    _ => (px, None),
+                };
+                self.refreshed.set(self.refreshed.get() + 1);
+                let image = self.load(bytes.clone(), px);
+                self.entries.borrow_mut().insert(
+                    key.clone(),
+                    Entry::Ready {
+                        image,
+                        px,
+                        bytes,
+                        previous,
+                    },
+                );
+            }
+            Fetched::Gone => {
+                self.entries.borrow_mut().insert(key.clone(), Entry::Failed);
+            }
+            // Offline, Wolf restarting, or an empty answer: the cached cover stays.
+            Fetched::Bytes { .. } | Fetched::Failed => {}
+        }
+    }
+
+    /// The persistent cache answered the first request for `key`. A hit starts decoding the
+    /// cached bytes and returns their hash, which the fetch that follows revalidates against; a
+    /// miss returns `None` and the fetch is a first load.
+    fn finish_disk_read(&self, key: &Arc<str>, px: f32, cached: Option<Cached>) -> Option<Hash> {
+        let cached = cached?;
+        self.inflight.borrow_mut().remove(key);
+        self.disk_hits.set(self.disk_hits.get() + 1);
+        let image = self.load(cached.bytes.clone(), px);
+        self.entries.borrow_mut().insert(
+            key.clone(),
+            Entry::Ready {
+                image,
+                px,
+                bytes: cached.bytes,
+                previous: None,
+            },
+        );
+        Some(cached.hash)
+    }
+
+    fn start_fetch(&self, api: &Api, key: Arc<str>, px: f32, cached: Option<Hash>) {
+        if cached.is_none() {
+            self.inflight.borrow_mut().insert(key.clone());
+        }
+        self.fetches.set(self.fetches.get() + 1);
+        spawn_fetch(api, self.disk(), key, px, cached);
     }
 
     fn mark_pending(&self, path: &str) {
@@ -201,7 +303,12 @@ pub fn finish_fetch_for_test(
     px: f32,
     result: Result<Vec<u8>, wolf_api::ApiError>,
 ) {
-    s.images.finish_fetch(&Arc::from(path), px, result);
+    s.images.finish_fetch(
+        &Arc::from(path),
+        px,
+        Fetched::from_result(path, result),
+        None,
+    );
 }
 
 #[cfg(test)]
@@ -232,6 +339,10 @@ pub struct Stats {
     pub fetches: usize,
     /// Decode completions that woke the app to draw them.
     pub completed: usize,
+    /// Paths drawn from the persistent cache.
+    pub disk_hits: usize,
+    /// Cached paths whose bytes changed in Wolf and were swapped in.
+    pub refreshed: usize,
 }
 
 pub fn stats(s: &State) -> Stats {
@@ -241,14 +352,19 @@ pub fn stats(s: &State) -> Stats {
         loads: s.images.loads.get(),
         fetches: s.images.fetches.get(),
         completed: s.images.completed.get(),
+        disk_hits: s.images.disk_hits.get(),
+        refreshed: s.images.refreshed.get(),
         ..Stats::default()
     };
     let mut seen = HashSet::new();
     for entry in entries.values() {
         match entry {
             Entry::Failed => stats.failed += 1,
-            Entry::Ready { image, .. } => {
-                if image.size().is_some() {
+            Entry::Ready {
+                image, previous, ..
+            } => {
+                // An entry swapping in a new decode still draws its previous pixels.
+                if image.size().is_some() || previous.is_some() {
                     stats.ready += 1;
                 } else if image.is_ready() {
                     stats.failed += 1;
@@ -262,6 +378,30 @@ pub fn stats(s: &State) -> Stats {
         }
     }
     stats
+}
+
+/// `WOLF_UI_STARTUP_TRACE` only: mark the first moment an apps grid has drawn every image it asked
+/// for (`docs/measurements.md`, image cache). Runs on each decode completion; one flag check
+/// when tracing is off.
+fn trace_apps_grid_settled(s: &State) {
+    if !crate::startup_trace::enabled() {
+        return;
+    }
+    let crate::state::Screen::ProfileApps { profile_id } = &s.screen else {
+        return;
+    };
+    let apps_ready = s
+        .domain
+        .profile_apps
+        .get(profile_id)
+        .is_some_and(|apps| apps.ready().is_some());
+    if !apps_ready || !s.images.inflight.borrow().is_empty() {
+        return;
+    }
+    let stats = stats(s);
+    if stats.ready > 0 && stats.pending == 0 {
+        crate::startup_trace::mark("images.apps_grid_settled");
+    }
 }
 
 /// Warm the cache for `paths` before they are drawn (a profile list's avatars, say), at `scale`
@@ -418,15 +558,18 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
     }
 
     let hit = {
-        let entries = s.images.entries.borrow();
-        match entries.get(&key) {
+        let mut entries = s.images.entries.borrow_mut();
+        match entries.get_mut(&key) {
             Some(Entry::Failed) => Hit::Failed,
             Some(Entry::Ready {
                 image,
                 px: have,
                 bytes,
+                previous,
             }) => {
                 if image.size().is_some() {
+                    // The swap is done: stop holding the pixels drawn before it.
+                    *previous = None;
                     if *have + 4.0 < px {
                         Hit::Upgrade {
                             bytes: bytes.clone(),
@@ -438,6 +581,8 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
                     }
                 } else if image.is_ready() {
                     Hit::DecodeFailed
+                } else if let Some(previous) = previous {
+                    Hit::Ready(previous.clone())
                 } else {
                     Hit::Pending
                 }
@@ -456,11 +601,17 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
         }
         Hit::Upgrade { bytes, px, keep } => {
             let image = s.images.load(bytes.clone(), px);
-            s.images
-                .entries
-                .borrow_mut()
-                .insert(key, Entry::Ready { image, px, bytes });
-            // Draw the smaller decode for one frame rather than a hole; the decode waker repaints.
+            s.images.entries.borrow_mut().insert(
+                key,
+                Entry::Ready {
+                    image,
+                    px,
+                    bytes,
+                    previous: Some(keep.clone()),
+                },
+            );
+            // Draw the smaller decode rather than a hole until the larger one lands; the decode
+            // waker repaints.
             Resolved::Ready(keep)
         }
         Hit::Miss => {
@@ -476,9 +627,13 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
                     }
                 }
             } else if let Some(api) = &s.api {
-                s.images.inflight.borrow_mut().insert(key.clone());
-                s.images.fetches.set(s.images.fetches.get() + 1);
-                spawn_fetch(api, key, px);
+                match s.images.disk() {
+                    Some(disk) => {
+                        s.images.inflight.borrow_mut().insert(key.clone());
+                        spawn_disk_read(api, disk, key, px);
+                    }
+                    None => s.images.start_fetch(api, key, px, None),
+                }
                 Resolved::Pending
             } else {
                 // Services have not started yet: the placeholder until the first fetch.
@@ -488,16 +643,128 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
     }
 }
 
-fn spawn_fetch(api: &Api, key: Arc<str>, px: f32) {
-    let api = api.clone();
+/// Read the persistent cache off the UI thread, then draw a hit or fetch a miss.
+fn spawn_disk_read(api: &Api, disk: Arc<DiskCache>, key: Arc<str>, px: f32) {
     let path = key.clone();
+    let api_for_apply = api.clone();
     api.run(
-        move |client| async move { client.utils().icon(&path).await },
-        move |s, tx, result| {
-            s.images.finish_fetch(&key, px, result);
-            tx.instant();
+        move |_| async move {
+            tokio::task::spawn_blocking(move || disk.read(&path))
+                .await
+                .ok()
+                .flatten()
+        },
+        // Nothing on screen changes yet (a hit's decode commits the view when it lands).
+        move |s, _tx, cached| {
+            let revalidate = s.images.finish_disk_read(&key, px, cached);
+            s.images.start_fetch(&api_for_apply, key, px, revalidate);
         },
     );
+}
+
+/// What a `get-icon` request came back with.
+#[derive(Clone)]
+enum Fetched {
+    Bytes {
+        bytes: Arc<[u8]>,
+        hash: Hash,
+    },
+    /// Wolf has no such icon: a 404 for a local icon path. (For a URL Wolf also answers 404 when
+    /// the download fails, so that stays [`Fetched::Failed`].)
+    Gone,
+    Failed,
+}
+
+impl Fetched {
+    fn from_result(path: &str, result: Result<Vec<u8>, wolf_api::ApiError>) -> Fetched {
+        match result {
+            Ok(bytes) => {
+                let bytes: Arc<[u8]> = bytes.into();
+                Fetched::Bytes {
+                    hash: content_hash(&bytes),
+                    bytes,
+                }
+            }
+            Err(error) if is_gone(path, http_status(&error)) => Fetched::Gone,
+            Err(_) => Fetched::Failed,
+        }
+    }
+}
+
+/// Fetch `key` from Wolf. Hashing and the disk update happen on the runtime, not the UI thread.
+/// `cached` is the hash already drawn from disk (a revalidation) or `None` (a first load).
+fn spawn_fetch(
+    api: &Api,
+    disk: Option<Arc<DiskCache>>,
+    key: Arc<str>,
+    px: f32,
+    cached: Option<Hash>,
+) {
+    let path = key.clone();
+    api.run(
+        move |client| async move {
+            let fetched = Fetched::from_result(&path, client.utils().icon(&path).await);
+            if let Some(disk) = disk
+                && needs_disk_update(&fetched, cached)
+            {
+                let fetched = fetched.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    update_disk(&disk, &path, &fetched, cached);
+                })
+                .await;
+            }
+            fetched
+        },
+        move |s, tx, fetched| {
+            let unchanged = cached.is_some()
+                && matches!(&fetched, Fetched::Bytes { hash, .. } if Some(*hash) == cached);
+            s.images.finish_fetch(&key, px, fetched, cached);
+            // A revalidation that found the same bytes changes nothing on screen.
+            if !unchanged {
+                tx.instant();
+            }
+        },
+    );
+}
+
+/// Whether Wolf's answer differs from what the disk holds: new or changed bytes, or a gone icon.
+fn needs_disk_update(fetched: &Fetched, cached: Option<Hash>) -> bool {
+    match fetched {
+        Fetched::Bytes { bytes, hash } => !bytes.is_empty() && Some(*hash) != cached,
+        Fetched::Gone => cached.is_some(),
+        Fetched::Failed => false,
+    }
+}
+
+/// Keep the disk in step with what Wolf answered (blocking IO: runs on the blocking pool).
+fn update_disk(disk: &DiskCache, path: &str, fetched: &Fetched, cached: Option<Hash>) {
+    if !needs_disk_update(fetched, cached) {
+        return;
+    }
+    match fetched {
+        Fetched::Bytes { bytes, hash } => {
+            if let Err(error) = disk.write(path, bytes, hash) {
+                tracing::debug!(%error, dir = %disk.dir().display(), "image cache write failed");
+            }
+        }
+        Fetched::Gone => disk.remove(path),
+        Fetched::Failed => {}
+    }
+}
+
+fn http_status(error: &wolf_api::ApiError) -> Option<u16> {
+    match error {
+        wolf_api::ApiError::Status { status, .. } | wolf_api::ApiError::Wolf { status, .. } => {
+            Some(status.as_u16())
+        }
+        _ => None,
+    }
+}
+
+/// Wolf reads relative and absolute icon paths from its own disk, so a 404 means the file is
+/// gone. For a URL Wolf also answers 404 when its download fails (offline), so it never is.
+fn is_gone(path: &str, status: Option<u16>) -> bool {
+    status == Some(404) && !path.starts_with("http")
 }
 
 /// Load a fixture for `path` and decode it before returning (headless only, so the snapshot is
@@ -510,10 +777,15 @@ fn load_fixture(s: &State, path: &str, px: f32) -> Option<rune::Pixels> {
         return None;
     }
     let pixels = image.pixels().clone();
-    s.images
-        .entries
-        .borrow_mut()
-        .insert(Arc::from(path), Entry::Ready { image, px, bytes });
+    s.images.entries.borrow_mut().insert(
+        Arc::from(path),
+        Entry::Ready {
+            image,
+            px,
+            bytes,
+            previous: None,
+        },
+    );
     Some(pixels)
 }
 
@@ -953,6 +1225,266 @@ mod tests {
         rt.state.images.completed.get()
     }
 
+    // -----------------------------------------------------------------------
+    // Persistent cache: hit, miss, revalidation, swaps without a placeholder flash
+    // -----------------------------------------------------------------------
+
+    fn cached(bytes: &[u8]) -> Cached {
+        Cached {
+            bytes: bytes.into(),
+            hash: content_hash(bytes),
+        }
+    }
+
+    fn fetched(path: &str, bytes: Vec<u8>) -> Fetched {
+        Fetched::from_result(path, Ok(bytes))
+    }
+
+    fn decoded_pixels(s: &State, path: &str) -> rune::Pixels {
+        assert!(wait_decoded(s, path), "{path} decoded");
+        match resolve(s, Some(path), COVER.1, 1.0) {
+            Resolved::Ready(pixels) => pixels,
+            _ => panic!("{path} is not drawable"),
+        }
+    }
+
+    fn blue_bytes() -> Vec<u8> {
+        std::fs::read(fixture_dir().join("blue.png")).expect("blue fixture")
+    }
+
+    fn api_state() -> State {
+        // API mode (not fixtures) without a live API: nothing is fetched on its own.
+        State::default()
+    }
+
+    #[test]
+    fn a_disk_hit_draws_the_cached_cover_and_asks_for_a_revalidation() {
+        let s = api_state();
+        let key: Arc<str> = Arc::from(BALL);
+        s.images.mark_pending(BALL);
+        let ball = ball_bytes();
+        let revalidate = s.images.finish_disk_read(&key, 267.0, Some(cached(&ball)));
+        assert_eq!(
+            revalidate,
+            Some(content_hash(&ball)),
+            "a hit revalidates against the cached bytes"
+        );
+        assert!(
+            s.images.inflight.borrow().is_empty(),
+            "the revalidation does not hold the path in flight"
+        );
+        let pixels = decoded_pixels(&s, BALL);
+        assert!(pixels.size().0 > 0);
+        let stats = stats(&s);
+        assert_eq!(stats.disk_hits, 1);
+        assert_eq!(stats.loads, 1, "one decode from the cached bytes");
+        assert_eq!(stats.fetches, 0, "drawn without the network");
+    }
+
+    #[test]
+    fn a_disk_miss_leaves_the_placeholder_for_the_first_fetch() {
+        let s = api_state();
+        let key: Arc<str> = Arc::from(BALL);
+        s.images.mark_pending(BALL);
+        assert_eq!(s.images.finish_disk_read(&key, 267.0, None), None);
+        assert!(matches!(
+            resolve(&s, Some(BALL), COVER.1, 1.0),
+            Resolved::Pending
+        ));
+        assert_eq!(stats(&s).disk_hits, 0);
+        // The first fetch lands: decoded and drawn like before the cache existed.
+        s.images
+            .finish_fetch(&key, 267.0, fetched(BALL, ball_bytes()), None);
+        let _ = decoded_pixels(&s, BALL);
+        assert!(s.images.inflight.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_unchanged_revalidation_does_no_work() {
+        let s = api_state();
+        let key: Arc<str> = Arc::from(BALL);
+        let ball = ball_bytes();
+        s.images.finish_disk_read(&key, 267.0, Some(cached(&ball)));
+        let before = decoded_pixels(&s, BALL);
+        s.images.finish_fetch(
+            &key,
+            267.0,
+            fetched(BALL, ball),
+            Some(content_hash(&ball_bytes())),
+        );
+        let after = decoded_pixels(&s, BALL);
+        assert_eq!(after.signature(), before.signature(), "same pixels");
+        let stats = stats(&s);
+        assert_eq!(stats.loads, 1, "no second decode");
+        assert_eq!(stats.refreshed, 0);
+    }
+
+    #[test]
+    fn a_changed_cover_swaps_in_without_flashing_the_placeholder() {
+        let s = api_state();
+        let key: Arc<str> = Arc::from(BALL);
+        let ball = ball_bytes();
+        s.images.finish_disk_read(&key, 267.0, Some(cached(&ball)));
+        let stale = decoded_pixels(&s, BALL);
+
+        // Wolf now serves different bytes for the same path.
+        s.images.finish_fetch(
+            &key,
+            267.0,
+            fetched(BALL, blue_bytes()),
+            Some(content_hash(&ball)),
+        );
+        // Until the new decode lands, every view build keeps drawing the cached cover.
+        match resolve(&s, Some(BALL), COVER.1, 1.0) {
+            Resolved::Ready(pixels) => {
+                let decoded = matches!(
+                    s.images.entries.borrow().get(BALL),
+                    Some(Entry::Ready { image, .. }) if image.size().is_some()
+                );
+                if !decoded {
+                    assert_eq!(pixels.signature(), stale.signature(), "old cover kept");
+                }
+            }
+            _ => panic!("a refresh must never draw the placeholder"),
+        }
+        let fresh = decoded_pixels(&s, BALL);
+        assert_ne!(
+            fresh.signature(),
+            stale.signature(),
+            "the new cover is drawn"
+        );
+        assert!(
+            matches!(
+                s.images.entries.borrow().get(BALL),
+                Some(Entry::Ready { previous: None, .. })
+            ),
+            "the old pixels are released once the swap is done"
+        );
+        let stats = stats(&s);
+        assert_eq!(stats.refreshed, 1);
+        assert_eq!(stats.loads, 2);
+    }
+
+    #[test]
+    fn a_removed_local_icon_drops_the_cached_copy_but_an_offline_url_keeps_it() {
+        assert!(is_gone(BLUE, Some(404)));
+        assert!(is_gone("/etc/wolf/covers/a.png", Some(404)));
+        // Wolf answers 404 when it cannot download a URL too: that is not proof it is gone.
+        assert!(!is_gone(BALL, Some(404)));
+        assert!(!is_gone(BLUE, Some(500)));
+        assert!(!is_gone(BLUE, None), "a transport error is not a 404");
+        let gone = |path: &str| {
+            if is_gone(path, Some(404)) {
+                Fetched::Gone
+            } else {
+                Fetched::Failed
+            }
+        };
+
+        let s = api_state();
+        let blue: Arc<str> = Arc::from(BLUE);
+        let ball: Arc<str> = Arc::from(BALL);
+        let blue_hash = content_hash(&blue_bytes());
+        let ball_hash = content_hash(&ball_bytes());
+        s.images
+            .finish_disk_read(&blue, 267.0, Some(cached(&blue_bytes())));
+        s.images
+            .finish_disk_read(&ball, 267.0, Some(cached(&ball_bytes())));
+        let _ = decoded_pixels(&s, BLUE);
+        let _ = decoded_pixels(&s, BALL);
+
+        s.images
+            .finish_fetch(&blue, 267.0, gone(BLUE), Some(blue_hash));
+        s.images
+            .finish_fetch(&ball, 267.0, gone(BALL), Some(ball_hash));
+        assert!(
+            matches!(resolve(&s, Some(BLUE), COVER.1, 1.0), Resolved::Failed),
+            "a deleted local icon shows the monogram"
+        );
+        assert!(
+            matches!(resolve(&s, Some(BALL), COVER.1, 1.0), Resolved::Ready(_)),
+            "an unreachable URL keeps its cached cover"
+        );
+    }
+
+    #[test]
+    fn the_disk_follows_what_wolf_answered() {
+        let dir = std::env::temp_dir().join(format!("wolf-ui-images-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let disk = DiskCache::new(dir.clone(), crate::image_cache::MAX_BYTES);
+        let ball = ball_bytes();
+        let blue = blue_bytes();
+
+        // A first load stores the bytes.
+        update_disk(&disk, BLUE, &fetched(BLUE, ball.clone()), None);
+        assert_eq!(&*disk.read(BLUE).expect("stored").bytes, &ball[..]);
+
+        // A revalidation with the same bytes writes nothing.
+        let file = std::fs::read_dir(&dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        update_disk(
+            &disk,
+            BLUE,
+            &fetched(BLUE, ball.clone()),
+            Some(content_hash(&ball)),
+        );
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+            old,
+            "an unchanged cover is not rewritten"
+        );
+
+        // Changed bytes replace the entry; a failure keeps it; a gone icon removes it.
+        update_disk(
+            &disk,
+            BLUE,
+            &fetched(BLUE, blue.clone()),
+            Some(content_hash(&ball)),
+        );
+        assert_eq!(&*disk.read(BLUE).unwrap().bytes, &blue[..]);
+        update_disk(&disk, BLUE, &Fetched::Failed, Some(content_hash(&blue)));
+        assert!(disk.read(BLUE).is_some(), "offline keeps the cached copy");
+        update_disk(&disk, BLUE, &Fetched::Gone, Some(content_hash(&blue)));
+        assert!(disk.read(BLUE).is_none(), "a deleted icon is forgotten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fixture_mode_never_touches_the_disk_cache() {
+        let s = fixture_state();
+        let _ = resolve(&s, Some(GREEN), AVATAR, 1.0);
+        assert!(
+            s.images.disk.get().is_none(),
+            "the cache is not even resolved"
+        );
+    }
+
+    #[test]
+    fn a_larger_redecode_keeps_drawing_the_smaller_one() {
+        let s = fixture_state();
+        let _ = resolve(&s, Some(BALL), 100.0, 1.0);
+        // A bigger slot asks again: the re-decode starts, and until it lands every build draws
+        // the smaller decode instead of the placeholder.
+        for _ in 0..3 {
+            assert!(
+                matches!(resolve(&s, Some(BALL), 267.0, 2.0), Resolved::Ready(_)),
+                "an upgrade must never flash the placeholder"
+            );
+        }
+        assert_eq!(stats(&s).loads, 2, "one upgrade decode");
+    }
+
     fn avatar_view(s: &State, cx: &mut Cx<State>) -> El {
         col()
             .size(400.0, 600.0)
@@ -972,7 +1504,12 @@ mod tests {
 
         // The API's apply: bytes in, decode started off-thread.
         rt.update(|s, tx| {
-            s.images.finish_fetch(&key, px, Ok(bytes.clone()));
+            s.images.finish_fetch(
+                &key,
+                px,
+                Fetched::from_result(BALL, Ok(bytes.clone())),
+                None,
+            );
             tx.instant();
         });
         assert!(
@@ -1061,8 +1598,14 @@ mod tests {
         let blue = std::fs::read(fixture_dir().join("blue.png")).expect("blue fixture");
         let px = 267.0_f32;
         rt.update(|s, tx| {
-            s.images.finish_fetch(&remote, px, Ok(ball_bytes()));
-            s.images.finish_fetch(&local, px, Ok(blue));
+            s.images.finish_fetch(
+                &remote,
+                px,
+                Fetched::from_result(BALL, Ok(ball_bytes())),
+                None,
+            );
+            s.images
+                .finish_fetch(&local, px, Fetched::from_result(BLUE, Ok(blue)), None);
             tx.instant();
         });
         rt.frame(1.0 / 60.0);

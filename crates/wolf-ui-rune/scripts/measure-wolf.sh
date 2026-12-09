@@ -38,6 +38,8 @@
 #   MEASURE_RENDER_NODE=...       `software` or a DRM render node
 #   MEASURE_RUST_LOG=...
 #   MEASURE_APP_ENV="K=V K2=V2"   extra env for the app container (e.g. WOLF_UI_STARTUP_TRACE=4)
+#   MEASURE_APP_HOME=/host/dir    bind-mount this host dir at /home/retro, as Wolf does with the
+#                                 client's persistent app state folder (image cache runs)
 #   MEASURE_PHASES="ids meter"    phases to run; "meter" alone with a short MEASURE_SECONDS is a
 #                                 launch-timing run without WAYLAND_DEBUG
 set -euo pipefail
@@ -308,6 +310,7 @@ run_phase() {
   [ "$MODE" = ids ] && extra_env+=(-e WAYLAND_DEBUG=1)
   local kv
   for kv in ${MEASURE_APP_ENV:-}; do extra_env+=(-e "$kv"); done
+  [ -n "${MEASURE_APP_HOME:-}" ] && extra_env+=(-v "$MEASURE_APP_HOME:/home/retro")
   log "[$MODE] launching $IMAGE"
   local t0 t0_ns
   t0_ns=$(date +%s%N)

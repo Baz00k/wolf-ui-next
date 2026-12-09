@@ -73,6 +73,7 @@ pub fn start_services(handle: AppHandle<State>) {
         s.api = Some(api);
         s.preferences = crate::preferences::PreferencesState::load_from_env();
         crate::domain::on_services_started(s);
+        crate::startup_trace::open_profile(s, tx);
     });
     crate::input::start_gamepad(handle.clone());
     crate::audio::start(handle);

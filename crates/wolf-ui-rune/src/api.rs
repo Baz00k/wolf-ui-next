@@ -26,6 +26,9 @@ impl Api {
     pub fn start(handle: AppHandle<State>) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
+            // Only the image cache's file IO uses the blocking pool: a grid of covers reads
+            // through two threads instead of one thread per cover. Idle threads exit after 10 s.
+            .max_blocking_threads(2)
             .thread_name("wolf-api")
             .enable_all()
             .build()

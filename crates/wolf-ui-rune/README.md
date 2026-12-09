@@ -73,3 +73,33 @@ Read the module doc comments for details; the main entry points:
 - **Audio** `src/audio.rs`: `audio::play(s, Sound::..)` (input::dispatch already plays nav sounds).
 - `AppSpec` has ONE `setup` (`images::setup`) and ONE `poll` (`ui::toast::poll`) fn pointer.
   If you need either, chain your call inside the existing function and report it.
+
+## Image cache
+
+Covers and avatars persist across sessions, so a reopened Wolf UI draws them without waiting on
+Wolf (which downloads every `http(s)` icon again on every request). Code: `src/image_cache.rs`
+(disk) and `src/images.rs` (wiring). Numbers: `docs/measurements.md`, "Image cache".
+
+- **Where.** `/home/retro/.cache/wolf-ui/images/`. Wolf bind-mounts a persistent folder at
+  `/home/retro` in every app container it starts, one per paired client and app
+  (`$HOST_APPS_STATE_FOLDER/<client>/<app title>/` on the host), so this needs no admin setup.
+  Each Moonlight client keeps its own cache. `XDG_CACHE_HOME` (→ `$XDG_CACHE_HOME/wolf-ui`) or
+  `WOLF_UI_CACHE_DIR` (→ `$WOLF_UI_CACHE_DIR/images`) override the location, e.g. to share one
+  cache between clients through an extra mount.
+- **Turn it off.** `WOLF_UI_IMAGE_CACHE=false` in the Wolf UI app's `env`. Wolf UI then fetches
+  every icon on every open, as before.
+- **What is stored.** The bytes Wolf's `get-icon` returned, one file per icon path, with the
+  path and a BLAKE3 hash of the bytes in the header. Not decoded pixels: the fetch is the slow
+  part (66–290 ms for a remote cover vs 0.4–10 ms to decode one off the UI thread), and bytes do
+  not depend on the session's resolution.
+- **Invalidation.** Wolf sends no ETag or Last-Modified, so a cached icon draws immediately and
+  is then fetched once in the background (per path, per Wolf UI process) and compared by hash.
+  Same bytes: nothing happens. Changed: the new cover decodes while the cached one stays on
+  screen, then swaps in (no placeholder flash) and replaces the disk entry. A 404 for a local
+  icon path drops the entry (the monogram shows); a 404 for a URL keeps it, because Wolf also
+  answers 404 when it cannot download. A changed `icon_png_path` is a different entry.
+- **Safety.** Writes go to a temp file renamed into place. A file whose header, length or hash
+  does not check out is deleted and refetched. Disk IO never runs on the UI thread; nothing runs
+  while idle.
+- **Size.** The directory is capped at 64 MiB; after each write the least recently used entries
+  (mtime, bumped on every hit) are deleted until it fits.

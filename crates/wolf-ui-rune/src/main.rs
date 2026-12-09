@@ -6,6 +6,7 @@ mod dialogs;
 mod domain;
 mod fixtures;
 mod focus;
+mod image_cache;
 mod images;
 mod input;
 #[cfg(test)]

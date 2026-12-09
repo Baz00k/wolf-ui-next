@@ -3,8 +3,34 @@
 //!
 //! Prints Rune's launch marks (`rune::marks`) plus our own, in ms since process start, once,
 //! `<seconds>` after launch. Unset: one env lookup, no thread, nothing else.
+//!
+//! With tracing on, `WOLF_UI_STARTUP_TRACE_PROFILE=<profile id>` also opens that profile's apps
+//! grid as soon as services start, so a harness without input can time the grid's covers
+//! (`images.apps_grid_settled`). Ignored when tracing is off.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether `WOLF_UI_STARTUP_TRACE` is on (set once by [`start`]).
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// Opens `WOLF_UI_STARTUP_TRACE_PROFILE`'s apps grid when tracing is on. Call once services run.
+pub fn open_profile(s: &mut crate::state::State, tx: &mut rune::Tx) {
+    if !enabled() {
+        return;
+    }
+    let Some(profile_id) = std::env::var("WOLF_UI_STARTUP_TRACE_PROFILE")
+        .ok()
+        .filter(|id| !id.is_empty())
+    else {
+        return;
+    };
+    crate::screens::navigate(s, tx, crate::state::Screen::ProfileApps { profile_id });
+}
 
 /// Call first thing in `main`.
 pub fn start() {
@@ -14,6 +40,7 @@ pub fn start() {
     else {
         return;
     };
+    ENABLED.store(true, Ordering::Relaxed);
     let now = Instant::now();
     let wall = SystemTime::now()
         .duration_since(UNIX_EPOCH)

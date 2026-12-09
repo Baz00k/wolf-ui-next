@@ -188,6 +188,7 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
             }
         },
         |s, tx, (profile_id, result)| {
+            crate::startup_trace::mark("app.apps.loaded");
             s.apps.poll_in_flight = false;
             if store_apps_result(s, &profile_id, result) {
                 // The loading skeleton had no cards; the Dioxus grid remount autofocuses its
