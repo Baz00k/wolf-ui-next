@@ -162,8 +162,9 @@ pub enum LobbyStep {
 #[derive(Default)]
 pub struct DialogState {
     pub open: Option<Dialog>,
-    /// Focus key that opened the dialog; restored when it closes.
-    pub(crate) opener: Option<String>,
+    /// Focus key that opened the dialog, restored when it closes, and where it was drawn (the
+    /// fallback's anchor if it is gone by then, [`crate::focus::returned_to`]).
+    pub(crate) opener: Option<(String, Option<[f32; 4]>)>,
 }
 
 #[cfg(test)]
@@ -217,7 +218,7 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
         s.dialogs.opener = tx
             .focused()
             .or_else(|| s.focus.current())
-            .map(str::to_owned);
+            .map(|key| (key.to_owned(), crate::focus::rect_of(s, key)));
     }
     if let Some(key) = first_focus(s, &dialog) {
         // Focus lands after this change's commit, when the dialog's elements exist.
@@ -258,9 +259,9 @@ pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
 }
 
 /// A pairing attempt finished (its toast is up): close the PIN dialog it came from.
-pub fn pair_complete(s: &mut State, _tx: &mut Tx) {
+pub fn pair_complete(s: &mut State, tx: &mut Tx) {
     if matches!(s.dialogs.open, Some(Dialog::PairDevice { .. })) {
-        close_state(s);
+        close_state(s, tx);
     }
 }
 
@@ -302,29 +303,30 @@ pub fn back(s: &mut State, tx: &mut Tx) -> bool {
     if busy(s) || app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
         return true;
     }
-    close_state(s)
+    close_state(s, tx)
 }
 
 /// Close the open dialog whatever step it is on (a request finished, the screen changed);
 /// returns false if none was open. A dialog waiting on Wolf stays open.
-pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
+pub fn close(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.is_none() {
         return false;
     }
     if busy(s) {
         return true;
     }
-    close_state(s)
+    close_state(s, tx)
 }
 
 /// Unmount the dialog. Focus returns to the opener through Rune's modal layer; the remembered
-/// key is mirrored here so the rest of the app sees it immediately.
-pub(crate) fn close_state(s: &mut State) -> bool {
+/// key is mirrored here so the rest of the app sees it immediately, and focus moves to a live
+/// control if the opener went with the dialog's data ([`crate::focus::returned_to`]).
+pub(crate) fn close_state(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.take().is_none() {
         return false;
     }
-    if let Some(opener) = s.dialogs.opener.take() {
-        crate::focus::returned_to(s, opener);
+    if let Some((opener, was)) = s.dialogs.opener.take() {
+        crate::focus::returned_to(s, tx, opener, was);
     }
     true
 }

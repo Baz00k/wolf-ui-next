@@ -9,6 +9,7 @@ use crate::audio::Sound;
 use crate::dev::fixtures;
 use crate::dialogs::Dialog;
 use crate::input::{Action, dispatch};
+use crate::mock_wolf::MockWolf;
 use crate::permissions::{Capability, Permissions};
 use crate::screens::settings::{DEVICE_RETRY_KEY, SOUNDS_KEY, device_key, pair_key};
 use crate::state::{Screen, State};
@@ -33,10 +34,37 @@ fn runtime_at(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
     rt
 }
 
+/// [`runtime`] answering Wolf requests from `wolf`.
+fn runtime_with(init: fn() -> State, wolf: &MockWolf) -> Runtime<State> {
+    let app = crate::app(crate::spec(TV, init));
+    let handle = app.handle();
+    let mut rt = app.headless_runtime(TV, Env::new(true, 1.0));
+    let client = wolf.client();
+    rt.update(move |s, tx| {
+        s.api = Some(crate::api::Api::with_client(handle.clone(), client.clone()));
+        tx.instant();
+    });
+    settle(&mut rt);
+    rt
+}
+
 fn settle(rt: &mut Runtime<State>) {
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// Short frames until `ready`, for up to five seconds of real time (network replies land).
+fn pump(rt: &mut Runtime<State>, ready: impl Fn(&State) -> bool) -> bool {
+    for _ in 0..1000 {
+        rt.frame(0.001);
+        if ready(&rt.state) {
+            settle(rt);
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    false
 }
 
 fn key(rt: &mut Runtime<State>, key: Key) {
@@ -423,4 +451,102 @@ fn menu_and_page_do_nothing_behind_an_open_dialog() {
         Vec::<Sound>::new(),
         "nothing happened, so nothing sounds"
     );
+}
+
+// --- #4: the control focus would return to is gone ---
+
+const COOP_LOBBY: &str = "fixture-lobby-coop";
+
+#[test]
+fn stopping_a_lobby_from_its_card_leaves_focus_on_a_live_control() {
+    let wolf = MockWolf::start();
+    let mut rt = runtime_with(fixture_state, &wolf);
+    let card = crate::screens::profiles::lobby_key(COOP_LOBBY);
+    rt.update({
+        let card = card.clone();
+        move |s, tx| crate::focus::focus_key(s, tx, card)
+    });
+    settle(&mut rt);
+    assert_focus(&rt, &card, "the lobby card is focused");
+    pad(&mut rt, Action::Confirm);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::LobbyActions { .. })
+    ));
+
+    rt.update(|s, _tx| {
+        crate::domain::app_actions::stop_lobby(s, COOP_LOBBY.to_string(), Some(vec![1, 2, 3, 4]))
+    });
+    assert!(
+        pump(&mut rt, |s| s.dialogs.open.is_none()),
+        "{:?}",
+        wolf.log()
+    );
+    assert!(rt.state.domain.lobbies.is_empty(), "the lobby is gone");
+
+    let now = focused(&rt).expect("a live control has focus after the lobby stopped");
+    assert_ne!(now, card);
+    assert_eq!(rt.state.focus.current(), Some(now.as_str()), "one focus");
+    let dispatched = rt.state.focus.activations;
+    pad(&mut rt, Action::Confirm);
+    assert_eq!(rt.state.focus.activations, dispatched + 1);
+}
+
+#[test]
+fn pairing_completion_leaves_focus_on_a_live_row() {
+    let mut rt = runtime(|| {
+        let mut s = fixture_state();
+        s.domain.permissions = Permissions::only(&[Capability::Pairing, Capability::Sounds]);
+        s
+    });
+    navigate(&mut rt, Screen::Settings);
+    let row = pair_key(&fixtures::pair_requests()[0]);
+    rt.update({
+        let row = row.clone();
+        move |s, tx| crate::focus::focus_key(s, tx, row)
+    });
+    settle(&mut rt);
+    pad(&mut rt, Action::Confirm);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::PairDevice { .. })
+    ));
+
+    // Wolf took the PIN; the attempt finishes and the refreshed list no longer has the request.
+    land(&mut rt, |s| {
+        let request = fixtures::pair_requests().remove(0);
+        let outcome =
+            crate::domain::pairing::finish(s, request, crate::domain::pairing::PairOutcome::Paired);
+        s.domain.pairing.requests.data.set_ready(Vec::new());
+        Update::Done(outcome)
+    });
+    assert!(rt.state.dialogs.open.is_none(), "the pad closed");
+
+    assert_focus(
+        &rt,
+        crate::screens::settings::PAIRING_REFRESH_KEY,
+        "focus moves to the row that replaced the request",
+    );
+}
+
+#[test]
+fn a_lobby_stopped_event_moves_focus_off_the_removed_card() {
+    let mut rt = runtime(fixture_state);
+    let card = crate::screens::profiles::lobby_key(COOP_LOBBY);
+    rt.update({
+        let card = card.clone();
+        move |s, tx| crate::focus::focus_key(s, tx, card)
+    });
+    settle(&mut rt);
+    assert_focus(&rt, &card, "the lobby card is focused");
+
+    land(&mut rt, |s| {
+        let event = wolf_api::events::WolfEvent::LobbyStopped(COOP_LOBBY.to_string());
+        let mut tx = rune::Tx::default();
+        crate::domain::events::apply(s, &mut tx, &event)
+    });
+
+    let now = focused(&rt).expect("a live control has focus");
+    assert_ne!(now, card);
+    assert_eq!(rt.state.focus.current(), Some(now.as_str()), "one focus");
 }

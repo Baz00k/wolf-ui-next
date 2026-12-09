@@ -705,10 +705,47 @@ pub fn data_landed(s: &mut State, tx: &mut Tx, entry: fn(&State) -> Option<Strin
     }
 }
 
-/// Focus went back to `key` without an ask: a closing dialog's modal layer hands Rune's focus back
-/// to the control that opened it; the rest of the app sees it at once.
-pub fn returned_to(s: &mut State, key: String) {
+/// Focus goes back to `key` without an ask: a closing dialog's modal layer hands Rune's focus
+/// back to the control that opened it, and the rest of the app sees it at once.
+///
+/// The opener can be gone by then (the lobby it stood for stopped, the pair request it opened
+/// was used up): Rune's modal layer then returns focus to nothing. Once the close has committed,
+/// focus that did not land goes to the live control nearest `was` (where the opener was drawn,
+/// [`rect_of`] when the dialog opened), else the screen's entry control, else its first
+/// candidate. Never a dead key.
+pub fn returned_to(s: &mut State, tx: &mut Tx, key: String, was: Option<[f32; 4]>) {
     s.focus.mirror(key);
+    after_commit(s, tx, move |s, elements, tx| {
+        s.focus.store(&s.screen, elements);
+        let landed = elements.iter().any(|e| e.focused);
+        if landed || matches!(s.focus.pending, PendingFocus::WhenShown(_)) {
+            // Rune returned focus (or a claim made since is waiting for its control).
+            return;
+        }
+        let allow_inert = !modal_open(s);
+        let live = |key: &String| s.focus.has(key, allow_inert);
+        let target = s
+            .focus
+            .current
+            .clone()
+            .filter(live)
+            .or_else(|| was.and_then(|rect| nearest_to(&s.focus.items, rect, allow_inert)))
+            .or_else(|| crate::screens::entry_focus(s).filter(live))
+            .or_else(|| s.focus.first(allow_inert));
+        if let Some(key) = target {
+            land(s, tx, key);
+        }
+    });
+}
+
+/// Where `key` was drawn in the last snapshot. A dialog notes its opener's place when it opens:
+/// behind an open modal Rune reports no focusable controls, so the place is not known later.
+pub fn rect_of(s: &State, key: &str) -> Option<[f32; 4]> {
+    s.focus
+        .items
+        .iter()
+        .find(|item| item.key == key)
+        .map(|item| item.rect)
 }
 
 /// Something placed the current screen's focus on purpose (a library landing, a dialog opening),
@@ -837,6 +874,36 @@ pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// reveal; the re-order's commit retires the old snapshot, so the next arrow reads the new order.
 pub fn request_after_reorder(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     request_when_shown(s, tx, key);
+}
+
+/// Run `f` with the elements of the frame this change commits, once it is on screen.
+/// `Tx::read_elements` runs before this change's view commit, so a read taken now still
+/// describes the layout being replaced, and a read queued *from* a read waits for the next frame
+/// (`Tx::read_elements` document). A change applied outside a frame (`AppHandle::update`: a
+/// gamepad press, a Wolf reply) commits on the next frame, after that frame's reads, so the read
+/// is queued again until a view commit has happened since the ask: a few frames at most, and
+/// none once `f` has run.
+fn after_commit(
+    s: &State,
+    tx: &mut Tx,
+    f: impl FnOnce(&mut State, &[ElementInfo], &mut Tx) + 'static,
+) {
+    /// Frames to wait for the commit. A change that commits nothing has nothing to wait for.
+    const FRAMES: u8 = 4;
+    let asked = s.focus.commits.get();
+    when_committed(s, tx, asked, FRAMES, Box::new(f));
+}
+
+type ElementsFn = Box<dyn FnOnce(&mut State, &[ElementInfo], &mut Tx)>;
+
+fn when_committed(s: &State, tx: &mut Tx, asked: u64, frames: u8, f: ElementsFn) {
+    read_elements_on_screen(s, tx, move |s, elements, tx| {
+        if s.focus.commits.get() != asked {
+            f(s, elements, tx);
+        } else if let Some(frames) = frames.checked_sub(1) {
+            when_committed(s, tx, asked, frames, f);
+        }
+    });
 }
 
 /// The 4 pt lift a focused card takes. Views add it with `El::offset(0.0, focus_lift(s, key))`,
@@ -1112,6 +1179,21 @@ fn direction_score(
         NavDirection::Left | NavDirection::Right => dx.abs() + dy.abs() * 2.0,
         NavDirection::Up | NavDirection::Down => dy.abs() + dx.abs() * 2.0,
     })
+}
+
+/// The live candidate whose centre is nearest the centre of `rect` (where a control that is gone
+/// used to be).
+fn nearest_to(items: &[FocusItem], rect: [f32; 4], allow_inert: bool) -> Option<String> {
+    let (x, y) = center(rect);
+    items
+        .iter()
+        .filter(|item| !item.inert || allow_inert)
+        .map(|item| {
+            let (cx, cy) = center(item.rect);
+            ((cx - x).hypot(cy - y), item)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, item)| item.key.clone())
 }
 
 /// Best candidate key in `dir` from `origin`, or `None` at an edge.
