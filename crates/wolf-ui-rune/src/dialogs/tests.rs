@@ -786,6 +786,186 @@ fn mouse_back_on_the_owner_pin_returns_to_stop() {
     assert!(focused(&rt, "dialog/lobby/stop"));
 }
 
+/// Opener focused, Steam's action menu open, then Start Co-op -> Add PIN by pointer, as a player
+/// would reach "Choose lobby PIN".
+fn open_coop_pin() -> Runtime<State> {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+    rt.click("dialog/protect/add");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Choose lobby PIN"));
+    let _ = rt.state.audio.take_requested();
+    rt
+}
+
+#[test]
+fn escape_steps_back_through_the_coop_flow_one_level_at_a_time() {
+    let mut rt = open_coop_pin();
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some("Protect lobby?"),
+        "Escape on the co-op keypad backs out to 'Protect lobby?', like its Cancel"
+    );
+    assert!(focused(&rt, "dialog/protect/no"));
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert!(
+        rt.state.dialogs.open.is_some(),
+        "the action menu itself is still open"
+    );
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        focused(&rt, "dialog/app/coop"),
+        "focus returns to the Start Co-op row the player pressed"
+    );
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "Escape on the top level closes"
+    );
+    assert!(focused(&rt, OPENER));
+}
+
+#[test]
+fn gamepad_b_steps_back_like_escape() {
+    let mut rt = open_coop_pin();
+    // What the gamepad thread does for B.
+    rt.update(|s, tx| {
+        crate::input::dispatch(s, tx, crate::input::Action::Back);
+    });
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+    assert!(focused(&rt, "dialog/protect/no"));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+}
+
+#[test]
+fn the_mouse_back_button_steps_back_in_a_pin_prompt() {
+    let mut rt = open_coop_pin();
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some("Protect lobby?"),
+        "mouse Back over the keypad steps back one level"
+    );
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back],
+        "one Back blip"
+    );
+
+    // Over the scrim this time.
+    mouse_back(&mut rt, (8.0, 8.0));
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+    assert!(focused(&rt, "dialog/app/coop"));
+}
+
+#[test]
+fn escape_on_a_lobby_pin_prompt_returns_to_the_action_list() {
+    let state = fixture_state();
+    let lobby_id = state.domain.lobbies[0].id.clone();
+    assert!(
+        state.domain.lobbies[0].pin_required,
+        "fixture lobby has a PIN"
+    );
+    let mut rt = runtime(state);
+    open_lobby(&mut rt, &lobby_id);
+    rt.click("dialog/lobby/join");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Lobby PIN required"));
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert!(rt.state.dialogs.open.is_some(), "the lobby menu stays open");
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some(rt.state.domain.lobbies[0].name.as_str())
+    );
+    assert!(focused(&rt, "dialog/lobby/join"));
+}
+
+#[test]
+fn backing_out_of_protect_lobby_returns_to_the_coop_row() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+
+    // A scrim press is the pointer's way back.
+    rt.pointer_down(8.0, 8.0);
+    rt.pointer_up(8.0, 8.0);
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        focused(&rt, "dialog/app/coop"),
+        "focus goes back to the row the player pressed, not the first one"
+    );
+}
+
+#[test]
+fn backing_out_of_protect_lobby_falls_back_to_the_first_enabled_action() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+
+    // Steam starts playing while the question is up: its menu is now Connect / Stop.
+    rt.update(|s, _| {
+        let mut lobby = s.domain.lobbies[0].clone();
+        lobby.id = "steam-session".to_string();
+        lobby.name = "Steam".to_string();
+        lobby.started_by_profile_id = fixtures::ALICE_PROFILE_ID.to_string();
+        lobby.multi_user = false;
+        s.domain
+            .profile_apps
+            .get_mut(fixtures::ALICE_PROFILE_ID)
+            .and_then(crate::domain::Loadable::ready_mut)
+            .expect("alice's apps")
+            .lobbies
+            .push(lobby);
+    });
+    settle(&mut rt);
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|e| e.key.as_deref() != Some("dialog/app/coop")),
+        "no co-op row on a playing app"
+    );
+    assert!(
+        focused(&rt, "dialog/app/connect"),
+        "focus lands on the first enabled action"
+    );
+}
+
 #[test]
 fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
     let mut state = fixture_state();

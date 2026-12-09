@@ -5,7 +5,7 @@
 //! control) and disabled while the request is pending, and a failed request keeps the dialog open
 //! with an inline error alert and turns the confirm label into "Retry".
 
-use rune::{El, Tx, row, text, tok::TextStyle};
+use rune::{El, row, text, tok::TextStyle};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
@@ -41,9 +41,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
 
     let cancel = cancel_button(CANCEL_KEY, pending)
         .autofocus(true)
-        .on_press_tx(|s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        });
+        .on_press_tx(super::back_press);
 
     let mut confirm = Button::new(confirm_label)
         .key(CONFIRM_KEY)
@@ -95,9 +93,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
                 .child(cancel)
                 .child(confirm),
         )
-        .modal(|s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        })
+        .modal(super::back_press)
 }
 
 #[cfg(test)]

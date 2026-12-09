@@ -55,12 +55,11 @@ pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
             .checked(current),
         );
     }
-    let footer = cancel_button("dialog/device/cancel", false)
-        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
+    let footer = cancel_button("dialog/device/cancel", false).on_press_tx(super::back_press);
     DialogShell::new("dialog", setting.title(), body)
         .description(setting.description())
         .footer(footer)
-        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
+        .modal(super::back_press)
 }
 
 fn pick(s: &mut State, tx: &mut Tx, choice: DeviceChoice) {

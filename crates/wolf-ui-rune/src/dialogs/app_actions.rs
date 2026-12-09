@@ -18,9 +18,12 @@ use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::{
-    AppStep, Dialog, action_row, app_card, close, icon_coop, icon_ready, icon_stop, icon_update,
-    pin,
+    AppStep, Dialog, action_row, app_card, back_press, close, icon_coop, icon_ready, icon_stop,
+    icon_update, pin,
 };
+
+/// "No PIN": where "Protect lobby?" opens, and where its keypad backs out to.
+const PROTECT_NO: &str = "dialog/protect/no";
 
 /// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
 const PROTECT_BODY: TextStyle = TextStyle::new(16.0, 500.0).lh(28.0);
@@ -61,13 +64,12 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
         ));
     }
 
-    let footer = cancel_button("dialog/app/cancel", pending.is_some())
-        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
+    let footer = cancel_button("dialog/app/cancel", pending.is_some()).on_press_tx(back_press);
 
     DialogShell::new("dialog", card.title.clone(), body)
         .description("Select action")
         .footer(footer)
-        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
+        .modal(back_press)
 }
 
 /// The open menu's profile and app card, looked up when a control is pressed.
@@ -94,7 +96,7 @@ fn press(s: &mut State, tx: &mut Tx, action: AppAction) {
     }
     if action == AppAction::StartCoop {
         set_step(s, AppStep::ProtectCoop);
-        crate::focus::request(s, tx, "dialog/protect/no");
+        crate::focus::request(s, tx, PROTECT_NO);
         return;
     }
     run(s, tx, action, None);
@@ -134,7 +136,7 @@ fn submit_coop_pin(s: &mut State, tx: &mut Tx) {
 fn protect() -> El {
     let c = palette();
     let no_pin = Button::new("No PIN")
-        .key("dialog/protect/no")
+        .key(PROTECT_NO)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Xl)
         .grow()
@@ -168,36 +170,52 @@ fn protect() -> El {
     DialogShell::new("dialog", "Protect lobby?", copy)
         .body_pad(BODY_PAD_WIDE)
         .footer(footer)
-        .modal(back_to_actions_tx)
+        .modal(back_press)
 }
 
 /// The co-op lobby PIN keypad ("Choose lobby PIN").
 fn coop_pin(digits: &[i64]) -> El {
-    let footer = pin::buttons(digits, "Create", back_to_protect_tx, submit_coop_pin);
+    let footer = pin::buttons(digits, "Create", submit_coop_pin);
     pin::pin_dialog(
         "Choose lobby PIN",
         "Players need this PIN to join",
-        back_to_protect_tx,
         pin::body(digits.len()),
         footer,
     )
 }
 
-/// Leave the "Protect lobby?" question and show the action list again.
-fn back_to_actions(s: &mut State) {
-    set_step(s, AppStep::Actions);
+/// Back one step inside the menu: keypad → "Protect lobby?" → action list. False on the action
+/// list itself (Back then closes the menu).
+pub(super) fn step_back(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(Dialog::AppActions { step, .. }) = &mut s.dialogs.open else {
+        return false;
+    };
+    match step {
+        AppStep::Actions => false,
+        // Dioxus returns a `StartCoop` keypad to its `PinPrompt::ProtectCoop` question.
+        AppStep::CoopPin(_) => {
+            *step = AppStep::ProtectCoop;
+            crate::focus::request(s, tx, PROTECT_NO);
+            true
+        }
+        AppStep::ProtectCoop => {
+            *step = AppStep::Actions;
+            if let Some(key) = protect_return_focus(s) {
+                crate::focus::request(s, tx, key);
+            }
+            true
+        }
+    }
 }
 
-fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
-    back_to_actions(s);
-    crate::focus::request(s, tx, "dialog/app/start");
-}
-
-/// Cancelling the keypad returns to the "Protect lobby?" question, as Dioxus does for a
-/// `StartCoop` prompt (`PinPrompt::ProtectCoop`).
-fn back_to_protect_tx(s: &mut State, tx: &mut Tx) {
-    set_step(s, AppStep::ProtectCoop);
-    crate::focus::request(s, tx, "dialog/protect/no");
+/// Leaving "Protect lobby?" focuses the Start Co-op row the player pressed, or the first enabled
+/// action when the app changed underneath (it started playing, say, and has no co-op row).
+fn protect_return_focus(s: &State) -> Option<String> {
+    let (profile_id, card) = open_card(s)?;
+    if app_actions(&card).contains(&AppAction::StartCoop) {
+        return Some(focus_key(AppAction::StartCoop));
+    }
+    first_enabled(s, &profile_id, &card).map(focus_key)
 }
 
 pub(super) fn focus_key(action: AppAction) -> String {

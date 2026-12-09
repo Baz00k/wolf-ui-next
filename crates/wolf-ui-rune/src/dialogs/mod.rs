@@ -22,9 +22,10 @@
 //!   on-screen pad and from keyboard number keys; a wrong PIN closes the prompt with an error
 //!   toast (as `profiles_grid.rs` does) and a right one clears it and calls
 //!   `screens::navigate(.., Screen::ProfileApps)`.
-//! * **PIN prompts inside an action menu** — Cancel, Escape or a scrim press returns to where the
-//!   prompt came from (the action list, or "Protect lobby?" for co-op), like Dioxus dismissing
-//!   its nested `PinPrompt`.
+//! * **Steps inside an action menu** — Cancel, Escape, gamepad B, mouse Back or a scrim press
+//!   ([`back`]) returns to where the step came from: keypad → "Protect lobby?" → the action list
+//!   (focus back on Start Co-op), a lobby PIN prompt → the action list (focus on its action),
+//!   like Dioxus dismissing its nested `PinPrompt`. Only the top level closes.
 //!
 //! Everything interactive is a stable key, so one focus system drives gamepad, arrows, keyboard,
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
@@ -316,10 +317,25 @@ fn busy(s: &State) -> bool {
     }
 }
 
-/// Close the open dialog; returns false if none was open. Used by Back.
+/// Back out of the open dialog: Escape, gamepad B, the mouse's back button, a scrim press and
+/// every Cancel button. A nested step ("Protect lobby?", a PIN prompt inside an action menu)
+/// returns to the step it came from, exactly like Dioxus dismissing its nested `PinPrompt`; a
+/// top-level step closes. Returns false when no dialog is open (Back then goes up a screen).
 ///
-/// A dialog waiting on a Wolf request stays open (Dioxus's Cancel command is a no-op while
-/// `loading_action` is set); Back is consumed so it does not escape the modal underneath either.
+/// A dialog waiting on Wolf stays put (Dioxus's Cancel command is a no-op while
+/// `loading_action` is set), and Back is consumed so it does not escape to the screen either.
+pub fn back(s: &mut State, tx: &mut Tx) -> bool {
+    if s.dialogs.open.is_none() {
+        return false;
+    }
+    if busy(s) || app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
+        return true;
+    }
+    close_state(s)
+}
+
+/// Close the open dialog whatever step it is on (a request finished, the screen changed);
+/// returns false if none was open. A dialog waiting on Wolf stays open.
 pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
     if s.dialogs.open.is_none() {
         return false;
@@ -330,16 +346,8 @@ pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
     close_state(s)
 }
 
-/// The state half of [`close`], usable from `Fn(&mut State)` dismiss closures. Focus returns to
-/// the opener through Rune's modal layer when this change unmounts the dialog; the remembered
+/// Unmount the dialog. Focus returns to the opener through Rune's modal layer; the remembered
 /// key is mirrored here so the rest of the app sees it immediately.
-pub(crate) fn dismiss(s: &mut State) {
-    if busy(s) {
-        return;
-    }
-    close_state(s);
-}
-
 pub(crate) fn close_state(s: &mut State) -> bool {
     if s.dialogs.open.take().is_none() {
         return false;
@@ -420,6 +428,11 @@ pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
         .cloned()
 }
 
+/// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
+pub(crate) fn back_press(s: &mut State, tx: &mut Tx) {
+    back(s, tx);
+}
+
 /// Fallback dialog when the app or lobby behind an open id disappeared (library refreshed).
 pub(crate) fn unavailable(title: &str, message: &str) -> El {
     let c = palette();
@@ -428,11 +441,10 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
         .font(type_::BODY)
         .color(c.muted_foreground)
         .wrap();
-    let footer = cancel_button("dialog-missing-cancel", false)
-        .on_press_tx(|s: &mut State, _tx: &mut Tx| dismiss(s));
+    let footer = cancel_button("dialog-missing-cancel", false).on_press_tx(back_press);
     DialogShell::new("dialog", title, message)
         .footer(footer)
-        .modal(|s: &mut State, _tx: &mut Tx| dismiss(s))
+        .modal(back_press)
 }
 
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +

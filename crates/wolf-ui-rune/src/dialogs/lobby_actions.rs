@@ -14,7 +14,7 @@ use crate::theme::space;
 use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
-use super::{Dialog, LobbyStep, action_row, icon_ready, icon_stop, lobby, pin};
+use super::{Dialog, LobbyStep, action_row, back_press, icon_ready, icon_stop, lobby, pin};
 
 pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -69,13 +69,12 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .gap(space::S3)
         .child(join)
         .child(stop);
-    let footer = cancel_button("dialog/lobby/cancel", disabled)
-        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
+    let footer = cancel_button("dialog/lobby/cancel", disabled).on_press_tx(back_press);
 
     DialogShell::new("dialog", lobby.name.clone(), body)
         .description("Select lobby action")
         .footer(footer)
-        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
+        .modal(back_press)
 }
 
 fn set_step(s: &mut State, next: LobbyStep) {
@@ -111,24 +110,20 @@ fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
 }
 
 fn lobby_pin(action: LobbyAction, digits: &[i64]) -> El {
-    let back = back_to_actions_tx(action);
-    let footer = pin::buttons(digits, action.submit_label(), back.clone(), submit_pin);
+    let footer = pin::buttons(digits, action.submit_label(), submit_pin);
     pin::pin_dialog(
         "Lobby PIN required",
         action.pin_description(),
-        back,
         pin::body(digits.len()),
         footer,
     )
 }
 
 fn owner_pin(digits: &[i64]) -> El {
-    let back = back_to_actions_tx(LobbyAction::Stop);
-    let footer = pin::buttons(digits, "Stop", back.clone(), submit_pin);
+    let footer = pin::buttons(digits, "Stop", submit_pin);
     pin::pin_dialog(
         "PIN required",
         "Enter the profile PIN to stop it",
-        back,
         pin::body(digits.len()),
         footer,
     )
@@ -171,12 +166,20 @@ fn submit_pin(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Leave a PIN prompt for the action list, focusing the action the prompt belongs to.
-fn back_to_actions_tx(action: LobbyAction) -> impl Fn(&mut State, &mut Tx) + Clone + 'static {
-    move |s: &mut State, tx: &mut Tx| {
-        set_step(s, LobbyStep::Actions);
-        crate::focus::request(s, tx, focus_key_action(action));
-    }
+/// Back from a PIN prompt to the action list, focusing the action the prompt belongs to. False
+/// on the action list itself (Back then closes the menu).
+pub(super) fn step_back(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open else {
+        return false;
+    };
+    let action = match step {
+        LobbyStep::Actions => return false,
+        LobbyStep::LobbyPin { action, .. } => *action,
+        LobbyStep::OwnerPin(_) => LobbyAction::Stop,
+    };
+    *step = LobbyStep::Actions;
+    crate::focus::request(s, tx, focus_key_action(action));
+    true
 }
 
 pub(super) fn focus_key_action(action: LobbyAction) -> String {

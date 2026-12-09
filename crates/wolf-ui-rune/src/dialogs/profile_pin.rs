@@ -18,18 +18,13 @@ pub(super) fn view(s: &State, profile_id: &str, digits: &[i64]) -> El {
         .map(|profile| format!("Enter the PIN for {}", profile.name))
         .unwrap_or_else(|| "Enter the profile PIN".to_string());
 
-    let footer = pin::buttons(digits, "Unlock", cancel, submit);
+    let footer = pin::buttons(digits, "Unlock", submit);
     pin::pin_dialog(
         "Profile PIN required",
         description,
-        cancel,
         pin::body(digits.len()),
         footer,
     )
-}
-
-fn cancel(s: &mut State, tx: &mut Tx) {
-    close(s, tx);
 }
 
 /// Unlock: a right PIN enters the profile, a wrong one closes the gate with an error toast.

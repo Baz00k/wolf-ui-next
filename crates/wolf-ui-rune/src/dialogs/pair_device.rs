@@ -28,17 +28,11 @@ pub(super) fn view(s: &State, request: &PairRequest, digits: &[i64]) -> El {
             "Pair"
         },
         state,
-        |s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        },
         submit,
     );
     pin::pin_dialog(
         "Pair device",
         format!("Enter the PIN Moonlight shows on {}.", request.client_ip),
-        |s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        },
         pin::body_with(digit_boxes(digits)),
         footer,
     )

@@ -44,9 +44,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(crate::ui::toast::viewport(s))
 }
 
-/// Back / Escape / gamepad B on the current screen: close the top dialog, else go up a level.
+/// Back / Escape / gamepad B on the current screen: back out of the open dialog (one step, or
+/// closed from its top level), else go up a level.
 pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
-    if crate::dialogs::close(s, tx) {
+    if crate::dialogs::back(s, tx) {
         return true;
     }
 

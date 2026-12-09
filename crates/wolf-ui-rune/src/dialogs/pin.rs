@@ -158,20 +158,15 @@ fn display(len: usize) -> El {
 }
 
 /// The PIN modal: the shared dialog shell at `max-w-md` with [`on_key`] on its panel, so digits
-/// typed on a keyboard land wherever focus is inside the keypad.
-pub(super) fn pin_dialog(
-    title: &str,
-    description: impl Into<String>,
-    back: impl Fn(&mut State, &mut Tx) + 'static,
-    body: El,
-    footer: El,
-) -> El {
+/// typed on a keyboard land wherever focus is inside the keypad. Back steps out through
+/// [`super::back`] like every dialog.
+pub(super) fn pin_dialog(title: &str, description: impl Into<String>, body: El, footer: El) -> El {
     DialogShell::new("dialog", title, body)
         .description(description)
         .width(WIDTH_MD)
         .on_key(on_key)
         .footer(footer)
-        .modal(back)
+        .modal(super::back_press)
 }
 
 /// Cancel / submit pair. Cancel is the muted Ghost button with its X glyph; submit is primary
@@ -179,15 +174,9 @@ pub(super) fn pin_dialog(
 pub(super) fn buttons(
     digits: &[i64],
     submit_label: &str,
-    on_cancel: impl Fn(&mut State, &mut Tx) + 'static,
     on_submit: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    buttons_for(
-        submit_label,
-        Submit::from(!digits.is_empty()),
-        on_cancel,
-        on_submit,
-    )
+    buttons_for(submit_label, Submit::from(!digits.is_empty()), on_submit)
 }
 
 /// The submit button's state.
@@ -211,12 +200,11 @@ impl From<bool> for Submit {
 pub(super) fn buttons_for(
     submit_label: &str,
     state: Submit,
-    on_cancel: impl Fn(&mut State, &mut Tx) + 'static,
     on_submit: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     let c = palette();
     let busy = state == Submit::Busy;
-    let cancel = cancel_button("dialog-pin-cancel", busy).on_press_tx(on_cancel);
+    let cancel = cancel_button("dialog-pin-cancel", busy).on_press_tx(super::back_press);
     let glyph = if busy {
         crate::ui::spinner(20.0, c.primary_foreground)
     } else {
