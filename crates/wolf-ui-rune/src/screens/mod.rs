@@ -79,8 +79,8 @@ pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
 }
 
 /// The one way to change screens: starts the new screen's loads, then applies the screen-entry
-/// focus policy (`focus::screen_entered`). Live Wolf events need nothing here: one listener runs for the whole
-/// app (`domain::events`).
+/// focus policy (`focus::screen_entered`). Live Wolf events need nothing here: one listener runs
+/// for the whole app (`domain::events`).
 pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     if s.screen == to {
         return;

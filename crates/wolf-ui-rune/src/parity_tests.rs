@@ -550,7 +550,10 @@ fn ending_a_session_that_cannot_be_ended_reports_it_in_place() {
     );
     d.expect_focus(crate::dialogs::end_session::CANCEL_KEY, "open End session");
     d.key(Key::Right);
-    d.expect_focus(crate::dialogs::end_session::CONFIRM_KEY, "Right to End session");
+    d.expect_focus(
+        crate::dialogs::end_session::CONFIRM_KEY,
+        "Right to End session",
+    );
     d.key(Key::Enter);
     assert_eq!(
         d.rt.state.dialogs.open,
