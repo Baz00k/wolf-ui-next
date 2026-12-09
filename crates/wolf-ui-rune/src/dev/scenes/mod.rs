@@ -22,7 +22,7 @@ pub const SCENES: &[Scene] = &[
         fixtures::fill(s);
         s.screen = Screen::Profiles;
         crate::input::set_input_mode(s, InputMode::Gamepad(GamepadFamily::Xbox));
-        // No screen body yet on this branch; seed a focus origin so the Select hint shows.
+        // Seed a focus origin so the Select hint shows.
         s.focus.seed("profiles/card/alice");
     }),
     // Apps route with the keyboard footer (Enter / Esc / Arrows), on its entry card.
@@ -32,8 +32,8 @@ pub const SCENES: &[Scene] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
     }),
-    // Touch mode: same keyboard chips as Dioxus (`MouseKeyboard`); the browser footer is
-    // pointer-events-none, so the header Back button is the touch back path.
+    // Touch mode: the footer still shows keyboard chips, and since the hints take no input, the
+    // header Back button is the touch back path.
     ("shell-touch", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
@@ -101,13 +101,13 @@ pub const SCENES: &[Scene] = &[
         };
     }),
     ("images", super::images::scene),
-    // Profiles screen (agent: profiles): every load state plus the live lobby list.
+    // Profiles screen: every load state plus the live lobby list.
     ("profiles", profiles::profiles),
     ("profiles-loading", profiles::loading),
     ("profiles-error", profiles::error),
     ("profiles-empty", profiles::empty),
     ("profiles-lobby", profiles::lobby),
-    // Spatial focus proof (focus agent): header buttons over a wrapped, scrolling card grid.
+    // Spatial focus proof: header buttons over a wrapped, scrolling card grid.
     // No seed: boot focuses the screen's first focusable, exactly like the app's first frame.
     ("focus-grid", |s| show(s, DevScreen::FocusGrid)),
     // Same screen with the modal dialog open: focus must stay inside it.
@@ -121,13 +121,13 @@ pub const SCENES: &[Scene] = &[
         show(s, DevScreen::FocusGrid);
         s.focus.seed("grid/card-12");
     }),
-    // Icon set (icon agent): every `ui::icon::Icon` at 32 and 64 pt on the app background.
+    // Icon set: every `ui::icon::Icon` at 32 and 64 pt on the app background.
     ("icons", |s| show(s, DevScreen::Icons)),
     ("primitives", super::primitives::showcase),
     ("primitives-plain", super::primitives::showcase_plain),
     ("primitives-button", super::primitives::showcase_button),
-    // Feedback/loading family stills (feedback agent): toast corner + order, both alert
-    // severities, the Dioxus skeleton grid, determinate progress + spinners.
+    // Feedback/loading family stills: toast corner + order, both alert severities, the
+    // loading-skeleton grid, determinate progress + spinners.
     ("primitives-toasts", super::primitives::showcase_toasts),
     ("primitives-status", super::primitives::showcase_status),
     (
@@ -135,8 +135,8 @@ pub const SCENES: &[Scene] = &[
         super::primitives::showcase_skeletons,
     ),
     ("primitives-progress", super::primitives::showcase_progress),
-    // Settings (settings agent): one column of sections (`docs/settings-design.md`). `settings`
-    // is what the cog opens (Controller type focused); the rest are its states.
+    // Settings: one column of sections (`docs/settings-design.md`). `settings` is what the cog
+    // opens (Controller type focused); the rest are its states.
     ("settings", settings::settings),
     // Permissions: the default (no cog on profiles) and one capability on its own.
     ("settings-off", settings::off),
@@ -155,8 +155,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-update-pulling", settings::update_pulling),
     ("settings-update-downloaded", settings::update_downloaded),
     ("settings-update-failed", settings::update_lookup_failed),
-    // Apps library (apps agent): the stress profile's 12 apps plus every loadable state and a
-    // seeded scrolled grid. `apps-covers` proves the cover-image path with real fixture icons.
+    // Apps library: the stress profile's 12 apps plus every loadable state and a seeded scrolled
+    // grid. `apps-covers` proves the cover-image path with real fixture icons.
     ("apps", apps::stress),
     ("apps-loading", apps::loading),
     ("apps-error", apps::error),
@@ -166,7 +166,7 @@ pub const SCENES: &[Scene] = &[
     ("apps-covers", apps::covers),
     ("apps-sort-scroll", apps::sort_scroll),
     ("apps-sort-action", apps::sort_action),
-    // Dialogs agent: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
+    // Dialogs: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
     ("dialog-app", dialogs::app),
     ("dialog-app-playing", dialogs::app_playing),
     ("dialog-app-missing", dialogs::app_missing),

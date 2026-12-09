@@ -9,7 +9,7 @@ use crate::state::State;
 
 use super::DevScreen;
 
-/// `--scene images`: loaded icons at the Dioxus card sizes, a loading placeholder and the
+/// `--scene images`: loaded icons at the sizes the cards use, a loading placeholder and the
 /// monogram fallback, plus the decoded-bytes footer. Reads fixtures, never the network.
 pub fn scene(s: &mut State) {
     super::show(s, DevScreen::Images);

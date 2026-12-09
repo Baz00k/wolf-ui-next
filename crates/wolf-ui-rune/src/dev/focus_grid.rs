@@ -1,6 +1,5 @@
 //! The `focus-grid` scenes: two header buttons over a wrapped, scrolling grid of cards and an
-//! optional modal dialog, a stand-in for the Dioxus `focus-grid` page. The focus engine's
-//! behaviour tests (`focus/tests.rs`) drive this screen.
+//! optional modal dialog. The focus engine's behaviour tests (`focus/tests.rs`) drive this screen.
 
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
 
@@ -65,7 +64,7 @@ const HAIRLINE: Color = lin(1.0, 1.0, 1.0, 0.06);
 /// First laid-out frame: focus the remembered key or the first focusable. `on_mount` is too
 /// early (no layout yet, so nothing is focusable), and without focus no key reaches `on_key`.
 fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
-    // Dioxus `focus-grid` stand-in for `CardGridViewport`'s `scroll-py-6` at this window size.
+    // The card grid's 24 pt scroll padding at this window size.
     set_scroll_margin(s, "demo/scroll", 24.0);
     // A scene may seed the key it wants on screen; otherwise the first focusable.
     resolve_entry(s, tx, |_| None);
@@ -202,8 +201,8 @@ fn demo_dialog(s: &State) -> Option<El> {
             .fill(DIALOG)
             .border(2.0, ACCENT)
             // An open modal makes its outside ancestors inert, and keys only bubble to allowed
-            // ancestors, so the dialog carries the arrow handler itself. (The real app routes
-            // gamepad input from `App::on_key_capture`, which is outside this scope.)
+            // ancestors, so the dialog carries the arrow handler itself; the root's handler is
+            // outside the modal's scope.
             .on_key(demo_key)
             .modal(true, |s: &mut State| s.dev.focus_grid.dialog = false)
             .child(
