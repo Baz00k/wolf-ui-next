@@ -532,3 +532,35 @@ fn a_seeded_scene_keeps_its_focus_after_the_first_layout() {
         Some("profiles/lobby/fixture-lobby-party")
     );
 }
+
+/// End session with no session to end (no `WOLF_SESSION_ID`): the confirmation stays open with
+/// its inline failure and Retry, and one error toast says so.
+#[test]
+fn ending_a_session_that_cannot_be_ended_reports_it_in_place() {
+    let mut d = Driver::new(Device::Keyboard);
+    d.rt.update(|s, tx| {
+        s.domain.session_id = Err("WOLF_SESSION_ID is not set.".to_owned());
+        crate::focus::focus_key(s, tx, "shell/session");
+    });
+    settle(&mut d.rt);
+    d.key(Key::Enter);
+    assert_eq!(
+        d.rt.state.dialogs.open,
+        Some(Dialog::EndSession { failed: false })
+    );
+    d.expect_focus(crate::dialogs::end_session::CANCEL_KEY, "open End session");
+    d.key(Key::Right);
+    d.expect_focus(crate::dialogs::end_session::CONFIRM_KEY, "Right to End session");
+    d.key(Key::Enter);
+    assert_eq!(
+        d.rt.state.dialogs.open,
+        Some(Dialog::EndSession { failed: true }),
+        "the confirmation stays open and turns into Retry"
+    );
+    assert!(!d.rt.state.domain.stopping_session);
+    assert_eq!(
+        d.rt.state.toasts.messages().len(),
+        1,
+        "one error toast reports the failure"
+    );
+}

@@ -1,10 +1,8 @@
 //! The Moonlight stream session this UI runs inside. Ported from
 //! `crates/wolf-ui/src/domain/session.rs` without Dioxus.
 
-use rune::Tx;
-
+use super::Outcome;
 use crate::state::State;
-use crate::ui::toast::ToastKind;
 
 pub const WOLF_SESSION_ID_ENV: &str = "WOLF_SESSION_ID";
 
@@ -30,21 +28,18 @@ pub fn session_id(s: &State) -> Result<&str, String> {
     }
 }
 
-/// Ends this stream session ("End session" on the profiles screen).
-pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
+/// Ends this stream session ("End session" on the profiles screen). Returns the outcome at once
+/// when there is no session to end; otherwise [`Outcome::SessionStopped`] arrives when Wolf
+/// answers. Does nothing while a stop is already in flight.
+pub fn stop_current_session(s: &mut State) -> Option<Outcome> {
     if s.domain.stopping_session {
-        return;
+        return None;
     }
-    crate::dialogs::end_session::stop_settled(s, true);
-    let Ok(session_id) = session_id(s).map(str::to_string) else {
-        crate::dialogs::end_session::stop_settled(s, false);
-        s.toasts
-            .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);
-        return;
+    let session_id = match session_id(s) {
+        Ok(session_id) => session_id.to_string(),
+        Err(error) => return Some(Outcome::SessionStopped(Err(error))),
     };
-    let Some(api) = s.api.clone() else {
-        return;
-    };
+    let api = s.api.clone()?;
 
     s.domain.stopping_session = true;
     api.run(
@@ -59,21 +54,12 @@ pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
             }
             Ok(())
         },
-        |s, tx, result| {
+        |s, _tx, result| {
             s.domain.stopping_session = false;
-            crate::dialogs::end_session::stop_settled(s, result.is_ok());
-            match result {
-                Ok(()) => tracing::info!("stream session stopped"),
-                Err(error) => {
-                    tracing::warn!(%error, "failed to end session");
-                    s.toasts
-                        .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);
-                }
-            }
-            tx.instant();
-            crate::api::Update::Changed
+            crate::api::Update::Done(Outcome::SessionStopped(result))
         },
     );
+    None
 }
 
 #[cfg(test)]

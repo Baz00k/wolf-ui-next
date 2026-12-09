@@ -151,6 +151,24 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
                 .push(tx, ToastKind::Error, setting.save_error_message(), None);
             true
         }
+        Outcome::SessionStopped(result) => {
+            // A failure keeps the confirmation open with its inline alert and Retry.
+            crate::dialogs::end_session::stop_settled(s, result.is_ok());
+            match result {
+                Ok(()) => tracing::info!("stream session stopped"),
+                Err(error) => {
+                    tracing::warn!(%error, "failed to end session");
+                    s.toasts.push(
+                        tx,
+                        ToastKind::Error,
+                        crate::domain::session::STOP_SESSION_ERROR,
+                        None,
+                    );
+                }
+            }
+            tx.instant();
+            true
+        }
         Outcome::PullFinished {
             kind,
             title,

@@ -88,6 +88,8 @@ pub enum Outcome {
         title: String,
         outcome: PullOutcome,
     },
+    /// The End session request settled (or could not be sent: no session id).
+    SessionStopped(Result<(), String>),
 }
 
 /// All domain data for one app run. The only Dioxus-era context values that survive are these.
@@ -235,7 +237,10 @@ mod tests {
         let update = crate::permissions::Permissions::all().update.unwrap();
         settings::load_wolf_ui_image(&mut s, update);
         settings::update_wolf_ui_image(&mut s, update);
-        session::stop_current_session(&mut s, &mut rune::Tx::default());
+        assert!(
+            session::stop_current_session(&mut s).is_some(),
+            "no session id to stop"
+        );
         events::start_listener(&s);
 
         assert!(s.domain.profiles.is_not_loaded());
