@@ -69,6 +69,7 @@ pub fn start_services(handle: AppHandle<State>) {
         // compositor an extra configure and a full repaint.
         s.api = Some(api);
         crate::domain::on_services_started(s);
+        crate::startup_trace::open_profile(s, tx);
     });
     crate::input::start_gamepad(handle.clone());
     crate::audio::start(handle);
