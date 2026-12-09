@@ -27,8 +27,9 @@
 //!   nothing.
 //! - Mixing happens inside `AudioOutput`'s pull callback, so no extra thread spins while a sound
 //!   plays.
-//! - A failed device open is remembered for the process lifetime (one warning, then silence), so
-//!   an audio-less VM cannot pay the open cost on every keypress.
+//! - A failed device open starts a [`RETRY_AFTER`] cooldown instead of disabling sounds for the
+//!   run: sounds requested during it are dropped without touching the device, and the first one
+//!   after it retries. There is no timer, so an idle launcher still has no thread waking up.
 //!
 //! ## Behaviour
 //!
@@ -39,10 +40,12 @@
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::AppHandle;
-use rune_media::{AudioClip, AudioOutput, AudioOutputSpec, AudioOutputState, SampleFormat};
+use rune_media::{
+    AudioClip, AudioOutput, AudioOutputError, AudioOutputSpec, AudioOutputState, SampleFormat,
+};
 use tracing::{info, warn};
 
 use crate::state::State;
@@ -53,6 +56,11 @@ const CHANNELS: usize = 2;
 
 /// How long the output stream may stay open with no sound before it is closed again.
 const QUIET_AFTER: Duration = Duration::from_secs(2);
+
+/// How long to stay away from the device after a failed open. In a Wolf container PulseAudio or
+/// PipeWire may not be up yet at the first keypress, so a failure is not permanent; retrying too
+/// eagerly would make every keypress pay the open timeout.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 // Per-sound gain, applied once at load so the loudest blip stays well below full scale.
 const NAVIGATE_GAIN: f32 = 0.15;
@@ -161,8 +169,7 @@ fn service_loop(rx: Receiver<Sound>) {
     let sounds = decode_sounds();
     let mixer = Arc::new(Mutex::new(Mixer::new(sounds)));
     let mut output: Option<AudioOutput> = None;
-    // One warning per process if there is no usable device, not one per keypress.
-    let mut device_refused = false;
+    let mut retry = DeviceRetry::default();
 
     loop {
         // With a stream open we wait with a timeout so a quiet UI closes it; with no stream we
@@ -195,24 +202,42 @@ fn service_loop(rx: Receiver<Sound>) {
             },
         };
 
-        if device_refused {
-            continue;
-        }
-
         if output.is_none() {
+            // Drop sounds during the cooldown without opening the device. The clock is only read
+            // here, on a sound, so a quiet launcher never wakes up to retry.
+            let now = Instant::now();
+            if !retry.should_attempt(now) {
+                continue;
+            }
+
             match open_output(&mixer) {
-                Some(out) => {
-                    info!(
-                        backend = ?out.backend(),
-                        sample_rate = out.sample_rate(),
-                        channels = out.channels(),
-                        "UI sound output opened"
-                    );
+                Ok(out) => {
+                    let recovered = retry.record_success();
+                    if recovered {
+                        info!(
+                            backend = ?out.backend(),
+                            sample_rate = out.sample_rate(),
+                            channels = out.channels(),
+                            "UI sound output recovered"
+                        );
+                    } else {
+                        info!(
+                            backend = ?out.backend(),
+                            sample_rate = out.sample_rate(),
+                            channels = out.channels(),
+                            "UI sound output opened"
+                        );
+                    }
                     output = Some(out);
                 }
-                None => {
-                    warn!("no audio output device; UI sounds disabled for this run");
-                    device_refused = true;
+                Err(err) => {
+                    if retry.record_failure(Instant::now()) {
+                        warn!(
+                            error = %err,
+                            retry_after_secs = RETRY_AFTER.as_secs(),
+                            "no audio output device; UI sounds paused, will retry"
+                        );
+                    }
                     continue;
                 }
             }
@@ -228,7 +253,7 @@ fn service_loop(rx: Receiver<Sound>) {
     }
 }
 
-fn open_output(mixer: &Arc<Mutex<Mixer>>) -> Option<AudioOutput> {
+fn open_output(mixer: &Arc<Mutex<Mixer>>) -> Result<AudioOutput, AudioOutputError> {
     let mixer = Arc::clone(mixer);
     let spec = AudioOutputSpec::new(SampleFormat::F32, SAMPLE_RATE, CHANNELS as u16)
         .target_latency(Duration::from_millis(20))
@@ -239,12 +264,38 @@ fn open_output(mixer: &Arc<Mutex<Mixer>>) -> Option<AudioOutput> {
             Err(poisoned) => poisoned.into_inner().render(out),
         });
 
-    match AudioOutput::open(spec) {
-        Ok(output) => Some(output),
-        Err(err) => {
-            warn!(error = %err, "could not open UI sound output");
-            None
-        }
+    AudioOutput::open(spec)
+}
+
+/// Retry policy for an output device that would not open.
+///
+/// A failure starts a [`RETRY_AFTER`] cooldown: sounds requested during it are dropped without
+/// touching the device, and the first sound after it retries. There is no timer; the only clock
+/// reads happen when a sound arrives, so an idle launcher stays parked.
+#[derive(Debug, Default)]
+struct DeviceRetry {
+    retry_at: Option<Instant>,
+    /// Whether the current outage already logged its warning.
+    failing: bool,
+}
+
+impl DeviceRetry {
+    /// Whether an open attempt is due. Does not change any state: asking twice is free.
+    fn should_attempt(&self, now: Instant) -> bool {
+        self.retry_at.is_none_or(|retry_at| now >= retry_at)
+    }
+
+    /// Records a failed open. Returns `true` only for the first failure of a streak, so the
+    /// warning is logged once even if the device stays away across several retries.
+    fn record_failure(&mut self, now: Instant) -> bool {
+        self.retry_at = Some(now + RETRY_AFTER);
+        !std::mem::replace(&mut self.failing, true)
+    }
+
+    /// Records a successful open and clears the cooldown. Returns `true` if it ended a streak.
+    fn record_success(&mut self) -> bool {
+        self.retry_at = None;
+        std::mem::replace(&mut self.failing, false)
     }
 }
 
@@ -466,6 +517,62 @@ mod tests {
         assert!(total >= 480, "played {total} frames");
         assert!(mixer.voices.is_empty(), "voices are released");
         assert_eq!(mixer.render(&mut out), 0, "back to silent");
+    }
+
+    /// Cooldown arithmetic only: these tests never touch a device.
+    #[test]
+    fn device_retry_drops_sounds_for_the_cooldown_then_tries_again() {
+        let mut retry = DeviceRetry::default();
+        let start = Instant::now();
+
+        assert!(retry.should_attempt(start), "the first sound tries at once");
+        assert!(retry.record_failure(start), "the first failure warns");
+
+        let just_before = start + RETRY_AFTER - Duration::from_millis(1);
+        assert!(!retry.should_attempt(just_before), "cooldown drops sounds");
+
+        let due = start + RETRY_AFTER;
+        assert!(
+            retry.should_attempt(due),
+            "the first sound after it retries"
+        );
+        assert!(!retry.record_failure(due), "the same streak stays quiet");
+        assert!(
+            !retry.should_attempt(due + Duration::from_secs(29)),
+            "a failed retry re-arms the cooldown"
+        );
+        assert!(retry.should_attempt(due + RETRY_AFTER));
+    }
+
+    #[test]
+    fn device_retry_warns_once_and_reports_recovery() {
+        let mut retry = DeviceRetry::default();
+        let start = Instant::now();
+
+        assert!(
+            retry.record_failure(start),
+            "first failure of a streak warns"
+        );
+        assert!(
+            !retry.record_failure(start + RETRY_AFTER),
+            "later failures in the streak are silent"
+        );
+        assert!(
+            !retry.should_attempt(start),
+            "still inside the cooldown after a repeat failure"
+        );
+
+        assert!(
+            retry.record_success(),
+            "the open that ends the streak is a recovery"
+        );
+        assert!(!retry.record_success(), "a normal open is not a recovery");
+        assert!(
+            retry.should_attempt(start),
+            "success clears the cooldown for the next sound"
+        );
+
+        assert!(retry.record_failure(start), "a new outage is a new streak");
     }
 
     /// End-to-end: open a real output, mix all three sounds through it, and confirm the device
