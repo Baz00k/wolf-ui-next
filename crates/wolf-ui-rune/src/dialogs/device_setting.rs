@@ -13,7 +13,8 @@ use crate::state::State;
 use crate::theme::{palette, space};
 use crate::ui::dialog::{DialogShell, cancel_button};
 
-use super::action_row;
+use super::{RowState, action_row};
+use crate::ui::interactive::Confirm;
 
 /// Focus key of one choice row.
 pub fn choice_key(choice: DeviceChoice) -> String {
@@ -46,10 +47,13 @@ pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
             action_row(
                 choice_key(choice),
                 &label,
+                // Every choice row picks its value.
+                Confirm::Verb("Select"),
                 check(current),
-                false,
-                false,
-                current,
+                RowState {
+                    autofocus: current,
+                    ..RowState::default()
+                },
                 move |s: &mut State, tx: &mut Tx| pick(s, tx, choice),
             )
             .checked(current),

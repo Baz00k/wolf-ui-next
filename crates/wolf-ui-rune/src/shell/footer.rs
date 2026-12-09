@@ -9,9 +9,10 @@
 //! * an open dialog's scope promises `Cancel "Cancel"`;
 //! * the focused control promises `Accept` with its own action label.
 //!
-//! Here the same list is derived from `State`: the focused control's authored label (captured by
-//! [`crate::focus`] with every element snapshot) replaces the `data-actions` attribute, and the
-//! scopes above are the screen/state checks in [`hints`]. Nothing polls.
+//! Here the same list is derived from `State`: the Confirm verb the focused control declared
+//! ([`crate::ui::interactive::Confirm`], captured by [`crate::focus`] with every element snapshot)
+//! replaces the `data-actions` attribute, and the scopes above are the screen/state checks in
+//! [`hints`]. Nothing polls.
 //!
 //! Geometry is **not** scaled per breakpoint: the Dioxus footer is a fixed 56 pt bar
 //! with 32 pt keycaps and 14 pt mono labels at every window size, and 1:1 fidelity is the point.
@@ -112,7 +113,7 @@ fn hints(s: &State) -> Vec<Hint> {
             label: "Back".to_owned(),
         });
     }
-    if !modal && apps_grid_focused(s) {
+    if !modal && crate::screens::apps::sort_in_scope(s) {
         // `apps.rs` puts `data-scope-actions` on the grid section only: the filter buttons and
         // header controls live in the top-bar scope and show no Sort hint.
         hints.push(Hint {
@@ -121,69 +122,14 @@ fn hints(s: &State) -> Vec<Hint> {
             label: "Sort".to_owned(),
         });
     }
-    if let Some(label) = accept_label(s) {
+    if let Some(label) = s.focus.current().and_then(|key| s.focus.confirm_of(key)) {
         hints.push(Hint {
             key: "shell/footer/select",
             kind: Kind::Confirm,
-            label,
+            label: label.to_owned(),
         });
     }
     hints
-}
-
-/// Whether focus is inside the apps library region, the only screen scope with extra hints.
-fn apps_grid_focused(s: &State) -> bool {
-    let Some(key) = s.focus.current() else {
-        return false;
-    };
-    key.starts_with("apps/card/") || key == "apps/retry"
-}
-
-/// The focused control's Confirm hint label, exactly as the Dioxus `data-actions` attribute would
-/// carry it. `None` when nothing focused has one (the footer then stops at Navigate/Back).
-fn accept_label(s: &State) -> Option<String> {
-    let key = s.focus.current()?;
-    let label = s.focus.label_of(key)?;
-    // Dioxus controls default their `action_label` to "Select" and only some declare their own.
-    // Rune controls always author an accessible label, so the ones that describe their content
-    // there (cards, retry buttons) are mapped back to the shared vocabulary.
-    Some(
-        if label.starts_with("Actions for ") {
-            "Actions"
-        } else if label.starts_with("Play as ")
-            || label.starts_with("Unlock ")
-            || label.starts_with("Join ")
-            || label == "Retry"
-        {
-            "Select"
-        } else if key.starts_with("dialog/device/") && key != "dialog/device/cancel" {
-            // Settings pickers: every choice row picks that value.
-            "Select"
-        } else if label.starts_with("Change ") {
-            // Settings choice rows ("Change controller type") open their picker.
-            "Change"
-        } else if let Some(rest) = label.strip_prefix("Turn ") {
-            // Settings toggles ("Turn off interface sounds"): the verb is the hint.
-            if rest.starts_with("off ") {
-                "Turn off"
-            } else {
-                "Turn on"
-            }
-        } else if label.starts_with("Enter PIN for ") {
-            // Settings pair requests open the PIN pad for that device.
-            "Enter PIN"
-        } else if label == "Updating Wolf UI" || label == "Downloading Wolf UI" {
-            // A running update has nothing to confirm.
-            return None;
-        } else if label == "Update Wolf UI image" {
-            // Dioxus's single update action is `action_label: "Update image"`; the Rune button's
-            // accessible name is longer because it lists other images too.
-            "Update image"
-        } else {
-            return Some(label.to_owned());
-        }
-        .to_owned(),
-    )
 }
 
 fn hint_el(hint: Hint, mode: InputMode) -> El {
@@ -441,6 +387,33 @@ mod tests {
             vec!["Navigate", "Back", "Back"],
             "the focused Back button promises Accept \"Back\" on top of the global Esc Back"
         );
+    }
+
+    /// Dioxus's End session confirm declares `action_label: confirm_label`, so after a failed stop
+    /// Enter promises "Retry". The footer used to map every control labelled "Retry" to "Select"
+    /// (meant for the error states' Retry buttons, which keep Dioxus's default).
+    #[test]
+    fn a_failed_end_session_promises_retry_and_error_retries_promise_select() {
+        let mut rt = runtime(apps());
+        rt.update(|s, tx| {
+            crate::dialogs::open(s, tx, crate::dialogs::Dialog::EndSession { failed: true });
+        });
+        settle(&mut rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session/confirm"));
+        settle(&mut rt);
+        assert_eq!(labels(&rt), vec!["Navigate", "Cancel", "Retry"]);
+
+        let mut rt = runtime(apps());
+        rt.update(|s, _tx| {
+            s.domain.profile_apps.insert(
+                crate::fixtures::STRESS_PROFILE_ID.to_owned(),
+                crate::domain::Loadable::Failed("Apps unavailable".to_owned()),
+            );
+        });
+        settle(&mut rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/retry"));
+        settle(&mut rt);
+        assert_eq!(labels(&rt), vec!["Navigate", "Back", "Sort", "Select"]);
     }
 
     #[test]

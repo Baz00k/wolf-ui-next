@@ -410,7 +410,7 @@ fn wide_rows_under_a_small_control_are_straight_ahead() {
         rect,
         inert: false,
         scroll: None,
-        label: None,
+        confirm: None,
     };
     let items = [
         item("back", [48.0, 40.0, 64.0, 64.0]),

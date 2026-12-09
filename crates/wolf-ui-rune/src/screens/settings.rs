@@ -25,6 +25,7 @@ use crate::permissions::{DeviceGrant, PairingGrant, SoundsGrant};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, space};
 use crate::ui;
+use crate::ui::interactive::Confirm;
 use crate::ui::list::{ListRow, Tone, Trailing};
 
 /// The scroll viewport (shared scroll-into-view margin is registered on it).
@@ -259,6 +260,7 @@ fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     };
     let row = ListRow::new(device_key(setting), setting.title(), width)
         .action_label(format!("Change {}", setting.title().to_lowercase()))
+        .confirm(Confirm::Verb("Change"))
         .trailing(trailing);
     let row = if state.applies_next_session(setting) {
         row.note(NEXT_SESSION_NOTE, Tone::Normal)
@@ -288,6 +290,7 @@ fn sound_section(s: &State, grant: SoundsGrant, width: f32) -> El {
         } else {
             "Turn on interface sounds"
         })
+        .confirm(Confirm::Verb(if on { "Turn off" } else { "Turn on" }))
         .trailing(Trailing::Toggle(on))
         .on_press_tx(move |s: &mut State, _tx: &mut Tx| {
             let on = !s.preferences.values.ui_sounds;
@@ -344,6 +347,7 @@ fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
     let opened = request.clone();
     ListRow::new(pair_key(request), request.client_ip.clone(), width)
         .action_label(format!("Enter PIN for {}", request.client_ip))
+        .confirm(Confirm::Verb("Enter PIN"))
         .trailing(trailing)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             if s.domain.pairing.is_submitting() {

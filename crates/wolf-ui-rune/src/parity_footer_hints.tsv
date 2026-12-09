@@ -105,7 +105,7 @@ footer-nintendo	shell/session	End session
 shell-session-dialog	shell/session/cancel	Cancel
 shell-session-dialog	shell/session/confirm	End session
 shell-session-failed	shell/session/cancel	Cancel
-shell-session-failed	shell/session/confirm	Select
+shell-session-failed	shell/session/confirm	Retry
 interaction-session-pending	(no focusable control)
 interaction-header	apps/card/378473508	Actions
 interaction-header	apps/card/254488297	Actions

@@ -94,9 +94,9 @@ struct FocusItem {
     /// commit clears the flag.
     inert: bool,
     scroll: Option<ScrollTarget>,
-    /// The control's authored label. The footer shows it as the Confirm action hint, standing in
-    /// for the Dioxus `data-actions` attribute.
-    label: Option<String>,
+    /// What Confirm does on the control, as it declared it
+    /// ([`crate::ui::interactive::Confirm`]): the footer's Confirm hint.
+    confirm: Option<String>,
 }
 
 /// One `scroll-animation.js` reveal: the viewport to glide, and where its offsets should end.
@@ -161,13 +161,13 @@ impl FocusState {
             .collect()
     }
 
-    /// The authored label of `key` from the last element snapshot, when it is a current focusable.
-    /// The footer uses it as the Confirm hint (Dioxus reads the same thing from `data-actions`).
-    pub fn label_of(&self, key: &str) -> Option<&str> {
+    /// The Confirm verb `key` declared, from the last element snapshot, when it is a current
+    /// focusable that promises one. The footer's Confirm hint (Dioxus reads `data-actions`).
+    pub fn confirm_of(&self, key: &str) -> Option<&str> {
         self.items
             .iter()
             .find(|item| item.key == key)?
-            .label
+            .confirm
             .as_deref()
     }
 
@@ -287,7 +287,7 @@ impl FocusState {
                 rect: e.rect,
                 inert: e.inert,
                 scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
-                label: e.label.clone(),
+                confirm: e.description.clone(),
             });
         }
         // Adopt focus Rune moved itself (pointer press, Tab traversal) — but a snapshot taken in

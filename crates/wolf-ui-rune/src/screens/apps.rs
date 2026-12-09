@@ -33,13 +33,13 @@ use std::time::Duration;
 
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, WakeKey, col, el, row, text};
 
-use crate::audio::Sound;
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, motion, palette, radius, space};
 use crate::ui::icon::{Icon, icon};
+use crate::ui::interactive::Confirm;
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
 /// The Dioxus `APP_GRID_COLUMNS`: caps a row so the grid stays centered on ultra-wide screens.
@@ -304,6 +304,14 @@ pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
     true
 }
 
+/// Whether focus is in the library grid, the scope that promises the Menu "Sort" hint
+/// (`data-scope-actions` on the Dioxus grid section; the filter and header have none).
+pub fn sort_in_scope(s: &State) -> bool {
+    s.focus
+        .current()
+        .is_some_and(|key| key.starts_with(CARD_PREFIX) || key == "apps/retry")
+}
+
 /// Focus the sort filter, as the Dioxus `Menu` action does: its handler runs
 /// `__wolfUiFocusSelector('#apps-filter button')`, which is the *first* button (Available), not
 /// the one that is currently active. Pressing Confirm there re-sorts the grid to availability
@@ -549,6 +557,8 @@ fn error_body(profile_id: &str, message: String) -> El {
     let profile = profile_id.to_owned();
     let retry = Button::new("Retry")
         .key("apps/retry")
+        // Dioxus's Retry keeps `Button`'s default `action_label`.
+        .confirm(Confirm::Verb("Select"))
         .size(ButtonSize::Lg)
         .on_press(move |s: &mut State| crate::domain::load_apps(s, &profile));
     centered(ui::status_alert(
@@ -652,22 +662,24 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
     let ring_key = key.clone();
     // The ring belongs to the poster, not to the trigger + caption: the poster draws it for this
     // key so the caption stays outside the outline, exactly like Dioxus.
+    // Dioxus `AppCard`: `action_label: "Actions"`.
     ui::interactive::interactive(
-        key,
-        format!("Actions for {}", card.title),
-        ui::interactive::Look::Bare,
-        ui::interactive::Ring::Child,
-        false,
-        Sound::Select,
+        ui::interactive::Control::new(
+            key,
+            format!("Actions for {}", card.title),
+            ui::interactive::Look::Bare,
+            ui::interactive::Ring::Child,
+        )
+        .confirm(ui::interactive::Confirm::Verb("Actions")),
+        move |s: &mut State, tx: &mut Tx| {
+            dialogs::open(s, tx, Dialog::app_actions(profile.clone(), app_id.clone()));
+        },
     )
     .motion(motion::LIFT)
     .w_full()
     // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
     .offset(0.0, lift)
     .press_offset(0.0, 2.0)
-    .chain_on_press_tx(move |s: &mut State, tx: &mut Tx| {
-        dialogs::open(s, tx, Dialog::app_actions(profile.clone(), app_id.clone()));
-    })
     .child(
         col()
             .w_full()

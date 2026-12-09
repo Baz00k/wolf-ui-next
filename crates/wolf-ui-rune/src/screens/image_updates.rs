@@ -16,6 +16,7 @@ use crate::domain::{Loadable, PullOutcome};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
 use crate::ui;
+use crate::ui::interactive::Confirm;
 use crate::ui::list::{ListRow, Tone, Trailing};
 
 /// Focus key of the update row.
@@ -56,6 +57,8 @@ fn update_row(s: &State, grant: UpdateGrant, image: &WolfUiImageState, width: f3
                 kind.progress_label()
             )))
             .action_label(format!("{} Wolf UI", kind.progress_label()))
+            // A running update has nothing to confirm.
+            .confirm(Confirm::Nothing)
             .extra(ui::progress(progress, ui::ProgressTone::Warning))
         }
         None => {

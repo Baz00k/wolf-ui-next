@@ -13,7 +13,8 @@
 
 use rune::{El, Tx, text};
 
-use super::interactive::{Look, Ring, interactive};
+use super::dialog::PointerHost;
+use super::interactive::{Confirm, Control, Look, Ring, interactive, surface};
 use crate::audio::Sound;
 use crate::theme::{palette, radius, space, type_};
 
@@ -75,6 +76,7 @@ pub struct Button {
     font: Option<rune::TextStyle>,
     grow: bool,
     sound: Sound,
+    confirm: Confirm,
 }
 
 impl Button {
@@ -93,6 +95,7 @@ impl Button {
             font: None,
             grow: false,
             sound: Sound::Select,
+            confirm: Confirm::Name,
         }
     }
 
@@ -112,6 +115,13 @@ impl Button {
     /// activation keep their sounds from `input::dispatch`, so this never doubles them.
     pub fn sound(mut self, sound: Sound) -> Self {
         self.sound = sound;
+        self
+    }
+
+    /// What the footer promises Confirm does while this button has focus. Defaults to its
+    /// accessible name ("Start", "Back"); a button whose name is not a verb declares one.
+    pub fn confirm(mut self, confirm: Confirm) -> Self {
+        self.confirm = confirm;
         self
     }
 
@@ -155,8 +165,9 @@ impl Button {
         self
     }
 
-    /// The non-handler half, shared by both endings.
-    fn base(self) -> El {
+    /// Everything but the handler, shared by every ending: `control` turns the button's
+    /// [`Control`] into the element (with or without a press handler).
+    fn finish(self, control: impl FnOnce(Control) -> El) -> El {
         let c = palette();
         let (height, pad, size_font, corner, icon_only) = metrics(self.size);
         let font = self.font.unwrap_or(size_font);
@@ -190,12 +201,17 @@ impl Button {
             .unwrap_or_else(|| self.label.clone());
 
         // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
-        let mut b = interactive(key, label, look, Ring::Control, self.disabled, self.sound)
-            .h(height)
-            .center()
-            .gap(space::S3)
-            .radius(corner)
-            .press_scale(0.97);
+        let mut b = control(
+            Control::new(key, label, look, Ring::Control)
+                .confirm(self.confirm)
+                .disabled(self.disabled)
+                .sound(self.sound),
+        )
+        .h(height)
+        .center()
+        .gap(space::S3)
+        .radius(corner)
+        .press_scale(0.97);
 
         b = if icon_only {
             b.w(height)
@@ -230,19 +246,18 @@ impl Button {
     }
 
     /// Finish with a plain handler (`&mut State`).
-    pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
-        self.base()
-            .chain_on_press_tx(move |s: &mut S, _tx: &mut Tx| f(s))
+    pub fn on_press<S: PointerHost>(self, f: impl Fn(&mut S) + 'static) -> El {
+        self.finish(|control| interactive(control, move |s: &mut S, _tx: &mut Tx| f(s)))
     }
 
     /// Finish with a handler that also gets [`Tx`] (toasts, focus moves, instant commits).
-    pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        self.base().chain_on_press_tx(f)
+    pub fn on_press_tx<S: PointerHost>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        self.finish(|control| interactive(control, f))
     }
 
-    /// Finish a disabled or purely decorative button: no handler, not a Tab stop.
+    /// Finish a disabled or purely decorative button: no handler.
     pub fn build(self) -> El {
-        self.base()
+        self.finish(surface)
     }
 }
 
@@ -256,6 +271,7 @@ mod tests {
         struct S {
             presses: usize,
         }
+        impl crate::ui::dialog::PointerHost for S {}
         fn view(_: &S, _: &mut rune::Cx<S>) -> El {
             Button::new("Play")
                 .key("play")
@@ -330,6 +346,7 @@ mod tests {
         struct S {
             presses: usize,
         }
+        impl crate::ui::dialog::PointerHost for S {}
         fn view(_: &S, _: &mut rune::Cx<S>) -> El {
             Button::new("Play")
                 .key("play")

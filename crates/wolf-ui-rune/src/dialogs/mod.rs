@@ -43,11 +43,11 @@ mod tests;
 
 use rune::{Cx, El, Tx};
 
-use crate::audio::Sound;
 use crate::domain::{AppCardData, LobbyAction};
 use crate::state::State;
 use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{DialogShell, cancel_button};
+use crate::ui::interactive::Confirm;
 use wolf_api::lobbies::Lobby;
 
 /// Which dialog is open, and the state that belongs to it alone (the step on screen, the digits
@@ -426,30 +426,41 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
         .modal(back_press)
 }
 
+/// How a dialog action row is right now.
+#[derive(Clone, Copy, Default)]
+struct RowState {
+    /// Its request is in flight: a spinner replaces the icon.
+    loading: bool,
+    disabled: bool,
+    autofocus: bool,
+}
+
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +
 /// label). The shared Ghost surface rather than [`crate::ui::Button`] because the button
 /// primitive centres its content, while an action menu reads better left-aligned.
 fn action_row(
     key: impl Into<String>,
     label: &str,
+    confirm: Confirm,
     icon: rune::El,
-    loading: bool,
-    disabled: bool,
-    autofocus: bool,
+    state: RowState,
     on_press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    use crate::ui::interactive::{Look, Ring, interactive};
+    use crate::ui::interactive::{Control, Look, Ring, interactive};
     let c = palette();
+    let RowState {
+        loading,
+        disabled,
+        autofocus,
+    } = state;
     // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
     // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The border takes no layout
     // space, so the row's 64 pt height and px-4 text inset stay put.
     let mut row = interactive(
-        key,
-        label.to_owned(),
-        Look::Ghost,
-        Ring::Control,
-        disabled,
-        Sound::Select,
+        Control::new(key, label, Look::Ghost, Ring::Control)
+            .confirm(confirm)
+            .disabled(disabled),
+        on_press,
     )
     .w_full()
     .h(64.0)
@@ -472,5 +483,5 @@ fn action_row(
     if autofocus {
         row = row.autofocus();
     }
-    row.chain_on_press_tx(on_press)
+    row
 }

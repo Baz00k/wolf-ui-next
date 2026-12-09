@@ -1406,14 +1406,9 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
         Some(cards[0].as_str()),
         "the product focus agrees with the drawn ring"
     );
-    let first_label = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(cards[0].as_str()))
-        .and_then(|e| e.label);
     assert_eq!(
-        rt.state.focus.label_of(&cards[0]).map(str::to_owned),
-        first_label,
+        rt.state.focus.confirm_of(&cards[0]),
+        Some("Actions"),
         "the snapshot caught up with the loaded grid: the footer can name the focused card"
     );
 

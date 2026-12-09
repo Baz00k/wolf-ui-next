@@ -14,7 +14,8 @@ use crate::theme::{palette, space};
 use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
-use super::{Dialog, LobbyStep, action_row, back_press, lobby, pin};
+use super::{Dialog, LobbyStep, RowState, action_row, back_press, lobby, pin};
+use crate::ui::interactive::Confirm;
 
 pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -44,10 +45,13 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         action_row(
             focus_key_action(LobbyAction::Join),
             LobbyAction::Join.submit_label(),
+            Confirm::Name,
             action_icon(LobbyAction::Join),
-            pending == Some(LobbyAction::Join),
-            disabled,
-            true,
+            RowState {
+                loading: pending == Some(LobbyAction::Join),
+                disabled,
+                autofocus: true,
+            },
             move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Join),
         )
     };
@@ -56,10 +60,13 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         action_row(
             focus_key_action(LobbyAction::Stop),
             LobbyAction::Stop.submit_label(),
+            Confirm::Name,
             action_icon(LobbyAction::Stop),
-            pending == Some(LobbyAction::Stop),
-            disabled,
-            false,
+            RowState {
+                loading: pending == Some(LobbyAction::Stop),
+                disabled,
+                autofocus: false,
+            },
             move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Stop),
         )
     };

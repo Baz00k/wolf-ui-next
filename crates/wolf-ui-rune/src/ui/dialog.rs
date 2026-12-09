@@ -59,6 +59,10 @@ pub trait PointerHost: 'static {
     fn play_sound(&mut self, _sound: Sound) {}
 }
 
+/// The primitives' own tests run on `()`: no pointer routing, no sound.
+#[cfg(test)]
+impl PointerHost for () {}
+
 /// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers.
 type Back<S> = dyn Fn(&mut S, &mut Tx);
 

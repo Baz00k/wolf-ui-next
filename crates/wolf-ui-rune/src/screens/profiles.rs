@@ -29,6 +29,7 @@ use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::icon::{Icon, icon};
+use crate::ui::interactive::Confirm;
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge_with_icon,
     card_trigger_tx, pulse, skeleton_still, status_alert,
@@ -370,6 +371,8 @@ fn error_alert(title: Option<String>, message: String, action: Option<El>) -> El
 fn retry_button() -> El {
     Button::new("Retry")
         .key(RETRY_KEY)
+        // Dioxus's Retry keeps `Button`'s default `action_label`.
+        .confirm(Confirm::Verb("Select"))
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Lg)
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
