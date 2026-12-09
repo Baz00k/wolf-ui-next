@@ -59,6 +59,10 @@ impl WolfApi {
         endpoints::apps::Apps::new(self)
     }
 
+    pub fn clients(&self) -> endpoints::Clients<'_> {
+        endpoints::clients::Clients::new(self)
+    }
+
     pub fn lobbies(&self) -> endpoints::Lobbies<'_> {
         endpoints::lobbies::Lobbies::new(self)
     }
