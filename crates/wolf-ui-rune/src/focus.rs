@@ -35,11 +35,15 @@
 //!   requests it makes (including `tx.focus`) land in the same commit. So a movement that has
 //!   no snapshot yet resolves in one frame instead of being dropped.
 //! * Rect reads are deferred, so `move_focus` keeps a small snapshot of focusables (key, drawn
-//!   rect, and the offset its nearest scroll viewport needs, refreshed on each focus action and
-//!   by `on_layout` observers on the shell content, dialogs and screen roots) and does the
-//!   neighbour search synchronously. Layout observers fire only when a box moves or resizes, so
-//!   nothing runs per frame and idle cost is zero; a screen switch, dialog open or data load is
-//!   already in the snapshot before the next press instead of being refreshed lazily by it.
+//!   rect, and the offset its nearest scroll viewport needs) and does the neighbour search
+//!   synchronously while that snapshot describes the frame on screen. `on_layout` observers on
+//!   the shell content, dialogs and screen roots refresh it when a box moves or resizes, so a
+//!   screen switch or dialog open is in the snapshot before the next press. A snapshot is only
+//!   trusted until the next view commit: a commit can add, enable or re-order controls without
+//!   moving any observed box (a section loading into same-height placeholder rows, a keypad's
+//!   submit enabling, a grid re-sorting in place). Input after such a commit resolves from one
+//!   deferred read of the presented frame, in the same frame, instead. Nothing runs per frame
+//!   and idle cost is zero: the commit only bumps a counter.
 //! * `Tx::scroll_to_glide(viewport, x, y, ScrollGlide::new().spring(motion::SCROLL).pre_jump(false))`
 //!   animates the reveal. Rune's own `scroll_into_view` computes the same nearest placement but
 //!   lands at once, so the snapshot precomputes the target and glides it on a 220 ms
@@ -161,6 +165,9 @@ pub struct FocusState {
     /// change that asked has not committed: Rune's focus and any element read still describe the
     /// frame before the ask.
     asked_in: u64,
+    /// `commits` when `items` was read. A later commit may have added, enabled or re-ordered
+    /// controls without moving a box, so the snapshot is only trusted while this is current.
+    stored_in: u64,
     /// Last focused key per screen (each profile's library has its own), so Back restores focus.
     remembered: HashMap<Screen, String>,
     /// Focusable rects from the last snapshot, in tree order.
@@ -177,6 +184,10 @@ pub struct FocusState {
     /// Confirm must produce exactly one, on every screen and inside dialogs.
     #[cfg(test)]
     pub activations: u64,
+    /// How many element reads were stored into the snapshot. A test seam: an idle screen reads
+    /// nothing, and a press reads at most once.
+    #[cfg(test)]
+    pub stores: u64,
 }
 
 impl FocusState {
@@ -367,6 +378,22 @@ impl FocusState {
             }
         }
         self.snapped = true;
+        self.stored_in = self.commits.get();
+        #[cfg(test)]
+        {
+            self.stores += 1;
+        }
+    }
+
+    /// View commits built so far (a test seam for idle checks).
+    #[cfg(test)]
+    pub fn commits(&self) -> u64 {
+        self.commits.get()
+    }
+
+    /// Whether the snapshot describes the frame on screen: read, and no view commit since.
+    fn fresh(&self) -> bool {
+        self.snapped && self.stored_in == self.commits.get()
     }
 
     fn has(&self, key: &str, allow_inert: bool) -> bool {
@@ -398,34 +425,32 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
     s.focus.reconcile(tx);
     let origin = s.focus.origin(tx);
 
-    if let Some(origin) = origin {
+    if let Some(origin) = &origin {
         let allow_inert = !modal_open(s);
-        if s.focus.snapped && s.focus.has(&origin, allow_inert) {
-            let target = nearest(&s.focus.items, &origin, dir, allow_inert).map(str::to_owned);
-            match target {
+        if s.focus.fresh() && s.focus.has(origin, allow_inert) {
+            return match nearest(&s.focus.items, origin, dir, allow_inert).map(str::to_owned) {
                 Some(key) => {
                     land(s, tx, key);
-                    refresh(s, tx);
-                    return true;
+                    true
                 }
-                None => {
-                    refresh(s, tx);
-                    return false;
-                }
-            }
+                None => false,
+            };
         }
     }
 
-    // No usable snapshot yet (first input after a rebuild, or focus is on a key that no longer
-    // exists): resolve after this change's layout, then move in the same frame.
+    // No snapshot of the frame on screen (a commit since the last read, or focus is on a key the
+    // snapshot does not have): read the presented frame after this handler, then move in the
+    // same frame.
     read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
         s.focus.store(&s.screen, elements);
         let allow_inert = !modal_open(s);
-        let origin = s
-            .focus
-            .current
-            .clone()
-            .filter(|k| s.focus.has(k, allow_inert));
+        // The origin as of the press, else whatever the read adopted from Rune.
+        let origin = origin.filter(|k| s.focus.has(k, allow_inert)).or_else(|| {
+            s.focus
+                .current
+                .clone()
+                .filter(|k| s.focus.has(k, allow_inert))
+        });
         let target = match origin {
             Some(origin) => nearest(&s.focus.items, &origin, dir, allow_inert).map(str::to_owned),
             None => s.focus.first(allow_inert),
@@ -752,7 +777,7 @@ pub fn forget_screen(s: &mut State) {
 /// Falls back to the host's first candidate when the key is not shown.
 pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    if s.focus.snapped && s.focus.has(&key, !modal_open(s)) {
+    if s.focus.fresh() && s.focus.has(&key, !modal_open(s)) {
         land(s, tx, key);
         return;
     }
@@ -787,36 +812,16 @@ pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     tx.focus_when_shown(key, true);
 }
 
-/// Move focus to `key` after a change that re-ordered keyed controls without moving any box (a
-/// card grid being sorted), and rebuild the geometry snapshot from the new order. Returns nothing:
-/// the screen brings the view back to its own anchor (the grid asks for offset 0).
+/// Move focus to `key` after a change that re-orders keyed controls without moving any box (a
+/// card grid being sorted). Returns nothing: the screen brings the view back to its own anchor
+/// (the grid asks for offset 0).
 ///
 /// [`focus_key`] would reveal `key` from the snapshot taken *before* the re-order, which still
-/// describes where that control sat in the old order. Worse, when the snapshot does not contain
-/// `key` at all (a library that landed after the skeleton left the snapshot describing the
-/// skeleton), `focus_key` defers the reveal until after the handler: its scroll glide is queued
-/// after the screen's own `scroll_to_instant`, so the grid travels to the card's old position —
-/// typically the bottom of the list. This asks for the focus without any reveal, drops the stale
-/// rects, and reads the new order from the commit this change produces.
-///
-/// A keyed re-order moves no box, so no `on_layout` observer fires and the next arrow press would
-/// otherwise move from the old order's geometry.
+/// describes where that control sat in the old order, so its scroll glide would travel to the
+/// card's old position (typically the bottom of the list). This asks for the focus without any
+/// reveal; the re-order's commit retires the old snapshot, so the next arrow reads the new order.
 pub fn request_after_reorder(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     request_when_shown(s, tx, key);
-    refresh_after_commit(s, tx);
-}
-
-/// Drop the current geometry and read it again on the next frame, once the change that asked has
-/// committed and laid out. `Tx::read_elements` runs before this change's view commit, so a read
-/// taken now still describes the layout being replaced; a read queued *from* a read is deferred to
-/// the next frame (`Tx::read_elements` document), which is where the new order exists.
-fn refresh_after_commit(s: &mut State, tx: &mut Tx) {
-    s.focus.invalidate();
-    read_elements_on_screen(s, tx, |s, _elements, tx| {
-        read_elements_on_screen(s, tx, |s, elements, _tx| {
-            s.focus.store(&s.screen, elements);
-        });
-    });
 }
 
 /// The 4 pt lift a focused card takes. Views add it with `El::offset(0.0, focus_lift(s, key))`,
@@ -1103,7 +1108,7 @@ fn nearest<'a>(
 ) -> Option<&'a str> {
     let origin_rect = items.iter().find(|i| i.key == origin)?.rect;
     let pick = |max_angle: f32| {
-        let mut best: Option<(f32, &str)> = None;
+        let mut best: Option<(f32, f32, &str)> = None;
         for item in items {
             if item.key == origin || (item.inert && !allow_inert) {
                 continue;
@@ -1111,16 +1116,50 @@ fn nearest<'a>(
             let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {
                 continue;
             };
-            if best.is_none_or(|(b, _)| score < b) {
-                best = Some((score, item.key.as_str()));
+            let drift = center_drift(dir, origin_rect, item.rect);
+            if best.is_none_or(|(b, b_drift, _)| better(score, drift, b, b_drift)) {
+                best = Some((score, drift, item.key.as_str()));
             }
         }
         best
     };
     pick(MAX_NAVIGATION_ANGLE)
         .or_else(|| pick(MAX_REGION_FALLBACK_ANGLE))
-        .map(|(_, key)| key)
+        .map(|(_, _, key)| key)
+}
+
+/// Half a point: scores and drifts closer than this are the same distance on screen.
+const TIE: f32 = 0.5;
+
+/// Whether a candidate at (`score`, `drift`) beats the best so far, visited in tree order.
+///
+/// The lower score wins. Two controls that both count as straight ahead (they share the
+/// origin's span, [`direction_delta`]) score the same, and the one whose centre lines up better
+/// wins: Up from a keypad's Cancel reaches the key above it, not the one beside that. A control
+/// centred over a pair (a keypad's middle key over Cancel | Pair) is a true tie, and the later
+/// control in reading order wins: a dialog's footer reads secondary then primary, so Down from
+/// the last digit continues to the dialog's action.
+fn better(score: f32, drift: f32, best: f32, best_drift: f32) -> bool {
+    if (score - best).abs() > TIE {
+        score < best
+    } else if (drift - best_drift).abs() > TIE {
+        drift < best_drift
+    } else {
+        true
+    }
+}
+
+/// How far `cand`'s centre sits off `current`'s, across the direction of travel.
+fn center_drift(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> f32 {
+    let (cx, cy) = center(current);
+    let (nx, ny) = center(cand);
+    match dir {
+        NavDirection::Up | NavDirection::Down => (nx - cx).abs(),
+        NavDirection::Left | NavDirection::Right => (ny - cy).abs(),
+    }
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wiring_tests;

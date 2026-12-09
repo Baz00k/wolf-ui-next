@@ -1,0 +1,337 @@
+//! Focus through the production wiring (`crate::app(crate::spec(..))`: root view, poll hook,
+//! key capture) when the focusable set changes under it: async loads, a control enabling, a
+//! re-sort, a control disappearing, a dialog over the screen.
+
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+use crate::api::{Update, commit};
+use crate::dev::fixtures;
+use crate::dialogs::Dialog;
+use crate::input::{Action, dispatch};
+use crate::permissions::{Capability, Permissions};
+use crate::screens::settings::{SOUNDS_KEY, device_key, pair_key};
+use crate::state::{Screen, State};
+
+const TV: (f32, f32) = (1920.0, 1080.0);
+
+fn fixture_state() -> State {
+    let mut s = State::default();
+    fixtures::fill(&mut s);
+    s.images.fixtures = true;
+    s.domain.pulls = Default::default();
+    s
+}
+
+fn runtime(init: fn() -> State) -> Runtime<State> {
+    runtime_at(TV, init)
+}
+
+fn runtime_at(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
+    let mut rt = crate::app(crate::spec(size, init)).headless_runtime(size, Env::new(true, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+/// A gamepad press: the gamepad thread calls `input::dispatch` directly.
+fn pad(rt: &mut Runtime<State>, action: Action) {
+    rt.update(move |s, tx| {
+        dispatch(s, tx, action);
+    });
+    settle(rt);
+}
+
+/// The control Rune draws focused.
+fn focused(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
+}
+
+/// Rune's focus and the product's focus agree, and name `key`.
+#[track_caller]
+fn assert_focus(rt: &Runtime<State>, key: &str, why: &str) {
+    assert_eq!(focused(rt).as_deref(), Some(key), "Rune focus: {why}");
+    assert_eq!(rt.state.focus.current(), Some(key), "product focus: {why}");
+}
+
+/// A background result applied the way `Api::run` applies it.
+fn land(rt: &mut Runtime<State>, apply: impl FnOnce(&mut State) -> Update + 'static) {
+    rt.update(move |s, tx| {
+        let update = apply(s);
+        commit(s, tx, update);
+    });
+    settle(rt);
+}
+
+fn navigate(rt: &mut Runtime<State>, to: Screen) {
+    rt.update(move |s, tx| crate::screens::navigate(s, tx, to));
+    settle(rt);
+}
+
+// --- #1: the snapshot after a commit that changes the focusable set ---
+
+/// Settings before any section loaded: device, pairing and update still loading.
+fn settings_loading() -> State {
+    let mut s = fixture_state();
+    s.domain.permissions = Permissions::all();
+    s.domain.device = Default::default();
+    s.domain.pairing = Default::default();
+    s.domain.wolf_ui_image = Default::default();
+    s
+}
+
+fn land_settings_sections(rt: &mut Runtime<State>) {
+    land(rt, |s| {
+        s.domain
+            .device
+            .data
+            .set_ready(crate::domain::device::Device::Streaming(fixtures::device()));
+        s.domain
+            .pairing
+            .requests
+            .data
+            .set_ready(fixtures::pair_requests());
+        s.domain
+            .wolf_ui_image
+            .data
+            .set_ready(fixtures::wolf_ui_image());
+        Update::Changed
+    });
+}
+
+#[test]
+fn settings_rows_that_load_after_entry_are_one_press_away() {
+    let mut rt = runtime(settings_loading);
+    navigate(&mut rt, Screen::Settings);
+    assert_focus(
+        &rt,
+        SOUNDS_KEY,
+        "sounds is the first row that can act while loading",
+    );
+
+    land_settings_sections(&mut rt);
+    // The user moved on to sounds before the device loaded: focus stays where it is.
+    assert_focus(
+        &rt,
+        SOUNDS_KEY,
+        "a section landing does not steal placed focus",
+    );
+
+    key(&mut rt, Key::Up);
+    assert_focus(
+        &rt,
+        &device_key(crate::domain::device::DeviceSetting::Scroll),
+        "Up reaches the device row that loaded above",
+    );
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    assert_focus(
+        &rt,
+        &pair_key(&fixtures::pair_requests()[0]),
+        "Down reaches the pair request that loaded below",
+    );
+    key(&mut rt, Key::Down);
+    assert_focus(
+        &rt,
+        crate::screens::image_updates::UPDATE_KEY,
+        "Down reaches the update row that loaded below",
+    );
+}
+
+/// Digits 2-5-8-0 on the pairing pad, then Down from 0 must reach the submit button that the
+/// last digit enabled.
+#[test]
+fn down_from_the_last_digit_reaches_the_submit_it_enabled() {
+    let mut rt = runtime(|| {
+        let mut s = fixture_state();
+        s.domain.permissions = Permissions::only(&[Capability::Pairing]);
+        s
+    });
+    navigate(&mut rt, Screen::Settings);
+    pad(&mut rt, Action::Confirm);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::PairDevice { .. })
+    ));
+    pad(&mut rt, Action::Right);
+    pad(&mut rt, Action::Confirm);
+    for _ in 0..3 {
+        pad(&mut rt, Action::Down);
+        pad(&mut rt, Action::Confirm);
+    }
+    assert_eq!(rt.state.dialogs.pin(), vec![2, 5, 8, 0]);
+    pad(&mut rt, Action::Down);
+    assert_focus(&rt, "dialog-pin-submit", "Down from 0 reaches Pair");
+    // Both footer buttons sit under the keypad's middle column; Up goes to the key that lines up.
+    pad(&mut rt, Action::Up);
+    assert_focus(
+        &rt,
+        "dialog-pin-clear",
+        "Up from Pair reaches the key above it",
+    );
+}
+
+/// The stress library's missing-image app moves up when its download finishes (Available
+/// order): arrows then move by the new order, not the old one.
+#[test]
+fn arrows_follow_a_library_that_re_sorted_in_place() {
+    let mut rt = runtime(fixture_state);
+    let stress = fixtures::STRESS_PROFILE_ID;
+    navigate(
+        &mut rt,
+        Screen::ProfileApps {
+            profile_id: stress.to_string(),
+        },
+    );
+    let order = |s: &State| -> Vec<String> {
+        crate::screens::apps::cards_for(s, stress, s.domain.apps_ready(stress).unwrap())
+            .iter()
+            .map(crate::screens::apps::card_key)
+            .collect()
+    };
+    let before = order(&rt.state);
+    let moved = |a: &[String], b: &[String]| {
+        b.iter()
+            .position(|key| a.iter().position(|k| k == key) != b.iter().position(|k| k == key))
+    };
+
+    // Park focus above where the downloaded app will land: that card does not move.
+    let mut probe = State::default();
+    std::mem::swap(&mut probe.domain, &mut rt.state.domain);
+    let preview = {
+        probe
+            .domain
+            .pulls
+            .start(fixtures::MISSING_IMAGE, crate::domain::PullKind::Download);
+        probe.domain.pulls.finish(
+            fixtures::MISSING_IMAGE,
+            crate::domain::PullOutcome::Downloaded,
+        );
+        probe.domain.apps_revision = probe.domain.apps_revision.wrapping_add(1);
+        let after = order(&probe);
+        probe.domain.pulls = Default::default();
+        after
+    };
+    std::mem::swap(&mut probe.domain, &mut rt.state.domain);
+    let landing = moved(&before, &preview).expect("the download moves a card");
+    let top = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect[1])
+    };
+    // Cells, not cards: the focused card is lifted off its row.
+    let columns = (0..before.len())
+        .take_while(|index| top(&rt, &format!("apps/cell/{index}")) == top(&rt, "apps/cell/0"))
+        .count();
+    assert!(landing >= columns, "a card stays put above: {preview:?}");
+    let above = preview[landing - columns].clone();
+    rt.update({
+        let above = above.clone();
+        move |s, tx| crate::focus::focus_key(s, tx, above)
+    });
+    settle(&mut rt);
+    assert_focus(&rt, &above, "parked on the card above the landing spot");
+
+    land(&mut rt, |s| {
+        s.domain
+            .pulls
+            .start(fixtures::MISSING_IMAGE, crate::domain::PullKind::Download);
+        s.domain.pulls.finish(
+            fixtures::MISSING_IMAGE,
+            crate::domain::PullOutcome::Downloaded,
+        );
+        s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
+        Update::Done(crate::domain::Outcome::PullFinished {
+            kind: crate::domain::PullKind::Download,
+            title: "Missing".to_string(),
+            outcome: crate::domain::PullOutcome::Downloaded,
+        })
+    });
+    let after = order(&rt.state);
+    assert_eq!(after, preview, "the download re-sorted the library");
+    assert_ne!(before[landing], after[landing]);
+
+    key(&mut rt, Key::Down);
+    assert_focus(
+        &rt,
+        &after[landing],
+        "Down moves to the card now below, not the one that sat there before",
+    );
+}
+
+// --- #1: what the fresh-snapshot rule costs ---
+
+/// After settling, 120 idle frames draw nothing, build no view and read no elements.
+#[track_caller]
+fn assert_idle(rt: &mut Runtime<State>, where_: &str) {
+    settle(rt);
+    let commits = rt.state.focus.commits();
+    let stores = rt.state.focus.stores;
+    for i in 0..120 {
+        assert!(!rt.frame(1.0 / 60.0), "{where_}: idle frame {i} drew");
+    }
+    assert_eq!(rt.state.focus.commits(), commits, "{where_}: no view built");
+    assert_eq!(rt.state.focus.stores, stores, "{where_}: no element read");
+}
+
+#[test]
+fn idle_screens_and_dialogs_read_nothing() {
+    let mut rt = runtime(fixture_state);
+    assert_idle(&mut rt, "profiles");
+    pad(&mut rt, Action::Confirm);
+    assert_idle(&mut rt, "alice's apps");
+    pad(&mut rt, Action::Confirm);
+    assert!(rt.state.dialogs.open.is_some());
+    assert_idle(&mut rt, "app dialog");
+    pad(&mut rt, Action::Back);
+    assert!(rt.state.dialogs.open.is_none());
+    assert_idle(&mut rt, "after the dialog returned focus");
+    let mut rt = runtime(|| {
+        let mut s = fixture_state();
+        s.domain.permissions = Permissions::all();
+        s
+    });
+    navigate(&mut rt, Screen::Settings);
+    assert_idle(&mut rt, "settings");
+}
+
+#[test]
+fn a_press_reads_the_frame_at_most_once() {
+    let mut rt = runtime(fixture_state);
+    pad(&mut rt, Action::Confirm);
+    for (action, why) in [
+        (Action::Right, "move"),
+        (Action::Down, "move"),
+        (Action::Up, "move"),
+        (Action::Left, "move"),
+        (Action::Left, "edge"),
+    ] {
+        let stores = rt.state.focus.stores;
+        rt.update(move |s, tx| {
+            dispatch(s, tx, action);
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state.focus.stores - stores <= 1,
+            "{action:?} ({why}) read {} times",
+            rt.state.focus.stores - stores
+        );
+        settle(&mut rt);
+    }
+}

@@ -606,9 +606,6 @@ fn type_pin_with_the_dpad(rt: &mut Runtime<State>) {
     }
     assert_eq!(rt.state.dialogs.pin(), vec![2, 5, 8, 0]);
     gamepad(rt, Action::Down);
-    if focused(rt).as_deref() != Some("dialog-pin-submit") {
-        gamepad(rt, Action::Right);
-    }
     assert_eq!(focused(rt).as_deref(), Some("dialog-pin-submit"));
 }
 
