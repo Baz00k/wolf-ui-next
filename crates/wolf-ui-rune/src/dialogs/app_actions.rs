@@ -17,10 +17,7 @@ use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
-use super::{
-    AppStep, Dialog, action_row, app_card, back_press, close, icon_coop, icon_ready, icon_stop,
-    icon_update, pin,
-};
+use super::{AppStep, Dialog, action_row, app_card, back_press, close, pin};
 
 /// "No PIN": where "Protect lobby?" opens, and where its keypad backs out to.
 const PROTECT_NO: &str = "dialog/protect/no";
@@ -252,12 +249,14 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
+    // Dioxus `text-emerald-400`, `text-blue-400`, `text-red-400`, `text-yellow-300`.
+    let c = palette();
     let (mark, color) = match action {
-        AppAction::Start | AppAction::Connect => (Icon::Play, icon_ready()),
-        AppAction::StartCoop => (Icon::UserGroup, icon_coop()),
-        AppAction::Stop => (Icon::Stop, icon_stop()),
-        AppAction::CheckUpdate => (Icon::Refresh, icon_update()),
-        AppAction::Download => (Icon::Download, icon_update()),
+        AppAction::Start | AppAction::Connect => (Icon::Play, c.success_dot),
+        AppAction::StartCoop => (Icon::UserGroup, c.info_text),
+        AppAction::Stop => (Icon::Stop, c.error_text),
+        AppAction::CheckUpdate => (Icon::Refresh, c.warning_text),
+        AppAction::Download => (Icon::Download, c.warning_text),
     };
     icon(mark, 20.0, color)
 }

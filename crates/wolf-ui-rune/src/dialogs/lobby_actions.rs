@@ -10,11 +10,11 @@ use wolf_api::lobbies::Lobby;
 
 use crate::domain::LobbyAction;
 use crate::state::State;
-use crate::theme::space;
+use crate::theme::{palette, space};
 use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
-use super::{Dialog, LobbyStep, action_row, back_press, icon_ready, icon_stop, lobby, pin};
+use super::{Dialog, LobbyStep, action_row, back_press, lobby, pin};
 
 pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -192,8 +192,8 @@ pub(super) fn focus_key_action(action: LobbyAction) -> String {
 
 fn action_icon(action: LobbyAction) -> El {
     let (mark, color) = match action {
-        LobbyAction::Join => (Icon::Play, icon_ready()),
-        LobbyAction::Stop => (Icon::Stop, icon_stop()),
+        LobbyAction::Join => (Icon::Play, palette().success_dot),
+        LobbyAction::Stop => (Icon::Stop, palette().error_text),
     };
     icon(mark, 20.0, color)
 }

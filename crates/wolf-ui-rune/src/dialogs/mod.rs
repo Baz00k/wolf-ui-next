@@ -50,23 +50,6 @@ use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{DialogShell, cancel_button};
 use wolf_api::lobbies::Lobby;
 
-/// Dioxus icon colours from `app_action_dialog.rs` / `lobby_action_dialog.rs`
-/// (`text-emerald-400`, `text-blue-400`, `text-red-400`, `text-yellow-300`). Rune's palette
-/// stops at emerald-300 / yellow values, so these four Tailwind v4 colours live here with the
-/// actions that use them.
-pub(crate) fn icon_ready() -> rune::Color {
-    rune::oklch(0.765, 0.177, 163.223)
-}
-pub(crate) fn icon_coop() -> rune::Color {
-    rune::oklch(0.707, 0.165, 254.624)
-}
-pub(crate) fn icon_stop() -> rune::Color {
-    rune::oklch(0.704, 0.191, 22.216)
-}
-pub(crate) fn icon_update() -> rune::Color {
-    rune::oklch(0.905, 0.182, 98.111)
-}
-
 /// Which dialog is open, and the state that belongs to it alone (the step on screen, the digits
 /// typed so far). Dialogs look up their data in `s.domain` by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
