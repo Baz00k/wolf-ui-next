@@ -22,21 +22,7 @@ pub struct WolfUiImageState {
 }
 
 pub fn auto_update_enabled() -> bool {
-    env_flag(AUTO_UPDATE_ENV, false)
-}
-
-fn env_flag(key: &str, default: bool) -> bool {
-    std::env::var(key)
-        .map(|value| parse_env_flag(&value))
-        .unwrap_or(default)
-}
-
-/// `1`, `true`, `yes` and `on` (any case) are true; anything else is false.
-pub(crate) fn parse_env_flag(value: &str) -> bool {
-    matches!(
-        value.to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
+    crate::env::flag(AUTO_UPDATE_ENV, false)
 }
 
 /// Find the Wolf UI app in Wolf, work out its image, and check whether that image is present.
@@ -217,22 +203,8 @@ mod tests {
 
     #[test]
     fn env_flag_uses_default_when_unset() {
-        assert!(!env_flag("WOLF_UI_TEST_FLAG_MISSING", false));
-        assert!(env_flag("WOLF_UI_TEST_FLAG_MISSING", true));
-    }
-
-    #[test]
-    fn env_flag_parses_truthy_values() {
-        for value in ["1", "true", "TRUE", "Yes", "on"] {
-            assert!(parse_env_flag(value), "{value} should be true");
-        }
-    }
-
-    #[test]
-    fn env_flag_parses_other_values_as_false() {
-        for value in ["0", "false", "off", ""] {
-            assert!(!parse_env_flag(value), "{value} should be false");
-        }
+        assert!(!crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", false));
+        assert!(crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", true));
     }
 
     #[test]

@@ -4,6 +4,7 @@ mod api;
 mod audio;
 mod dialogs;
 mod domain;
+mod env;
 mod fixtures;
 mod focus;
 mod image_cache;

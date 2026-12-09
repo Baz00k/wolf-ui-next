@@ -32,11 +32,17 @@ pub fn open_profile(s: &mut crate::state::State, tx: &mut rune::Tx) {
     crate::screens::navigate(s, tx, crate::state::Screen::ProfileApps { profile_id });
 }
 
+/// `WOLF_UI_STARTUP_TRACE`'s delay. Anything that is not a finite, non-negative number of
+/// seconds (`-1`, `NaN`, `inf`, `soon`) leaves tracing off instead of panicking the trace thread.
+fn parse_delay(value: &str) -> Option<Duration> {
+    Duration::try_from_secs_f64(value.trim().parse().ok()?).ok()
+}
+
 /// Call first thing in `main`.
 pub fn start() {
     let Some(after) = std::env::var("WOLF_UI_STARTUP_TRACE")
         .ok()
-        .and_then(|v| v.parse::<f64>().ok())
+        .and_then(|v| parse_delay(&v))
     else {
         return;
     };
@@ -52,7 +58,7 @@ pub fn start() {
     let _ = std::thread::Builder::new()
         .name("startup-trace".into())
         .spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(after));
+            std::thread::sleep(after);
             let mut lines = format!(
                 "STARTUP_TRACE main_wall_ns={} process_age_at_main_ms={:.1}\n",
                 wall.as_nanos(),
@@ -77,4 +83,18 @@ pub fn start() {
 /// Records an app step in the same timeline (no-op cost when tracing is off: one lock, once).
 pub fn mark(name: &'static str) {
     rune::marks::mark(name);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_finite_non_negative_delays_turn_tracing_on() {
+        assert_eq!(parse_delay("2.5"), Some(Duration::from_millis(2500)));
+        assert_eq!(parse_delay(" 0 "), Some(Duration::ZERO));
+        for bad in ["-1", "NaN", "inf", "-inf", "1e400", "soon", ""] {
+            assert_eq!(parse_delay(bad), None, "{bad:?}");
+        }
+    }
 }
