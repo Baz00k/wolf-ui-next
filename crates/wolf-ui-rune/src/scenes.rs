@@ -70,6 +70,26 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.shell.session_focus_pending = true;
         s.focus.seed("shell/session/cancel");
     }),
+    // Interaction proof (hover = focus, pending dialogs). The End session confirmation while
+    // its stop request is in flight: both buttons are disabled (no focus look) and only the
+    // spinner says something is happening.
+    ("interaction-session-pending", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+        };
+        s.shell.session_dialog = true;
+        s.shell.session_opener = Some("shell/session".to_owned());
+        s.domain.stopping_session = true;
+    }),
+    // Alice's library. Replay `ArrowUp` (keyboard focus on the header Back button) or a pointer
+    // move onto `shell/back` over this scene to compare the focused look with the hovered one.
+    ("interaction-header", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+        };
+    }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.
     ("fixtures-dump", fixtures::scene_fixtures_dump),
     ("fixtures-profiles", fixtures::scene_profiles),
