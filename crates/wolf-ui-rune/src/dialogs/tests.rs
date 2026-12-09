@@ -11,6 +11,7 @@ use crate::theme::palette;
 use crate::ui::{Button, ButtonVariant};
 
 use super::*;
+use crate::domain::apps::AppFilter;
 
 const SIZE: (f32, f32) = (1000.0, 700.0);
 const OPENER: &str = "apps/card/steam";
@@ -43,25 +44,62 @@ fn host_view(s: &State, cx: &mut Cx<State>) -> El {
     root
 }
 
+/// The host as `main.rs` installs it: `input::track_root` around the view and the window-wide
+/// key hooks, so Escape, Enter, digits and the mouse's back button take their production path.
+fn wired_view(s: &State, cx: &mut Cx<State>) -> El {
+    crate::input::track_root(host_view(s, cx))
+}
+
+fn wired_app() -> rune::App<State> {
+    rune::App::new(rune::AppSpec::new(
+        "dialogs-test",
+        SIZE,
+        State::default,
+        wired_view,
+    ))
+    .on_key_capture(crate::input::on_key_capture)
+    .on_key_up_capture(crate::input::on_key_up_capture)
+}
+
 fn runtime(state: State) -> Runtime<State> {
-    let mut rt = Runtime::new(state, host_view, SIZE, Env::new(true, 1.0));
+    let mut rt = wired_app().headless_runtime(SIZE, Env::new(true, 1.0));
+    rt.state = state;
     rt.frame(0.0);
     rt
 }
 
+/// [`runtime`] with a live API handle, for presses whose domain action marks itself pending
+/// synchronously and runs the request off the UI thread.
+fn runtime_with_api(state: State) -> Runtime<State> {
+    let app = wired_app();
+    let handle = app.handle();
+    let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
+    rt.state = state;
+    rt.frame(0.0);
+    rt.update(move |s, tx| {
+        s.api = Some(crate::api::Api::start(handle.clone()));
+        tx.instant();
+    });
+    rt.frame(0.0);
+    rt
+}
+
+/// One key press through the app's key hook. Confirm presses the focused control with a
+/// synthesised key that Rune delivers on the next frame, hence two frames.
 fn key(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent {
         key,
         mods: Mods::default(),
     });
     rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
 }
 
 fn app_dialog() -> Dialog {
-    Dialog::AppActions {
-        profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-        app_id: "254488297".to_string(),
-    }
+    Dialog::app_actions(
+        fixtures::ALICE_PROFILE_ID.to_string(),
+        "254488297".to_string(),
+    )
 }
 
 fn focused(rt: &Runtime<State>, key_name: &str) -> bool {
@@ -112,9 +150,7 @@ fn escape_closes_and_restores_the_opener() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -202,9 +238,7 @@ fn profile_pin_accepts_keyboard_digits_and_navigates() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -212,9 +246,9 @@ fn profile_pin_accepts_keyboard_digits_and_navigates() {
     for digit in ["1", "2", "3", "4"] {
         key(&mut rt, Key::Text(digit.to_string()));
     }
-    assert_eq!(rt.state.dialogs.pin, vec![1, 2, 3, 4]);
+    assert_eq!(rt.state.dialogs.pin(), vec![1, 2, 3, 4]);
 
-    rt.update(|_, tx| tx.focus("dialog-pin-submit", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
 
@@ -240,9 +274,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -250,7 +282,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
     for _ in 0..4 {
         key(&mut rt, Key::Text("9".to_string()));
     }
-    rt.update(|_, tx| tx.focus("dialog-pin-submit", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
 
@@ -279,22 +311,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
 fn start_on_an_app_calls_run_app_action() {
     // The domain action needs an API handle (it sets `pending_app_action` synchronously and runs
     // the request off the UI thread). Build a real headless app and install one after frame 0.
-    let app = rune::App::new(rune::AppSpec::new(
-        "dialogs-test",
-        SIZE,
-        fixture_state,
-        host_view,
-    ))
-    // Exactly main.rs's hook: Enter/Space/gamepad A route through focus::activate_focused.
-    .on_key_capture(crate::input::on_key_capture);
-    let handle = app.handle();
-    let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.update(move |s, tx| {
-        s.api = Some(crate::api::Api::start(handle.clone()));
-        tx.instant();
-    });
-    rt.frame(0.0);
+    let mut rt = runtime_with_api(fixture_state());
 
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
@@ -359,50 +376,37 @@ fn busy_dialog_shows_a_spinner_and_disables_the_other_actions() {
 
 #[test]
 fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
-    let app = rune::App::new(rune::AppSpec::new(
-        "dialogs-coop-test",
-        SIZE,
-        fixture_state,
-        host_view,
-    ));
-    let handle = app.handle();
-    let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
-    rt.frame(0.0);
-    rt.update(move |s, tx| {
-        s.api = Some(crate::api::Api::start(handle.clone()));
-        tx.instant();
-    });
-    rt.frame(0.0);
+    let mut rt = runtime_with_api(fixture_state());
 
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
 
     // Start Co-op -> "Protect lobby?" with No PIN focused.
-    rt.update(|_, tx| tx.focus("dialog/app/coop", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/app/coop"));
     rt.frame(1.0 / 60.0);
     assert!(focused(&rt, "dialog/app/coop"));
     key(&mut rt, Key::Text(" ".to_string()));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.dialogs.step, DialogStep::ProtectCoop);
+    assert_eq!(rt.state.dialogs.app_step(), Some(&AppStep::ProtectCoop));
     assert!(
         focused(&rt, "dialog/protect/no"),
         "the question focuses No PIN"
     );
 
     // Add PIN -> keypad, then type 1234 and Create.
-    rt.update(|_, tx| tx.focus("dialog/protect/add", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/protect/add"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Pin(PinStep::Coop),
+        rt.state.dialogs.app_step(),
+        Some(&AppStep::CoopPin(Vec::new())),
         "Add PIN opens the keypad"
     );
     for digit in ["1", "2", "3", "4"] {
         key(&mut rt, Key::Text(digit.to_string()));
     }
-    rt.update(|_, tx| tx.focus("dialog-pin-submit", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
 
@@ -416,7 +420,7 @@ fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
         "Create runs Start Co-op with the PIN, which the domain marks pending"
     );
     assert!(
-        rt.state.dialogs.pin.is_empty(),
+        rt.state.dialogs.pin().is_empty(),
         "the PIN is not kept after submit"
     );
 }
@@ -437,24 +441,16 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     state.domain.lobbies.push(lobby);
     let mut rt = runtime(state);
 
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: "bob-lobby".to_string(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions("bob-lobby".to_string())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    rt.update(|_, tx| tx.focus("dialog/lobby/stop", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/stop"));
     rt.frame(1.0 / 60.0);
     assert!(focused(&rt, "dialog/lobby/stop"));
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Pin(PinStep::Owner),
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::OwnerPin(Vec::new())),
         "the owner's PIN is asked locally before stopping"
     );
 
@@ -462,13 +458,13 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     for _ in 0..4 {
         key(&mut rt, Key::Text("9".to_string()));
     }
-    rt.update(|_, tx| tx.focus("dialog-pin-submit", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
     assert!(rt.state.dialogs.open.is_some(), "the lobby menu stays open");
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "a wrong owner PIN backs out to the action list"
     );
     assert!(
@@ -482,22 +478,25 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
 
     // The right PIN runs Stop; with no API in this fixture the request never starts, so drive
     // the completion the API callback would call.
-    rt.update(|_, tx| tx.focus("dialog/lobby/stop", true));
-    rt.frame(1.0 / 60.0);
-    key(&mut rt, Key::Text(" ".to_string()));
-    assert_eq!(rt.state.dialogs.step, DialogStep::Pin(PinStep::Owner));
-    for digit in ["1", "2", "3", "4"] {
-        key(&mut rt, Key::Text(digit.to_string()));
-    }
-    rt.update(|_, tx| tx.focus("dialog-pin-submit", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/stop"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::OwnerPin(Vec::new()))
+    );
+    for digit in ["1", "2", "3", "4"] {
+        key(&mut rt, Key::Text(digit.to_string()));
+    }
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
+    rt.frame(1.0 / 60.0);
+    key(&mut rt, Key::Text(" ".to_string()));
+    assert_eq!(
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "the right owner PIN returns to the busy action list"
     );
-    assert!(rt.state.dialogs.pin.is_empty());
+    assert!(rt.state.dialogs.pin().is_empty());
 
     rt.update(|s, tx| crate::dialogs::lobby_action_complete(s, tx, "bob-lobby"));
     rt.frame(1.0 / 60.0);
@@ -518,15 +517,7 @@ fn lobby_busy_keeps_the_menu_open_until_the_request_completes() {
     let mut rt = runtime(state);
     rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
     rt.frame(1.0 / 60.0);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
 
@@ -576,17 +567,14 @@ fn cancelling_the_coop_pin_returns_to_the_protect_question() {
     let mut rt = runtime(fixture_state());
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
-    rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Coop);
-        s.dialogs.pin = vec![1, 2];
-    });
+    rt.update(|s, _tx| s.dialogs.set_app_step(AppStep::CoopPin(vec![1, 2])));
     rt.frame(1.0 / 60.0);
     rt.click("dialog-pin-cancel");
     rt.frame(1.0 / 60.0);
 
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::ProtectCoop,
+        rt.state.dialogs.app_step(),
+        Some(&AppStep::ProtectCoop),
         "Dioxus returns the co-op PIN prompt to 'Protect lobby?'"
     );
     assert!(focused(&rt, "dialog/protect/no"));
@@ -597,27 +585,21 @@ fn cancelling_the_lobby_pin_returns_to_the_action_list() {
     let state = fixture_state();
     let lobby_id = state.domain.lobbies[0].id.clone();
     let mut rt = runtime(state);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Lobby(crate::domain::LobbyAction::Join));
-        s.dialogs.pin = vec![1];
+        s.dialogs.set_lobby_step(LobbyStep::LobbyPin {
+            action: crate::domain::LobbyAction::Join,
+            pin: vec![1],
+        })
     });
     rt.frame(1.0 / 60.0);
     rt.click("dialog-pin-cancel");
     rt.frame(1.0 / 60.0);
 
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "Dioxus dismisses the PIN prompt back to the lobby action list"
     );
     assert!(focused(&rt, "dialog/lobby/join"));
@@ -657,9 +639,7 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -668,17 +648,21 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
         key(&mut rt, Key::Text(digit.to_string()));
     }
     assert_eq!(
-        rt.state.dialogs.pin,
+        rt.state.dialogs.pin(),
         vec![1, 2, 3, 4, 5, 6, 7, 8],
         "MAX_PIN_DIGITS is 8"
     );
 
     key(&mut rt, Key::Backspace);
-    assert_eq!(rt.state.dialogs.pin.len(), 7, "Backspace removes one digit");
+    assert_eq!(
+        rt.state.dialogs.pin().len(),
+        7,
+        "Backspace removes one digit"
+    );
 
     rt.click("dialog-pin-clear");
     rt.frame(1.0 / 60.0);
-    assert!(rt.state.dialogs.pin.is_empty(), "Clear empties the PIN");
+    assert!(rt.state.dialogs.pin().is_empty(), "Clear empties the PIN");
 }
 
 #[test]
@@ -703,9 +687,7 @@ fn dialog_widths_match_the_dioxus_max_widths() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -716,62 +698,273 @@ fn dialog_widths_match_the_dioxus_max_widths() {
     );
 }
 
+// The open dialog's heading (which step is showing).
+fn title(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("dialog-title"))
+        .and_then(|e| e.text)
+}
+
+/// Long enough for a step change or a dialog's exit to finish animating.
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..4 {
+        rt.frame(0.25);
+    }
+}
+
+/// The mouse's back side button, pressed over `(x, y)`.
+fn mouse_back(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    rt.button_down(x, y, rune::PointerButton::Back);
+    rt.button_up(x, y, rune::PointerButton::Back);
+    settle(rt);
+}
+
+fn panel_centre(rt: &Runtime<State>) -> (f32, f32) {
+    let [x, y, w, h] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("dialog-panel"))
+        .expect("dialog panel")
+        .rect;
+    (x + w / 2.0, y + h / 2.0)
+}
+
+fn open_lobby(rt: &mut Runtime<State>, lobby_id: &str) {
+    let lobby_id = lobby_id.to_string();
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(rt);
+    rt.update(move |s, tx| open(s, tx, Dialog::lobby_actions(lobby_id)));
+    settle(rt);
+}
+
 #[test]
-fn escape_on_a_coop_prompt_steps_back_instead_of_closing_the_menu() {
+fn the_mouse_back_button_closes_the_profile_pin_gate() {
     let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| open(s, tx, app_dialog()));
-    rt.frame(1.0 / 60.0);
-    rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Coop);
-        s.dialogs.pin = vec![1, 2];
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| {
+        open(
+            s,
+            tx,
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
+        )
     });
-    rt.frame(1.0 / 60.0);
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Profile PIN required"));
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "mouse Back dismisses the PIN gate like Escape"
+    );
+    assert!(focused(&rt, OPENER));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+}
+
+#[test]
+fn mouse_back_on_the_owner_pin_returns_to_stop() {
+    let mut state = fixture_state();
+    let mut lobby = state.domain.lobbies[0].clone();
+    lobby.id = "bob-lobby".to_string();
+    lobby.name = "Bob's lobby".to_string();
+    lobby.started_by_profile_id = fixtures::PIN_PROFILE_ID.to_string();
+    lobby.pin_required = false;
+    state.domain.lobbies.push(lobby);
+    let mut rt = runtime(state);
+    open_lobby(&mut rt, "bob-lobby");
+    rt.click("dialog/lobby/stop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("PIN required"));
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert_eq!(title(&rt).as_deref(), Some("Bob's lobby"));
+    assert!(focused(&rt, "dialog/lobby/stop"));
+}
+
+/// Opener focused, Steam's action menu open, then Start Co-op -> Add PIN by pointer, as a player
+/// would reach "Choose lobby PIN".
+fn open_coop_pin() -> Runtime<State> {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+    rt.click("dialog/protect/add");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Choose lobby PIN"));
+    let _ = rt.state.audio.take_requested();
+    rt
+}
+
+#[test]
+fn escape_steps_back_through_the_coop_flow_one_level_at_a_time() {
+    let mut rt = open_coop_pin();
 
     key(&mut rt, Key::Escape);
+    settle(&mut rt);
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::ProtectCoop,
-        "Escape on the co-op keypad backs out to 'Protect lobby?'"
+        title(&rt).as_deref(),
+        Some("Protect lobby?"),
+        "Escape on the co-op keypad backs out to 'Protect lobby?', like its Cancel"
     );
     assert!(focused(&rt, "dialog/protect/no"));
 
     key(&mut rt, Key::Escape);
-    assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
-        "Escape on the question returns to the action list"
-    );
-    assert!(focused(&rt, "dialog/app/start"));
+    settle(&mut rt);
     assert!(
         rt.state.dialogs.open.is_some(),
-        "the menu itself is still open"
+        "the action menu itself is still open"
     );
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        focused(&rt, "dialog/app/coop"),
+        "focus returns to the Start Co-op row the player pressed"
+    );
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "Escape on the top level closes"
+    );
+    assert!(focused(&rt, OPENER));
+}
+
+#[test]
+fn gamepad_b_steps_back_like_escape() {
+    let mut rt = open_coop_pin();
+    // What the gamepad thread does for B.
+    rt.update(|s, tx| {
+        crate::input::dispatch(s, tx, crate::input::Action::Back);
+    });
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+    assert!(focused(&rt, "dialog/protect/no"));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+}
+
+#[test]
+fn the_mouse_back_button_steps_back_in_a_pin_prompt() {
+    let mut rt = open_coop_pin();
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some("Protect lobby?"),
+        "mouse Back over the keypad steps back one level"
+    );
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back],
+        "one Back blip"
+    );
+
+    // Over the scrim this time.
+    mouse_back(&mut rt, (8.0, 8.0));
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+    assert!(focused(&rt, "dialog/app/coop"));
 }
 
 #[test]
 fn escape_on_a_lobby_pin_prompt_returns_to_the_action_list() {
     let state = fixture_state();
     let lobby_id = state.domain.lobbies[0].id.clone();
+    assert!(
+        state.domain.lobbies[0].pin_required,
+        "fixture lobby has a PIN"
+    );
     let mut rt = runtime(state);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
-    rt.frame(1.0 / 60.0);
-    rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Lobby(crate::domain::LobbyAction::Join));
-    });
-    rt.frame(1.0 / 60.0);
+    open_lobby(&mut rt, &lobby_id);
+    rt.click("dialog/lobby/join");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Lobby PIN required"));
 
     key(&mut rt, Key::Escape);
-    assert_eq!(rt.state.dialogs.step, DialogStep::Actions);
+    settle(&mut rt);
+    assert!(rt.state.dialogs.open.is_some(), "the lobby menu stays open");
+    assert_eq!(
+        title(&rt).as_deref(),
+        Some(rt.state.domain.lobbies[0].name.as_str())
+    );
     assert!(focused(&rt, "dialog/lobby/join"));
-    assert!(rt.state.dialogs.open.is_some());
+}
+
+#[test]
+fn backing_out_of_protect_lobby_returns_to_the_coop_row() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+
+    // A scrim press is the pointer's way back.
+    rt.pointer_down(8.0, 8.0);
+    rt.pointer_up(8.0, 8.0);
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        focused(&rt, "dialog/app/coop"),
+        "focus goes back to the row the player pressed, not the first one"
+    );
+}
+
+#[test]
+fn backing_out_of_protect_lobby_falls_back_to_the_first_enabled_action() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    rt.click("dialog/app/coop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Protect lobby?"));
+
+    // Steam starts playing while the question is up: its menu is now Connect / Stop.
+    rt.update(|s, _| {
+        let mut lobby = s.domain.lobbies[0].clone();
+        lobby.id = "steam-session".to_string();
+        lobby.name = "Steam".to_string();
+        lobby.started_by_profile_id = fixtures::ALICE_PROFILE_ID.to_string();
+        lobby.multi_user = false;
+        s.domain
+            .profile_apps
+            .get_mut(fixtures::ALICE_PROFILE_ID)
+            .and_then(crate::domain::Loadable::ready_mut)
+            .expect("alice's apps")
+            .lobbies
+            .push(lobby);
+    });
+    settle(&mut rt);
+
+    key(&mut rt, Key::Escape);
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Steam"));
+    assert!(
+        rt.elements()
+            .iter()
+            .all(|e| e.key.as_deref() != Some("dialog/app/coop")),
+        "no co-op row on a playing app"
+    );
+    assert!(
+        focused(&rt, "dialog/app/connect"),
+        "focus lands on the first enabled action"
+    );
 }
 
 #[test]
@@ -783,18 +976,10 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
     let lobby_id = lobby.id.clone();
     state.domain.lobbies[0] = lobby;
     let mut rt = runtime(state);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    rt.update(|_, tx| tx.focus("dialog/lobby/join", true));
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/join"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
 
@@ -802,5 +987,45 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
         rt.state.dialogs.open.is_some(),
         "Dioxus does not close the lobby menu when the request starts"
     );
-    assert_eq!(rt.state.dialogs.step, DialogStep::Actions);
+    assert_eq!(rt.state.dialogs.lobby_step(), Some(&LobbyStep::Actions));
+}
+
+#[test]
+fn the_mouse_back_button_over_the_scrim_closes_a_top_level_dialog_once() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    let _ = rt.state.audio.take_requested();
+
+    mouse_back(&mut rt, (8.0, 8.0));
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "Rune drops the back button off a modal panel; the dialog must still hear it"
+    );
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+    assert_eq!(
+        rt.state.input.dispatched, 0,
+        "the press is the dialog's, not a second Back for the screen underneath"
+    );
+    assert!(focused(&rt, OPENER));
+}
+
+#[test]
+fn the_dialog_card_is_the_library_card() {
+    let s = fixture_state();
+    let mut checked = 0;
+    for (profile_id, apps) in &s.domain.profile_apps {
+        let Some(data) = apps.ready() else { continue };
+        for card in crate::domain::apps::app_cards(data, profile_id, AppFilter::Alphabetical) {
+            assert_eq!(app_card(&s, profile_id, &card.id).as_ref(), Some(&card));
+            checked += 1;
+        }
+        assert_eq!(app_card(&s, profile_id, "no-such-app"), None);
+    }
+    assert!(checked > 0, "fixtures have apps");
 }

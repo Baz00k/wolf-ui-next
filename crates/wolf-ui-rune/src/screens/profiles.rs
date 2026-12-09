@@ -430,13 +430,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
         label,
         move |s: &mut State, tx: &mut Tx| {
             if pin {
-                crate::dialogs::open(
-                    s,
-                    tx,
-                    Dialog::ProfilePin {
-                        profile_id: profile_id.clone(),
-                    },
-                );
+                crate::dialogs::open(s, tx, Dialog::profile_pin(profile_id.clone()));
             } else {
                 crate::screens::navigate(
                     s,
@@ -498,13 +492,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
         key,
         label,
         move |s: &mut State, tx: &mut Tx| {
-            crate::dialogs::open(
-                s,
-                tx,
-                Dialog::LobbyActions {
-                    lobby_id: lobby_id.clone(),
-                },
-            );
+            crate::dialogs::open(s, tx, Dialog::lobby_actions(lobby_id.clone()));
         },
         content,
     )
@@ -884,9 +872,7 @@ mod tests {
 
         assert_eq!(
             rt.state.dialogs.open,
-            Some(Dialog::ProfilePin {
-                profile_id: "bob".to_string()
-            })
+            Some(Dialog::profile_pin("bob".to_string()))
         );
         assert_eq!(
             rt.state.screen,
@@ -946,9 +932,7 @@ mod tests {
 
         assert_eq!(
             rt.state.dialogs.open,
-            Some(Dialog::LobbyActions {
-                lobby_id: "fixture-lobby-coop".to_string()
-            })
+            Some(Dialog::lobby_actions("fixture-lobby-coop".to_string()))
         );
     }
 

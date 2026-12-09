@@ -35,9 +35,9 @@ pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
     if s.domain.stopping_session {
         return;
     }
-    s.shell.session_failed = false;
+    crate::dialogs::end_session::stop_settled(s, true);
     let Ok(session_id) = session_id(s).map(str::to_string) else {
-        s.shell.session_failed = true;
+        crate::dialogs::end_session::stop_settled(s, false);
         s.toasts
             .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);
         return;
@@ -61,13 +61,10 @@ pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
         },
         |s, tx, result| {
             s.domain.stopping_session = false;
+            crate::dialogs::end_session::stop_settled(s, result.is_ok());
             match result {
-                Ok(()) => {
-                    s.shell.session_failed = false;
-                    tracing::info!("stream session stopped");
-                }
+                Ok(()) => tracing::info!("stream session stopped"),
                 Err(error) => {
-                    s.shell.session_failed = true;
                     tracing::warn!(%error, "failed to end session");
                     s.toasts
                         .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);

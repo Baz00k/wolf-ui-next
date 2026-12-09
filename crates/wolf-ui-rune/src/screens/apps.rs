@@ -640,14 +640,7 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
     .offset(0.0, lift)
     .press_offset(0.0, 2.0)
     .chain_on_press_tx(move |s: &mut State, tx: &mut Tx| {
-        dialogs::open(
-            s,
-            tx,
-            Dialog::AppActions {
-                profile_id: profile.clone(),
-                app_id: app_id.clone(),
-            },
-        );
+        dialogs::open(s, tx, Dialog::app_actions(profile.clone(), app_id.clone()));
     })
     .child(
         col()
@@ -1440,10 +1433,10 @@ mod tests {
         settle(&mut rt);
         assert_eq!(
             rt.state.dialogs.open,
-            Some(Dialog::AppActions {
-                profile_id: fixtures::STRESS_PROFILE_ID.to_owned(),
-                app_id: id,
-            })
+            Some(Dialog::app_actions(
+                fixtures::STRESS_PROFILE_ID.to_owned(),
+                id
+            ))
         );
     }
 

@@ -28,16 +28,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
 
     // The app frame goes around the routed body; dialogs and toasts paint above it.
-    // Dialogs and the session confirmation are handed to the frame so they can be stacked
-    // between the screen body and the shell footer: Dioxus gives the footer `z-500` (above a
-    // dialog's `z-100`) so its hints stay readable over the scrim. Toasts stay last (`z-1000`).
-    let mut overlays = Vec::new();
-    if let Some(dialog) = crate::dialogs::view(s, cx) {
-        overlays.push(dialog);
-    }
-    if let Some(dialog) = crate::shell::session::dialog(s) {
-        overlays.push(dialog);
-    }
+    // The open dialog is handed to the frame so it can be stacked between the screen body and
+    // the shell footer: Dioxus gives the footer `z-500` (above a dialog's `z-100`) so its hints
+    // stay readable over the scrim. Toasts stay last (`z-1000`).
+    let overlays = crate::dialogs::view(s, cx).into_iter().collect();
     let root = col()
         .key("screen/root")
         .w_full()
@@ -50,12 +44,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.child(crate::ui::toast::viewport(s))
 }
 
-/// Back / Escape / gamepad B on the current screen: close the top dialog, else go up a level.
+/// Back / Escape / gamepad B on the current screen: back out of the open dialog (one step, or
+/// closed from its top level), else go up a level.
 pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
-    if crate::dialogs::close(s, tx) {
-        return true;
-    }
-    if crate::shell::session::close(s, tx) {
+    if crate::dialogs::back(s, tx) {
         return true;
     }
 
@@ -91,8 +83,7 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     // D-pad position instead of the card the user clicked. A dialog's control never becomes the
     // screen's remembered focus. Recorded synchronously: a deferred snapshot read would run after
     // `s.screen` changed and file the outgoing card under the new screen.
-    let over_dialog = s.dialogs.open.is_some() || s.shell.session_dialog;
-    if !over_dialog
+    if s.dialogs.open.is_none()
         && let Some(key) = tx
             .focused()
             .map(str::to_owned)
@@ -102,7 +93,6 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     }
     // A dialog belongs to the screen it was opened from.
     let _ = crate::dialogs::close(s, tx);
-    crate::shell::session::dismiss(s);
 
     s.screen = to;
     // The snapshot still describes the screen being left. Drop it before anything can resolve an
@@ -287,10 +277,7 @@ mod tests {
             crate::dialogs::open(
                 s,
                 tx,
-                crate::dialogs::Dialog::AppActions {
-                    profile_id: "alice".to_string(),
-                    app_id: "steam".to_string(),
-                },
+                crate::dialogs::Dialog::app_actions("alice".to_string(), "steam".to_string()),
             )
         });
         settle(&mut rt);

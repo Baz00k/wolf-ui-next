@@ -1,9 +1,10 @@
-//! Modal dialogs: app actions, lobby actions, profile PIN. OWNER: wave-2 dialogs agent.
-//! Signatures below are a contract other agents code against — keep them.
+//! Every modal in the app: app actions, lobby actions, the PIN gates, the settings pickers and
+//! the End session confirmation. One dialog is open at a time ([`DialogState::open`]).
 //!
-//! Ported from `crates/wolf-ui/src/components/{app_action_dialog,lobby_action_dialog,pin_dialog}.rs`
-//! and the primitive dialog/numpad. The shell draws [`view`] above the current screen; the modal
-//! layer itself (scrim, focus trap, focus return, Escape) comes from `ui::dialog*`.
+//! Ported from `crates/wolf-ui/src/components/{app_action_dialog,lobby_action_dialog,pin_dialog,
+//! session_controls}.rs` and the primitive dialog/numpad. The shell draws [`view`] above the
+//! current screen; the modal layer itself (scrim, focus trap, focus return, Escape) comes from
+//! [`crate::ui::dialog::DialogShell`].
 //!
 //! Flow, matching the Dioxus app:
 //!
@@ -21,15 +22,17 @@
 //!   on-screen pad and from keyboard number keys; a wrong PIN closes the prompt with an error
 //!   toast (as `profiles_grid.rs` does) and a right one clears it and calls
 //!   `screens::navigate(.., Screen::ProfileApps)`.
-//! * **PIN prompts inside an action menu** — Cancel, Escape or a scrim press returns to where the
-//!   prompt came from (the action list, or "Protect lobby?" for co-op), like Dioxus dismissing
-//!   its nested `PinPrompt`.
+//! * **Steps inside an action menu** — Cancel, Escape, gamepad B, mouse Back or a scrim press
+//!   ([`back`]) returns to where the step came from: keypad → "Protect lobby?" → the action list
+//!   (focus back on Start Co-op), a lobby PIN prompt → the action list (focus on its action),
+//!   like Dioxus dismissing its nested `PinPrompt`. Only the top level closes.
 //!
 //! Everything interactive is a stable key, so one focus system drives gamepad, arrows, keyboard,
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
 
 mod app_actions;
 pub mod device_setting;
+pub mod end_session;
 mod lobby_actions;
 pub mod pair_device;
 mod pin;
@@ -41,39 +44,26 @@ mod tests;
 use rune::{Cx, El, Tx};
 
 use crate::audio::Sound;
-use crate::domain::apps::{AppFilter, app_cards};
-use crate::domain::{AppAction, AppCardData, LobbyAction};
-use crate::state::{Screen, State};
+use crate::domain::{AppCardData, LobbyAction};
+use crate::state::State;
 use crate::theme::{palette, space, type_};
-use crate::ui::dialog::cancel_button;
+use crate::ui::dialog::{DialogShell, cancel_button};
 use wolf_api::lobbies::Lobby;
 
-/// Dioxus icon colours from `app_action_dialog.rs` / `lobby_action_dialog.rs`
-/// (`text-emerald-400`, `text-blue-400`, `text-red-400`, `text-yellow-300`). Rune's palette
-/// stops at emerald-300 / yellow values, so these four Tailwind v4 colours live here with the
-/// actions that use them.
-pub(crate) fn icon_ready() -> rune::Color {
-    rune::oklch(0.765, 0.177, 163.223)
-}
-pub(crate) fn icon_coop() -> rune::Color {
-    rune::oklch(0.707, 0.165, 254.624)
-}
-pub(crate) fn icon_stop() -> rune::Color {
-    rune::oklch(0.704, 0.191, 22.216)
-}
-pub(crate) fn icon_update() -> rune::Color {
-    rune::oklch(0.905, 0.182, 98.111)
-}
-
-/// Which dialog is open. Dialogs look up their data in `s.domain` by id.
+/// Which dialog is open, and the state that belongs to it alone (the step on screen, the digits
+/// typed so far). Dialogs look up their data in `s.domain` by id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dialog {
     /// Opened from an app card on the Apps screen (start / connect / co-op / stop / download / update).
-    AppActions { profile_id: String, app_id: String },
+    AppActions {
+        profile_id: String,
+        app_id: String,
+        step: AppStep,
+    },
     /// Opened from a multi-user lobby on the Profiles screen (join with optional PIN / stop).
-    LobbyActions { lobby_id: String },
+    LobbyActions { lobby_id: String, step: LobbyStep },
     /// PIN gate before entering a PIN-protected profile; on success navigates to its apps.
-    ProfilePin { profile_id: String },
+    ProfilePin { profile_id: String, pin: Vec<i64> },
     /// Settings: pick a value for one of this device's Wolf settings.
     DeviceSetting {
         setting: crate::domain::device::DeviceSetting,
@@ -82,30 +72,95 @@ pub enum Dialog {
     /// Carries the request so a refresh of the pending list can't change what is being paired.
     PairDevice {
         request: crate::domain::pairing::PairRequest,
+        pin: Vec<i64>,
     },
+    /// "End session?" from the header. `failed`: the last attempt failed, so the confirmation
+    /// shows an inline error and its confirm reads Retry.
+    EndSession { failed: bool },
 }
 
-/// Which step inside an action dialog is showing. A PIN prompt replaces the action list in the
-/// same modal, exactly like Dioxus's `PinPrompt` state.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum DialogStep {
+impl Dialog {
+    /// An app's action menu, on its action list.
+    pub fn app_actions(profile_id: impl Into<String>, app_id: impl Into<String>) -> Self {
+        Self::AppActions {
+            profile_id: profile_id.into(),
+            app_id: app_id.into(),
+            step: AppStep::Actions,
+        }
+    }
+
+    /// A lobby's action menu, on its action list.
+    pub fn lobby_actions(lobby_id: impl Into<String>) -> Self {
+        Self::LobbyActions {
+            lobby_id: lobby_id.into(),
+            step: LobbyStep::Actions,
+        }
+    }
+
+    /// The PIN gate of a protected profile, empty.
+    pub fn profile_pin(profile_id: impl Into<String>) -> Self {
+        Self::ProfilePin {
+            profile_id: profile_id.into(),
+            pin: Vec::new(),
+        }
+    }
+
+    /// The pairing keypad for one Moonlight client, empty.
+    pub fn pair_device(request: crate::domain::pairing::PairRequest) -> Self {
+        Self::PairDevice {
+            request,
+            pin: Vec::new(),
+        }
+    }
+
+    /// The digits of the keypad on screen, if this dialog is showing one.
+    fn pin_mut(&mut self) -> Option<&mut Vec<i64>> {
+        match self {
+            Self::ProfilePin { pin, .. }
+            | Self::PairDevice { pin, .. }
+            | Self::AppActions {
+                step: AppStep::CoopPin(pin),
+                ..
+            }
+            | Self::LobbyActions {
+                step: LobbyStep::LobbyPin { pin, .. } | LobbyStep::OwnerPin(pin),
+                ..
+            } => Some(pin),
+            Self::AppActions {
+                step: AppStep::Actions | AppStep::ProtectCoop,
+                ..
+            }
+            | Self::LobbyActions {
+                step: LobbyStep::Actions,
+                ..
+            }
+            | Self::DeviceSetting { .. }
+            | Self::EndSession { .. } => None,
+        }
+    }
+}
+
+/// Which step of an app's action menu is showing. The co-op question and keypad replace the
+/// action list in the same modal, exactly like Dioxus's `PinPrompt` state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AppStep {
     #[default]
     Actions,
     /// "Protect lobby?" asked before a co-op lobby is created.
     ProtectCoop,
-    /// A keypad step.
-    Pin(PinStep),
+    /// "Choose lobby PIN": the keypad whose digits become the new co-op lobby's PIN.
+    CoopPin(Vec<i64>),
 }
 
-/// What a keypad step submits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PinStep {
-    /// Build the co-op lobby with the entered PIN.
-    Coop,
-    /// Send the PIN to Wolf with the lobby action.
-    Lobby(LobbyAction),
-    /// Verify the profile owner's PIN locally before stopping.
-    Owner,
+/// Which step of a lobby's action menu is showing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum LobbyStep {
+    #[default]
+    Actions,
+    /// The lobby's own PIN, sent to Wolf with the action.
+    LobbyPin { action: LobbyAction, pin: Vec<i64> },
+    /// The owner's profile PIN, checked locally before stopping their lobby.
+    OwnerPin(Vec<i64>),
 }
 
 #[derive(Default)]
@@ -115,16 +170,46 @@ pub struct DialogState {
     pub(crate) opener: Option<String>,
     /// Control `open` wants focused once the dialog has laid out.
     pub(crate) focus_pending: Option<String>,
-    pub(crate) step: DialogStep,
-    /// Digits entered in the current keypad step.
-    pub(crate) pin: Vec<i64>,
 }
 
+#[cfg(test)]
 impl DialogState {
-    fn reset(&mut self) {
-        self.step = DialogStep::Actions;
-        self.pin.clear();
-        self.focus_pending = None;
+    /// Digits typed into the keypad on screen; empty when no keypad is showing.
+    pub fn pin(&self) -> Vec<i64> {
+        let mut open = self.open.clone();
+        open.as_mut()
+            .and_then(Dialog::pin_mut)
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// The open app menu's step.
+    pub fn app_step(&self) -> Option<&AppStep> {
+        match &self.open {
+            Some(Dialog::AppActions { step, .. }) => Some(step),
+            _ => None,
+        }
+    }
+
+    /// The open lobby menu's step.
+    pub fn lobby_step(&self) -> Option<&LobbyStep> {
+        match &self.open {
+            Some(Dialog::LobbyActions { step, .. }) => Some(step),
+            _ => None,
+        }
+    }
+
+    /// Put the open app or lobby menu on `step` directly (tests that start mid-flow).
+    pub fn set_app_step(&mut self, next: AppStep) {
+        if let Some(Dialog::AppActions { step, .. }) = &mut self.open {
+            *step = next;
+        }
+    }
+
+    pub fn set_lobby_step(&mut self, next: LobbyStep) {
+        if let Some(Dialog::LobbyActions { step, .. }) = &mut self.open {
+            *step = next;
+        }
     }
 }
 
@@ -134,9 +219,12 @@ impl DialogState {
 /// layer also restores it natively when the layer unmounts).
 pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
     if s.dialogs.open.is_none() {
-        s.dialogs.opener = s.focus.current().map(str::to_owned);
+        // Rune's focus first: a pointer press focuses through Rune before the app mirrors it.
+        s.dialogs.opener = tx
+            .focused()
+            .or_else(|| s.focus.current())
+            .map(str::to_owned);
     }
-    s.dialogs.reset();
     s.dialogs.focus_pending = first_focus(s, &dialog);
     if let Some(key) = s.dialogs.focus_pending.clone() {
         // Post-commit focus (web `element.focus()`). The scene-only `focus_pending` above is the
@@ -155,6 +243,7 @@ pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id:
         Some(Dialog::AppActions {
             profile_id: open_profile,
             app_id: open_app,
+            ..
         }) if open_profile == profile_id && open_app == app_id
     );
     if is_the_open_one {
@@ -167,7 +256,7 @@ pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id:
 pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
     let is_the_open_one = matches!(
         &s.dialogs.open,
-        Some(Dialog::LobbyActions { lobby_id: open }) if open == lobby_id
+        Some(Dialog::LobbyActions { lobby_id: open, .. }) if open == lobby_id
     );
     if is_the_open_one {
         close(s, tx);
@@ -190,26 +279,45 @@ pub fn pair_complete(s: &mut State, _tx: &mut Tx) {
 /// busy row and refuses Cancel/Escape until the request settles.
 fn busy(s: &State) -> bool {
     match &s.dialogs.open {
-        Some(Dialog::AppActions { profile_id, app_id }) => {
+        Some(Dialog::AppActions {
+            profile_id, app_id, ..
+        }) => {
             s.domain.pending_app_action.as_ref().is_some_and(|pending| {
                 pending.profile_id == *profile_id && pending.app_id == *app_id
             })
         }
-        Some(Dialog::LobbyActions { lobby_id }) => s
+        Some(Dialog::LobbyActions { lobby_id, .. }) => s
             .domain
             .pending_lobby_action
             .as_ref()
             .is_some_and(|pending| pending.lobby_id == *lobby_id),
         // The PIN is with Wolf: the dialog reports how it went before it can close.
         Some(Dialog::PairDevice { .. }) => s.domain.pairing.is_submitting(),
-        _ => false,
+        // Dioxus's Cancel command only runs while the stop is not pending.
+        Some(Dialog::EndSession { .. }) => s.domain.stopping_session,
+        Some(Dialog::ProfilePin { .. } | Dialog::DeviceSetting { .. }) | None => false,
     }
 }
 
-/// Close the open dialog; returns false if none was open. Used by Back.
+/// Back out of the open dialog: Escape, gamepad B, the mouse's back button, a scrim press and
+/// every Cancel button. A nested step ("Protect lobby?", a PIN prompt inside an action menu)
+/// returns to the step it came from, exactly like Dioxus dismissing its nested `PinPrompt`; a
+/// top-level step closes. Returns false when no dialog is open (Back then goes up a screen).
 ///
-/// A dialog waiting on a Wolf request stays open (Dioxus's Cancel command is a no-op while
-/// `loading_action` is set); Back is consumed so it does not escape the modal underneath either.
+/// A dialog waiting on Wolf stays put (Dioxus's Cancel command is a no-op while
+/// `loading_action` is set), and Back is consumed so it does not escape to the screen either.
+pub fn back(s: &mut State, tx: &mut Tx) -> bool {
+    if s.dialogs.open.is_none() {
+        return false;
+    }
+    if busy(s) || app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
+        return true;
+    }
+    close_state(s)
+}
+
+/// Close the open dialog whatever step it is on (a request finished, the screen changed);
+/// returns false if none was open. A dialog waiting on Wolf stays open.
 pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
     if s.dialogs.open.is_none() {
         return false;
@@ -220,16 +328,8 @@ pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
     close_state(s)
 }
 
-/// The state half of [`close`], usable from `Fn(&mut State)` dismiss closures. Focus returns to
-/// the opener through Rune's modal layer when this change unmounts the dialog; the remembered
+/// Unmount the dialog. Focus returns to the opener through Rune's modal layer; the remembered
 /// key is mirrored here so the rest of the app sees it immediately.
-pub(crate) fn dismiss(s: &mut State) {
-    if busy(s) {
-        return;
-    }
-    close_state(s);
-}
-
 pub(crate) fn close_state(s: &mut State) -> bool {
     if s.dialogs.open.take().is_none() {
         return false;
@@ -237,19 +337,24 @@ pub(crate) fn close_state(s: &mut State) -> bool {
     if let Some(opener) = s.dialogs.opener.take() {
         s.focus.seed(opener);
     }
-    s.dialogs.reset();
+    s.dialogs.focus_pending = None;
     true
 }
 
 /// Modal overlay drawn by `screens::view` above the current screen, or `None`.
-pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
+pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     let dialog = s.dialogs.open.as_ref()?;
     let overlay = match dialog {
-        Dialog::AppActions { profile_id, app_id } => app_actions::view(s, cx, profile_id, app_id),
-        Dialog::LobbyActions { lobby_id } => lobby_actions::view(s, cx, lobby_id),
-        Dialog::ProfilePin { profile_id } => profile_pin::view(s, cx, profile_id),
-        Dialog::DeviceSetting { setting } => device_setting::view(s, cx, *setting),
-        Dialog::PairDevice { request } => pair_device::view(s, cx, request),
+        Dialog::AppActions {
+            profile_id,
+            app_id,
+            step,
+        } => app_actions::view(s, profile_id, app_id, step),
+        Dialog::LobbyActions { lobby_id, step } => lobby_actions::view(s, lobby_id, step),
+        Dialog::ProfilePin { profile_id, pin } => profile_pin::view(s, profile_id, pin),
+        Dialog::DeviceSetting { setting } => device_setting::view(s, *setting),
+        Dialog::PairDevice { request, pin } => pair_device::view(s, request, pin),
+        Dialog::EndSession { failed } => end_session::view(s, *failed),
     };
     Some(overlay.on_layout_tx(boot))
 }
@@ -268,21 +373,21 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 
 fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
     match dialog {
-        Dialog::AppActions { profile_id, app_id } => app_card(s, profile_id, app_id)
+        Dialog::AppActions {
+            profile_id, app_id, ..
+        } => app_card(s, profile_id, app_id)
             .and_then(|card| app_actions::first_enabled(s, profile_id, &card))
             .map(app_actions::focus_key),
-        Dialog::LobbyActions { lobby_id } => Some(lobby_actions::focus_key(s, lobby_id)),
+        Dialog::LobbyActions { .. } => Some(lobby_actions::focus_key_action(LobbyAction::Join)),
         Dialog::ProfilePin { .. } | Dialog::PairDevice { .. } => Some(pin::digit_key(1)),
         Dialog::DeviceSetting { setting } => Some(device_setting::first_focus_key(s, *setting)),
+        Dialog::EndSession { .. } => Some(end_session::CANCEL_KEY.to_owned()),
     }
 }
 
 /// The ready app card behind an `AppActions` dialog, if its data is still loaded.
 pub(crate) fn app_card(s: &State, profile_id: &str, app_id: &str) -> Option<AppCardData> {
-    let data = s.domain.apps_ready(profile_id)?;
-    app_cards(data, profile_id, AppFilter::Alphabetical)
-        .into_iter()
-        .find(|card| card.id == app_id)
+    crate::domain::apps::app_card(s.domain.apps_ready(profile_id)?, profile_id, app_id)
 }
 
 /// A lobby from either the profiles screen's list or a profile's apps data.
@@ -302,95 +407,23 @@ pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
         .cloned()
 }
 
-/// Submit the current keypad step. Dispatches on the open dialog and its step so both the on-screen
-/// submit button and the keyboard share one path.
-pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
-    if s.dialogs.pin.is_empty() {
-        return;
-    }
-    if let Some(Dialog::PairDevice { request }) = &s.dialogs.open {
-        // The digits stay on screen while Wolf checks them.
-        let request = request.clone();
-        pair_device::submit(s, tx, request);
-        return;
-    }
-    let entered = std::mem::take(&mut s.dialogs.pin);
-    let step = s.dialogs.step;
-    let Some(dialog) = s.dialogs.open.clone() else {
-        return;
-    };
-    match (dialog, step) {
-        (Dialog::ProfilePin { profile_id }, _) => {
-            let expected = s.domain.profile_pin(&profile_id);
-            if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &entered) {
-                close(s, tx);
-                crate::screens::navigate(s, tx, Screen::ProfileApps { profile_id });
-            } else {
-                // Dioxus (`profiles_grid.rs`): a wrong profile PIN closes the prompt and shows an
-                // error toast, rather than keeping the keypad open with inline feedback.
-                s.toasts.push(
-                    tx,
-                    crate::ui::toast::ToastKind::Error,
-                    crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
-                    None,
-                );
-                close(s, tx);
-            }
-        }
-        (Dialog::AppActions { profile_id, app_id }, DialogStep::Pin(PinStep::Coop)) => {
-            let Some(card) = app_card(s, &profile_id, &app_id) else {
-                close(s, tx);
-                return;
-            };
-            s.dialogs.step = DialogStep::Actions;
-            crate::domain::run_app_action(s, profile_id, card, AppAction::StartCoop, Some(entered));
-        }
-        (Dialog::LobbyActions { lobby_id }, DialogStep::Pin(PinStep::Lobby(action))) => {
-            // Keep the menu open with its busy row; the request completion closes it.
-            s.dialogs.step = DialogStep::Actions;
-            match action {
-                LobbyAction::Join => crate::domain::join_lobby(s, lobby_id, Some(entered)),
-                LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id, Some(entered)),
-            }
-        }
-        (Dialog::LobbyActions { lobby_id }, DialogStep::Pin(PinStep::Owner)) => {
-            let expected = lobby(s, &lobby_id)
-                .and_then(|lobby| s.domain.profile_pin(&lobby.started_by_profile_id));
-            if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &entered) {
-                // Dioxus returns to the action list with Stop loading, then closes on completion.
-                s.dialogs.step = DialogStep::Actions;
-                crate::domain::stop_lobby(s, lobby_id, None);
-            } else {
-                // Dioxus dismisses the owner-PIN prompt back to the action list and toasts.
-                s.toasts.push(
-                    tx,
-                    crate::ui::toast::ToastKind::Error,
-                    crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
-                    None,
-                );
-                s.dialogs.step = DialogStep::Actions;
-                crate::focus::request(s, tx, lobby_actions::focus_key_action(LobbyAction::Stop));
-            }
-        }
-        _ => {}
-    }
+/// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
+pub(crate) fn back_press(s: &mut State, tx: &mut Tx) {
+    back(s, tx);
 }
 
 /// Fallback dialog when the app or lobby behind an open id disappeared (library refreshed).
 pub(crate) fn unavailable(title: &str, message: &str) -> El {
     let c = palette();
-    crate::ui::dialog_with_footer(
-        "dialog",
-        title,
-        None,
-        dismiss,
-        rune::text(message.to_owned())
-            .key("dialog-missing-message")
-            .font(type_::BODY)
-            .color(c.muted_foreground)
-            .wrap(),
-        Some(cancel_button("dialog-missing-cancel", false, dismiss)),
-    )
+    let message = rune::text(message.to_owned())
+        .key("dialog-missing-message")
+        .font(type_::BODY)
+        .color(c.muted_foreground)
+        .wrap();
+    let footer = cancel_button("dialog-missing-cancel", false).on_press_tx(back_press);
+    DialogShell::new("dialog", title, message)
+        .footer(footer)
+        .modal(back_press)
 }
 
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +

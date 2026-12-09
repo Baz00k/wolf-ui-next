@@ -268,6 +268,18 @@ pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<Ap
     )
 }
 
+/// One app's card with its status, without building (or sorting) the rest of the library.
+pub fn app_card(data: &AppsData, profile_id: &str, app_id: &str) -> Option<AppCardData> {
+    let app = data.apps.iter().find(|app| app.id == app_id)?;
+    Some(app_card_data(
+        profile_id,
+        app.clone(),
+        &data.lobbies,
+        &data.images,
+        &HashMap::new(),
+    ))
+}
+
 /// Sorts apps for display and attaches status. Availability first, alphabetical option.
 pub fn sorted_apps(
     profile_id: &str,

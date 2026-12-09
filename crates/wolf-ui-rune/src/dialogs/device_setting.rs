@@ -6,12 +6,12 @@
 //! picker, returning focus to the settings row that opened it. Cancel / B / Escape / mouse Back /
 //! a scrim press close it without saving.
 
-use rune::{Cx, El, Tx, col};
+use rune::{El, Tx, col};
 
 use crate::domain::device::{DeviceChoice, DeviceSetting};
 use crate::state::State;
 use crate::theme::{palette, space};
-use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
+use crate::ui::dialog::{DialogShell, cancel_button};
 
 use super::action_row;
 
@@ -31,7 +31,7 @@ pub fn first_focus_key(s: &State, setting: DeviceSetting) -> String {
     choice_key(current.unwrap_or(choices[0]))
 }
 
-pub(super) fn view(s: &State, _cx: &mut Cx<State>, setting: DeviceSetting) -> El {
+pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
     let Some(state) = s.domain.device.streaming() else {
         return super::unavailable(
             setting.title(),
@@ -55,16 +55,11 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, setting: DeviceSetting) -> El
             .checked(current),
         );
     }
-    dialog_with_footer_sized(
-        "dialog",
-        setting.title(),
-        Some(setting.description().to_string()),
-        WIDTH_LG,
-        [space::S4, space::S4],
-        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
-        body,
-        Some(cancel_button("dialog/device/cancel", false, super::dismiss)),
-    )
+    let footer = cancel_button("dialog/device/cancel", false).on_press_tx(super::back_press);
+    DialogShell::new("dialog", setting.title(), body)
+        .description(setting.description())
+        .footer(footer)
+        .modal(super::back_press)
 }
 
 fn pick(s: &mut State, tx: &mut Tx, choice: DeviceChoice) {

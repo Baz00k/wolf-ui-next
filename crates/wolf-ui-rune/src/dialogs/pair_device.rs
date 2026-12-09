@@ -6,67 +6,59 @@
 //! spins and Back is ignored until Wolf answers ([`crate::domain::pairing`]); the outcome is a
 //! toast and the dialog closes, focus back on the settings page.
 
-use rune::{Cx, El, Tx, row, text};
+use rune::{El, Tx, row, text};
 
 use crate::domain::pairing::{PIN_DIGITS, PairRequest};
 use crate::state::State;
 use crate::theme::{border, palette, radius, space, type_};
 
+use super::Dialog;
 use super::pin::{self, Submit};
 
-pub(super) fn view(s: &State, _cx: &mut Cx<State>, request: &PairRequest) -> El {
-    let submit = if s.domain.pairing.is_submitting() {
+pub(super) fn view(s: &State, request: &PairRequest, digits: &[i64]) -> El {
+    let state = if s.domain.pairing.is_submitting() {
         Submit::Busy
     } else {
-        Submit::from(s.dialogs.pin.len() == PIN_DIGITS)
+        Submit::from(digits.len() == PIN_DIGITS)
     };
     let footer = pin::buttons_for(
-        if submit == Submit::Busy {
+        if state == Submit::Busy {
             "Pairing…"
         } else {
             "Pair"
         },
+        state,
         submit,
-        |s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        },
-        super::submit_pin,
     );
     pin::pin_dialog(
         "Pair device",
-        Some(format!(
-            "Enter the PIN Moonlight shows on {}.",
-            request.client_ip
-        )),
-        |s: &mut State, tx: &mut Tx| {
-            super::close(s, tx);
-        },
-        pin::body_with(digits(&s.dialogs.pin)),
+        format!("Enter the PIN Moonlight shows on {}.", request.client_ip),
+        pin::body_with(digit_boxes(digits)),
         footer,
     )
 }
 
-/// Send the entered PIN, if the admin still allows pairing and all four digits are in.
-pub(super) fn submit(s: &mut State, tx: &mut Tx, request: PairRequest) {
+/// Send the entered PIN, if the admin still allows pairing and all four digits are in. The
+/// digits stay on screen while Wolf checks them.
+fn submit(s: &mut State, tx: &mut Tx) {
+    let Some(Dialog::PairDevice { request, pin }) = &s.dialogs.open else {
+        return;
+    };
     let Some(grant) = s.domain.permissions.pairing else {
         super::close(s, tx);
         return;
     };
-    if s.dialogs.pin.len() != PIN_DIGITS {
+    if pin.len() != PIN_DIGITS {
         return;
     }
-    let pin: String = s
-        .dialogs
-        .pin
-        .iter()
-        .map(|digit| digit.to_string())
-        .collect();
+    let request = request.clone();
+    let pin: String = pin.iter().map(|digit| digit.to_string()).collect();
     crate::domain::pairing::submit_pin(s, grant, request, pin);
     tx.instant();
 }
 
 /// Four boxes with the digits typed so far; the next empty one is outlined brighter.
-fn digits(entered: &[i64]) -> El {
+fn digit_boxes(entered: &[i64]) -> El {
     let c = palette();
     let mut boxes = row()
         .key("dialog-pin-display")

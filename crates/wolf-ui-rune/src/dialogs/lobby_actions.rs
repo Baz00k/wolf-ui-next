@@ -5,29 +5,28 @@
 //! Wolf answers, then the completion closes it. Cancelling a PIN prompt returns to the action
 //! list (where the request started), not out of the dialog.
 
-use rune::{Cx, El, Tx, col};
+use rune::{El, Tx, col};
 use wolf_api::lobbies::Lobby;
 
 use crate::domain::LobbyAction;
 use crate::state::State;
-use crate::theme::space;
-use crate::ui::dialog::WIDTH_LG;
-use crate::ui::dialog::{cancel_button, dialog_with_footer_sized};
+use crate::theme::{palette, space};
+use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
-use super::{DialogStep, PinStep, action_row, icon_ready, icon_stop, lobby, pin};
+use super::{Dialog, LobbyStep, action_row, back_press, lobby, pin};
 
-pub(super) fn view(s: &State, _cx: &mut Cx<State>, lobby_id: &str) -> El {
+pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
         return super::unavailable(
             "Lobby unavailable",
             "This lobby is no longer running. Close this dialog and refresh.",
         );
     };
-    match s.dialogs.step {
-        DialogStep::Pin(PinStep::Lobby(action)) => lobby_pin(s, action),
-        DialogStep::Pin(PinStep::Owner) => owner_pin(s),
-        _ => action_list(s, &lobby),
+    match step {
+        LobbyStep::Actions => action_list(s, &lobby),
+        LobbyStep::LobbyPin { action, pin } => lobby_pin(*action, pin),
+        LobbyStep::OwnerPin(pin) => owner_pin(pin),
     }
 }
 
@@ -70,31 +69,36 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .gap(space::S3)
         .child(join)
         .child(stop);
-    let footer = cancel_button("dialog/lobby/cancel", disabled, super::dismiss);
+    let footer = cancel_button("dialog/lobby/cancel", disabled).on_press_tx(back_press);
 
-    dialog_with_footer_sized(
-        "dialog",
-        lobby.name.clone(),
-        Some("Select lobby action".to_string()),
-        WIDTH_LG,
-        [space::S4, space::S4],
-        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
-        body,
-        Some(footer),
-    )
+    DialogShell::new("dialog", lobby.name.clone(), body)
+        .description("Select lobby action")
+        .footer(footer)
+        .modal(back_press)
+}
+
+fn set_step(s: &mut State, next: LobbyStep) {
+    if let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open {
+        *step = next;
+    }
 }
 
 /// Join/stop, asking for a PIN first when the flow needs one.
 fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
-    if lobby.pin_required {
-        s.dialogs.step = DialogStep::Pin(PinStep::Lobby(action));
-        pin::clear(s);
-        crate::focus::request(s, tx, pin::digit_key(1));
-        return;
-    }
-    if action == LobbyAction::Stop && s.domain.profile_pin(&lobby.started_by_profile_id).is_some() {
-        s.dialogs.step = DialogStep::Pin(PinStep::Owner);
-        pin::clear(s);
+    let step = if lobby.pin_required {
+        LobbyStep::LobbyPin {
+            action,
+            pin: Vec::new(),
+        }
+    } else if action == LobbyAction::Stop
+        && s.domain.profile_pin(&lobby.started_by_profile_id).is_some()
+    {
+        LobbyStep::OwnerPin(Vec::new())
+    } else {
+        LobbyStep::Actions
+    };
+    if step != LobbyStep::Actions {
+        set_step(s, step);
         crate::focus::request(s, tx, pin::digit_key(1));
         return;
     }
@@ -105,42 +109,77 @@ fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
     // Keep the menu mounted with its busy row; the domain completion closes it.
 }
 
-fn lobby_pin(s: &State, action: LobbyAction) -> El {
-    let back = back_to_actions_tx(action);
-    let footer = pin::buttons(s, action.submit_label(), back.clone(), super::submit_pin);
+fn lobby_pin(action: LobbyAction, digits: &[i64]) -> El {
+    let footer = pin::buttons(digits, action.submit_label(), submit_pin);
     pin::pin_dialog(
         "Lobby PIN required",
-        Some(action.pin_description().to_string()),
-        back,
-        pin::body(s),
+        action.pin_description(),
+        pin::body(digits.len()),
         footer,
     )
 }
 
-fn owner_pin(s: &State) -> El {
-    let back = back_to_actions_tx(LobbyAction::Stop);
-    let footer = pin::buttons(s, "Stop", back.clone(), super::submit_pin);
+fn owner_pin(digits: &[i64]) -> El {
+    let footer = pin::buttons(digits, "Stop", submit_pin);
     pin::pin_dialog(
         "PIN required",
-        Some("Enter the profile PIN to stop it".to_string()),
-        back,
-        pin::body(s),
+        "Enter the profile PIN to stop it",
+        pin::body(digits.len()),
         footer,
     )
 }
 
-/// Leave a PIN prompt for the action list, focusing the action the prompt belongs to.
-fn back_to_actions_tx(action: LobbyAction) -> impl Fn(&mut State, &mut Tx) + Clone + 'static {
-    move |s: &mut State, tx: &mut Tx| {
-        s.dialogs.step = DialogStep::Actions;
-        pin::clear(s);
-        crate::focus::request(s, tx, focus_key_action(action));
+/// Submit the PIN step on screen. Either way the menu returns to its action list: with the
+/// action's busy row while Wolf answers (the completion closes it), or, after a wrong owner PIN,
+/// with Stop focused and an error toast, as Dioxus dismisses the prompt.
+fn submit_pin(s: &mut State, tx: &mut Tx) {
+    let Some(Dialog::LobbyActions { lobby_id, step }) = &s.dialogs.open else {
+        return;
+    };
+    let lobby_id = lobby_id.clone();
+    match step.clone() {
+        LobbyStep::Actions => {}
+        LobbyStep::LobbyPin { pin, .. } | LobbyStep::OwnerPin(pin) if pin.is_empty() => {}
+        LobbyStep::LobbyPin { action, pin } => {
+            set_step(s, LobbyStep::Actions);
+            match action {
+                LobbyAction::Join => crate::domain::join_lobby(s, lobby_id, Some(pin)),
+                LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id, Some(pin)),
+            }
+        }
+        LobbyStep::OwnerPin(pin) => {
+            set_step(s, LobbyStep::Actions);
+            let expected = lobby(s, &lobby_id)
+                .and_then(|lobby| s.domain.profile_pin(&lobby.started_by_profile_id));
+            if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &pin) {
+                crate::domain::stop_lobby(s, lobby_id, None);
+            } else {
+                s.toasts.push(
+                    tx,
+                    crate::ui::toast::ToastKind::Error,
+                    crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
+                    None,
+                );
+                crate::focus::request(s, tx, focus_key_action(LobbyAction::Stop));
+            }
+        }
     }
 }
 
-/// The action `open` should focus: Dioxus autofocuses Join.
-pub(super) fn focus_key(_s: &State, _lobby_id: &str) -> String {
-    focus_key_action(LobbyAction::Join)
+/// Back from a PIN prompt to the action list, focusing the action the prompt belongs to. False
+/// on the action list itself (Back then closes the menu).
+pub(super) fn step_back(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open else {
+        return false;
+    };
+    let action = match step {
+        LobbyStep::Actions => return false,
+        LobbyStep::LobbyPin { action, .. } => *action,
+        LobbyStep::OwnerPin(_) => LobbyAction::Stop,
+    };
+    *step = LobbyStep::Actions;
+    crate::focus::request(s, tx, focus_key_action(action));
+    true
 }
 
 pub(super) fn focus_key_action(action: LobbyAction) -> String {
@@ -153,8 +192,8 @@ pub(super) fn focus_key_action(action: LobbyAction) -> String {
 
 fn action_icon(action: LobbyAction) -> El {
     let (mark, color) = match action {
-        LobbyAction::Join => (Icon::Play, icon_ready()),
-        LobbyAction::Stop => (Icon::Stop, icon_stop()),
+        LobbyAction::Join => (Icon::Play, palette().success_dot),
+        LobbyAction::Stop => (Icon::Stop, palette().error_text),
     };
     icon(mark, 20.0, color)
 }

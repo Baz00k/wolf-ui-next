@@ -33,7 +33,7 @@ pub use button::{Button, ButtonSize, ButtonVariant};
 #[allow(unused_imports)]
 pub use card::{card, card_trigger, card_trigger_tx};
 #[allow(unused_imports)]
-pub use dialog::{dialog_panel, dialog_with_footer};
+pub use dialog::DialogShell;
 #[allow(unused_imports)]
 pub use focusable::focusable_tx;
 #[allow(unused_imports)]
