@@ -113,7 +113,7 @@ fn pointer_and_touch_presses_update_the_mode() {
 
 #[test]
 fn every_dioxus_key_is_mapped_and_nothing_else_is() {
-    // The Dioxus capture map, key for key (`input/provider.rs::keyboard_action_for_key`).
+    // The capture map, key for key.
     for (key, action) in [
         (Key::Enter, Some(Action::Confirm)),
         (Key::Text(" ".into()), Some(Action::Confirm)),
@@ -126,7 +126,7 @@ fn every_dioxus_key_is_mapped_and_nothing_else_is() {
         (Key::Right, Some(Action::Right)),
         (Key::PageUp, Some(Action::PageUp)),
         (Key::PageDown, Some(Action::PageDown)),
-        // Everything the browser app left to the page or to the text field.
+        // Everything left to Rune or to the text field.
         (Key::Tab, None),
         (Key::Backspace, None),
         (Key::Delete, None),
@@ -162,7 +162,7 @@ fn a_repeated_key_does_not_reach_dispatch_twice() {
 fn os_auto_repeat_pages_and_sorts_but_never_accepts_or_goes_back() {
     let mut rt = runtime();
 
-    // Holding PageDown keeps scrolling, as the browser app's un-suppressed auto-repeat did.
+    // Holding PageDown keeps scrolling.
     rt.repeat_key(KeyEvent {
         key: Key::PageDown,
         mods: Mods::default(),
@@ -315,9 +315,9 @@ fn a_hovered_button_looks_exactly_like_a_focused_one() {
     );
 }
 
-/// Item 5: the keyboard hides the mouse cursor everywhere, including over a control whose
-/// cursor is the hand; a synthetic move to the same point (a compositor re-sending pointer
-/// enter after the cursor changed) neither shows it nor takes focus; a real move does both.
+/// The keyboard hides the mouse cursor everywhere, including over a control whose cursor is the
+/// hand; a synthetic move to the same point (a compositor re-sending pointer enter after the
+/// cursor changed) neither shows it nor takes focus; a real move does both.
 #[test]
 fn the_keyboard_hides_the_cursor_until_the_mouse_really_moves() {
     let mut rt = buttons_runtime();
@@ -493,7 +493,7 @@ fn hovering_focuses_the_element_under_the_pointer() {
     rt.frame(0.0);
     assert_eq!(rt.state.focus.current(), Some("a"));
 
-    // A gap between cards keeps the current focus, as `focus-navigation.js` does.
+    // A gap between cards keeps the current focus.
     rt.pointer_move(105.0, 50.0);
     rt.frame(0.0);
     assert_eq!(rt.state.focus.current(), Some("a"));
@@ -620,8 +620,8 @@ fn page_keys_scroll_the_focused_elements_viewport() {
     rt.frame(0.0);
     let before = rt.presented("row-0").expect("row drawn").0[1];
 
-    // PageDown is not the apps screen here, so the generic `scrollPage` path scrolls the
-    // viewport nearest the focused row, exactly like the browser app.
+    // PageDown is not the apps screen here, so paging scrolls the viewport nearest the focused
+    // row.
     press(&mut rt, Key::PageDown);
     assert_eq!(rt.state.input.last_action, Some(Action::PageDown));
     settle(&mut rt);

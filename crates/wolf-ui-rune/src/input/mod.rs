@@ -1,5 +1,4 @@
-//! Input: gamepad (gilrs), keyboard mapping, key repeat, current input mode. OWNER: input agent.
-//! Signatures below are a contract — keep them.
+//! Input: gamepad (gilrs), keyboard mapping, key repeat, current input mode.
 
 mod gamepad;
 mod keyboard;
@@ -26,7 +25,7 @@ pub enum Action {
     Right,
     Confirm,
     Back,
-    /// Menu button / `Y` / `F`: screen-owned (sort menu in the Dioxus app).
+    /// Menu button / `Y` / `F`: screen-owned (the apps sort menu).
     Menu,
     PageUp,
     PageDown,
@@ -102,7 +101,7 @@ pub fn pointer_cursor(s: &State, cx: &mut rune::Cx<State>, root: rune::El) -> ru
 /// was is synthetic: Wayland compositors re-send pointer enter/motion after a cursor image change
 /// (hiding the cursor would otherwise un-hide it at once and steal focus from the keyboard), and
 /// Rune re-reports a still pointer when layout moves under it (a keyboard scroll gliding a card
-/// under the cursor must not take focus, like the synthetic moves WebKit sends after scrolling).
+/// under the cursor must not take focus).
 pub(crate) fn pointer_moved(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() {
         return;
@@ -156,9 +155,9 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     set_input_mode(s, InputMode::Keyboard);
 
     // OS auto-repeat is not the product repeat: directions repeat on the 500/175 ms schedule and
-    // one-shot actions must not fire again while held. Paging and the menu keep their OS repeat,
-    // as the Dioxus capture did (holding PageDown keeps scrolling). Holding Escape never pops
-    // several screens: the browser app repeated Cancel, which is a trap, not a feature.
+    // one-shot actions must not fire again while held. Paging and the menu keep their OS repeat
+    // (holding PageDown keeps scrolling). Escape must never pop several screens: repeating Back
+    // is a trap, not a feature.
     if tx.key_repeat() && !matches!(action, Action::PageUp | Action::PageDown | Action::Menu) {
         return true;
     }
@@ -224,11 +223,11 @@ fn pointer_pressed(
 /// and the mouse's back side button goes back. Wired in main.rs.
 pub fn track_root(root: rune::El) -> rune::El {
     root.on_any_press(pointer_pressed)
-        // Hover focus (`pointermove` in `focus-navigation.js`): a mouse shares the one focus state
-        // without scrolling, touch and held drags never do.
+        // Hover focus: a mouse shares the one focus state without scrolling; touch and held
+        // drags never do.
         .on_pointer_move_local(|s: &mut State, point, tx| pointer_moved(s, tx, &point))
-        // The mouse's back side button (`MouseButton::Fourth` in the Dioxus `onmouseup`): same as
-        // Escape. Forward and the other extra buttons are left to Rune.
+        // The mouse's back side button: same as Escape. Forward and the other extra buttons are
+        // left to Rune.
         .on_button(|s: &mut State, button, tx| {
             if button != rune::PointerButton::Back {
                 return false;

@@ -262,14 +262,14 @@ fn no_commit_or_frame_work_when_idle() {
 #[test]
 fn reveal_offset_matches_the_js_nearest_rule() {
     // 100-point viewport, 24-point scroll padding, offsets and positions on one axis.
-    // Fully inside the padded band: no move, like `targetScrollTop` returning `current`.
+    // Fully inside the padded band: no move.
     assert_eq!(super::reveal_offset(100.0, 130.0, 30.0, 100.0, 24.0), 100.0);
     // Crossing the bottom edge: align the bottom inside the padding.
     assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 0.0), 120.0);
     assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 24.0), 144.0);
     // Crossing the top edge: align the top inside the padding.
     assert_eq!(super::reveal_offset(100.0, 90.0, 20.0, 200.0, 24.0), 66.0);
-    // Taller than the visible band and covering it: stay put, as the JS does.
+    // Taller than the visible band and covering it: stay put.
     assert_eq!(
         super::reveal_offset(400.0, 300.0, 500.0, 200.0, 24.0),
         400.0
@@ -409,7 +409,7 @@ fn styled_current_key_follows_focus_and_not_the_stale_snapshot() {
 
 /// A small control above a column of full-width rows: Down lands on the first row and Up from
 /// any row in its span reaches the control, even though the rows' centres are far to the side.
-/// Centre-only geometry sent Down from the settings header Back button to the second row.
+/// Centre-only geometry would send Down from the settings header Back button to the second row.
 #[test]
 fn wide_rows_under_a_small_control_are_straight_ahead() {
     let item = |key: &str, rect: [f32; 4]| super::FocusItem {

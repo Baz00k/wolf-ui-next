@@ -1,4 +1,4 @@
-//! Keyboard mapping and held-direction repeat, ported from `wolf-ui/src/input/provider.rs`.
+//! Keyboard mapping and held-direction repeat.
 //!
 //! `map_key` is the single keymap shared by the window-wide capture hook and its release hook.
 //! Directions are dispatched immediately on the first press; a dedicated thread (blocked on a
@@ -22,8 +22,8 @@ pub(crate) enum RepeatEvent {
     Released(Action),
 }
 
-/// The product keymap. Backspace is deliberately left to text editing (as in the Dioxus app);
-/// Tab is left to Rune's focus traversal.
+/// The product keymap. Backspace is deliberately left to text editing; Tab is left to Rune's
+/// focus traversal.
 pub(crate) fn map_key(key: &Key) -> Option<Action> {
     match key {
         Key::Enter => Some(Action::Confirm),
@@ -169,8 +169,7 @@ mod tests {
     /// Proof: `cargo test keyboard_repeat_thread_is_idle_when_nothing_is_held -- --ignored --nocapture`.
     ///
     /// The repeat worker blocks in `recv` while no direction is held, so it costs no CPU and wakes
-    /// no thread. The Dioxus thread polled every 16 ms whenever a direction was held; this one
-    /// sleeps to the exact 500/175 ms deadline and, at rest, sleeps forever.
+    /// no thread; while a direction is held it sleeps to the exact 500/175 ms deadline.
     #[test]
     #[ignore = "5 s idle-cost proof; run explicitly with --ignored --nocapture"]
     fn keyboard_repeat_thread_is_idle_when_nothing_is_held() {

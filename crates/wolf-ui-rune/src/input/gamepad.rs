@@ -1,4 +1,4 @@
-//! Gamepad input via gilrs, ported from `wolf-ui/src/input/gamepad.rs`.
+//! Gamepad input via gilrs.
 //!
 //! The reader runs on its own thread and blocks in `Gilrs::next_event_blocking` until the kernel
 //! reports an event. It only passes a timeout while a direction is held, so the thread wakes for
@@ -29,7 +29,7 @@ pub enum GamepadFamily {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GamepadEvent {
     /// An action and the family of the pad that produced it, so the footer's glyphs follow the
-    /// device actually in use (Dioxus sends the family with every gamepad action too).
+    /// device actually in use.
     Action(Action, GamepadFamily),
     Connected(GamepadFamily),
     Disconnected,
@@ -54,9 +54,8 @@ pub(crate) fn run(handle: AppHandle<State>) {
 /// Apply one reader event on the UI thread.
 ///
 /// Every gamepad action also makes the gamepad the active input mode, and switching to it
-/// restores focus if nothing valid is focused — the Dioxus `InputProvider`'s `update_source` +
-/// `recover_focus`. `update_if` only redraws when something changed, so a boundary bump at rest
-/// still costs nothing.
+/// restores focus if nothing valid is focused. `update_if` only redraws when something changed,
+/// so a boundary bump at rest still costs nothing.
 pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
     match event {
         GamepadEvent::Action(action, family) => {
@@ -78,8 +77,8 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
                 changed
             });
         }
-        // Dioxus leaves the input source alone on disconnect, so the footer keeps the last
-        // glyphs until another device is used.
+        // A disconnect leaves the input mode alone, so the footer keeps the last glyphs until
+        // another device is used.
         GamepadEvent::Disconnected => {}
     }
 }
@@ -328,14 +327,13 @@ fn dpad_action(button: Button) -> Option<Action> {
 
 fn button_action(button: Button) -> Option<Action> {
     match button {
-        // Start (Menu on PlayStation) and North (Y / Triangle / X) open the screen's menu, exactly
-        // as in the Dioxus app: the sort filter on the apps screen, nothing elsewhere.
+        // Start (Menu on PlayStation) and North (Y / Triangle / X) open the screen's menu: the
+        // sort filter on the apps screen, nothing elsewhere.
         Button::Start | Button::North => Some(Action::Menu),
         Button::South => Some(Action::Confirm),
         Button::East => Some(Action::Back),
-        // Shoulders, triggers, Select (Back/Share) and Guide do nothing. The Dioxus gamepad map
-        // has no paging: `docs/focus-navigation.md` keeps PageUp / PageDown keyboard-only, so
-        // the footer never advertises them to a controller.
+        // Shoulders, triggers, Select (Back/Share) and Guide do nothing. Paging is keyboard-only,
+        // so the footer never advertises PageUp / PageDown to a controller.
         _ => None,
     }
 }
@@ -432,9 +430,9 @@ pub(crate) mod tests {
 
     #[test]
     fn a_pad_connected_before_the_first_button_is_still_the_active_device() {
-        // Dioxus only saw a `Connected` event; a pad that was already plugged in when the
-        // launcher started never switched the footer away from the keyboard glyphs. Rune takes
-        // the family from the action itself, so the first press is enough.
+        // A pad that was already plugged in when the launcher started sends no `Connected`
+        // event, so only its first action can switch the footer away from the keyboard glyphs.
+        // Rune takes the family from the action itself, so the first press is enough.
         let (handle, mut rt) = runtime();
 
         apply(
@@ -539,9 +537,9 @@ pub(crate) mod tests {
 
     #[test]
     fn nintendo_layout_keeps_south_accept_and_east_back() {
-        // `docs/focus-navigation.md`: "Wolf UI does not swap these actions based on the detected
-        // controller family; family detection only changes the footer labels." gilrs already
-        // normalises the physical buttons, and Rune keeps the same contract.
+        // Wolf UI does not swap these actions based on the detected controller family; family
+        // detection only changes the footer labels. gilrs already normalises the physical
+        // buttons.
         assert_eq!(
             classify_gamepad("Nintendo Switch Pro Controller"),
             GamepadFamily::Switch

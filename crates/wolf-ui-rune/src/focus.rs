@@ -1,9 +1,7 @@
-//! The ONE focus system: spatial (2D) navigation between focusable elements for gamepad,
-//! arrow keys and remote. OWNER: focus agent. Signatures below are a contract — keep them.
+//! The one focus system: spatial (2D) navigation between focusable elements for gamepad, arrow
+//! keys and the remote.
 //!
-//! # How this ports `crates/wolf-ui/assets/focus-navigation.js`
-//!
-//! The Dioxus app runs ~520 lines of browser JS for this. The rules that matter, ported here:
+//! # Navigation rules
 //!
 //! * Candidates are the *visible* focusable elements: nonzero rect, not disabled, not `inert`.
 //!   In Rune "focusable" is `El::focusable(true)`, and `ElementInfo` reports `focusable`,
@@ -15,21 +13,18 @@
 //!   least a quarter of the smaller element's size, and the direction to it must be within 60°
 //!   of the arrow. Score is distance along the travel axis plus twice the perpendicular drift,
 //!   so the visually nearest card in the row below wins over the next index. With no candidate
-//!   in that cone, a second 85° pass connects explicitly ordered areas (JS region fallback).
+//!   in that cone, a second 85° pass connects explicitly ordered areas.
 //! * Focus is trapped in an open dialog. Rune does the trapping for us: `El::modal(true, ..)`
 //!   makes everything outside the dialog `inert`, and inert elements are not candidates while a
 //!   modal is open.
 //! * Arrow movement is geometric, so crossing out of an area (header → grid) lands on the
-//!   nearest element in the new area, exactly as the JS region fallback does.
+//!   nearest element in the new area.
 //!
-//! Deliberate simplification: the JS engine also keeps a `data-focus-scope` per area (search
-//! inside the current scope first, then ordered regions). We search every non-inert focusable
-//! element by geometry instead. The observable behaviour the product needs — nearest neighbour
-//! in the direction, no wrapping at an edge, trapped in modals — is the same, and it needs no
-//! extra markup contract from the screen owners. Nested scopes can be added later by tagging
-//! keys.
+//! Every non-inert focusable element is a candidate: the search is by geometry, with no separate
+//! focus scopes per area. Nearest neighbour in the direction, no wrapping at an edge, trapped in
+//! modals; nested scopes can be added later by tagging keys.
 //!
-//! # Rune API notes (verified against the pinned rev)
+//! # Rune API notes
 //!
 //! * `Tx::focus(key, ring)` focuses the first shown focusable element with that key and draws
 //!   the focus ring when `ring`; `Tx::focused()` reads the current focus key, so pointer-clicked
@@ -47,11 +42,10 @@
 //!   already in the snapshot before the next press instead of being refreshed lazily by it.
 //! * `Tx::scroll_to_glide(viewport, x, y, ScrollGlide::new().spring(motion::SCROLL).pre_jump(false))`
 //!   animates the reveal. Rune's own `scroll_into_view` computes the same nearest placement but
-//!   lands at once, so the snapshot precomputes the JS target and glides it on a 220 ms
-//!   zero-bounce spring (Dioxus: `easeOutCubic`, 220 ms). A repeat keeps the glide's speed while
-//!   it retargets, so holding a direction travels continuously instead of stepping.
-//!   [`page`] is the engine's `scrollPage` for PageUp / PageDown, and [`hover_at`] is its
-//!   `pointermove` hover focus (no scroll, never for touch or a held drag).
+//!   lands at once, so the snapshot precomputes the target and glides it on a 220 ms
+//!   zero-bounce spring. A repeat keeps the glide's speed while it retargets, so holding a
+//!   direction travels continuously instead of stepping. [`page`] scrolls by the page, and
+//!   [`hover_at`] is pointer-move hover focus (no scroll, never for touch or a held drag).
 //! * `Tx::send_key(KeyEvent)` delivers a key as if typed, routed through focus and the element's
 //!   `on_press`. Rune presses a focused control on Space (`Key::Text(" ")`), or Return for
 //!   text fields, so `activate_focused` synthesises that key rather than reaching into handlers
@@ -75,9 +69,9 @@ pub enum NavDirection {
     Right,
 }
 
-/// JS `MAX_NAVIGATION_ANGLE_RADIANS = 60°`.
+/// How far off the pressed direction a candidate may lie.
 const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
-/// JS `MAX_REGION_FALLBACK_ANGLE_RADIANS = 85°`.
+/// 85°: the wider cone used when the 60° one finds nothing, to reach ordered areas across an edge.
 const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
 /// One focusable element as of the last snapshot: its authored key, drawn rect, and the
@@ -97,7 +91,7 @@ struct FocusItem {
     confirm: Option<String>,
 }
 
-/// One `scroll-animation.js` reveal: the viewport to glide, and where its offsets should end.
+/// One scroll reveal: the viewport to glide, and where its offsets should end.
 #[derive(Debug, Clone)]
 struct ScrollTarget {
     /// Viewport key (or path when unkeyed), the handle `Tx::scroll_to_glide` takes.
@@ -171,7 +165,7 @@ pub struct FocusState {
     remembered: HashMap<Screen, String>,
     /// Focusable rects from the last snapshot, in tree order.
     items: Vec<FocusItem>,
-    /// Scroll padding per viewport key, declared by the screen (`Dioxus scroll-py-*`).
+    /// Scroll padding per viewport key, declared by the screen.
     scroll_margins: HashMap<String, f32>,
     /// Whether `items` reflects a finished layout (false before the first snapshot).
     snapped: bool,
@@ -201,7 +195,7 @@ impl FocusState {
     }
 
     /// The Confirm verb `key` declared, from the last element snapshot, when it is a current
-    /// focusable that promises one. The footer's Confirm hint (Dioxus reads `data-actions`).
+    /// focusable that promises one: the footer's Confirm hint.
     pub fn confirm_of(&self, key: &str) -> Option<&str> {
         self.items
             .iter()
@@ -485,9 +479,8 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// The JS engine's `ensureFocusableActiveElement`: keep a valid focus, otherwise restore the
-/// remembered key on this screen or focus its first candidate. `input` calls it when the
-/// gamepad becomes the active device, as the Dioxus `InputProvider` does on a source change.
+/// Keep a valid focus: restore the remembered key on this screen, else focus its first
+/// candidate. `input` calls it when the gamepad becomes the active device.
 pub fn recover(s: &mut State, tx: &mut Tx) {
     if tx.focused().is_some() {
         return;
@@ -495,9 +488,8 @@ pub fn recover(s: &mut State, tx: &mut Tx) {
     restore_or_first(s, tx);
 }
 
-/// Page the scroll viewport nearest the focused element, as PageUp / PageDown do in
-/// `scroll-animation.js` (`scrollPage` scrolls the focused element's nearest scroller by most of
-/// a viewport). Returns false when nothing is focused, i.e. there is nothing to scroll around.
+/// Page the scroll viewport nearest the focused element, by most of a viewport, as PageUp /
+/// PageDown do. Returns false when nothing is focused, i.e. there is nothing to scroll around.
 pub fn page(s: &mut State, tx: &mut Tx, pages: i32) -> bool {
     if pages == 0 {
         return false;
@@ -513,11 +505,10 @@ pub fn page(s: &mut State, tx: &mut Tx, pages: i32) -> bool {
     true
 }
 
-/// Hover focus: the JS engine focuses the focusable element under a moving mouse so every input
-/// shares one focus state (`pointermove` in `focus-navigation.js`). Deliberately unlike
-/// [`land`]: a hover never scrolls ("moving content under the cursor would fight the mouse") and
-/// never reacts to touch or to a move with a button held, so taps, drags and touch pans cannot
-/// steal focus.
+/// Hover focus: a moving mouse focuses the focusable element under it, so every input shares one
+/// focus state. Deliberately unlike [`land`]: a hover never scrolls ("moving content under the
+/// cursor would fight the mouse") and never reacts to touch or to a move with a button held, so
+/// taps, drags and touch pans cannot steal focus.
 pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() || p.pressing {
         return;
@@ -527,12 +518,11 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
 
 /// A pointer or touch press anywhere (the root and every dialog panel forward theirs here): the
 /// control under it becomes the shared focus, so the next arrow press resumes from the card the
-/// user clicked or tapped and the views style it, like `document.activeElement` in the browser.
+/// user clicked or tapped and the views style it.
 ///
-/// Rune focuses a control on press by itself, but a mouse press hides the ring (a pointer press
-/// is not `:focus-visible`), so the control under the mouse would lose the look hovering had just
-/// given it: a mouse press lands the same focus hover does. A tap keeps Rune's rule (no ring
-/// after a tap) and is only mirrored.
+/// Rune focuses a control on press by itself, but a mouse press hides the ring, so the control
+/// under the mouse would lose the look hovering had just given it: a mouse press lands the same
+/// focus hover does. A tap keeps Rune's rule (no ring after a tap) and is only mirrored.
 pub fn pointer_pressed(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     let touch = p.touch() || tx.touch_tap();
     focus_under(s, tx, p.window_x, p.window_y, Under::Press { touch });
@@ -563,9 +553,8 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Under) {
         .flatten();
     // Hit-test the frame the user is looking at, not the focus snapshot. The snapshot is only
     // refreshed when a structural box moves or resizes, so it misses controls a build adds or
-    // enables in the same rects: a library replacing its loading skeleton (eight placeholders and
-    // two rows of cards share one rect) left hover finding nothing until an arrow press refreshed
-    // it, and a dialog re-enabling its buttons did the same. A point pick is cheap: Rune keeps the
+    // enables in the same rects: a library replacing its loading skeleton (placeholders and cards
+    // share one rect), or a dialog re-enabling its buttons. A point pick is cheap: Rune keeps the
     // frame's hit index, and nothing is read while the mouse is still.
     tx.element_at_with(
         x,
@@ -614,9 +603,9 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Under) {
 fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
     // Compare with the focus Rune actually shows, not the product's last-known key. A press on
     // the background blurs Rune's focus and a pointer press hides its ring, while `current` still
-    // names the control (so the next arrow resumes from it); deduping against `current` made
-    // hovering that control again a no-op, which is how the header Back button stayed unfocused
-    // under the mouse. A request this module made and Rune has not committed yet counts as shown.
+    // names the control (so the next arrow resumes from it): deduping against `current` would
+    // make hovering that control again a no-op. A request this module made and Rune has not
+    // committed yet counts as shown.
     let asked = s.focus.pending.key() == Some(key.as_str());
     if shown != Some(key.as_str()) && !asked {
         land_at(s, tx, key, false);
@@ -628,9 +617,9 @@ fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
 /// With a control remembered on this screen (Back), focus returns to it right now, not a frame
 /// later: the next key (Back, then Right x3 in one burst) continues from the control the user
 /// came from, and `focus_when_shown` gives Rune the focused control and its ring as soon as the
-/// screen that owns it is on screen (Dioxus' autofocus on remount), even when the grid is still
-/// loading when Back arrives. With nothing remembered the screen owes its entry focus, placed by
-/// [`resolve_entry`] once the screen has laid out.
+/// screen that owns it is on screen, even when the grid is still loading when Back arrives. With
+/// nothing remembered the screen owes its entry focus, placed by [`resolve_entry`] once the
+/// screen has laid out.
 pub fn screen_entered(s: &mut State, tx: &mut Tx) {
     s.focus.invalidate();
     match s.focus.remembered.get(&s.screen).cloned() {
@@ -667,8 +656,8 @@ pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option
 }
 
 /// The current screen's entry control `key` has just laid out (its data landed after the first
-/// frame): it takes over from the first candidate that stood in for it (Dioxus autofocuses the
-/// card as soon as it mounts). Focus the user or a scene already placed is left alone.
+/// frame): it takes over from the first candidate that stood in for it. Focus the user or a
+/// scene already placed is left alone.
 pub fn entry_ready(s: &mut State, tx: &mut Tx, key: String) {
     if matches!(s.focus.entry, Entry::Owed | Entry::Fallback) {
         s.focus.entry = Entry::Placed;
@@ -752,9 +741,9 @@ pub fn remember(s: &mut State, key: impl Into<String>) {
 
 /// Forget the remembered focus for the current screen.
 ///
-/// A route that remounts on every visit (the apps library, settings) starts from its entry
-/// control again in Dioxus, because its `autofocus` runs on the new mount. Without this
-/// [`screen_entered`] would put focus back on the last control of the previous visit.
+/// A route that remounts on every visit (the apps library, settings) focuses its entry control
+/// again on each mount. Without this [`screen_entered`] would put focus back on the last control
+/// of the previous visit.
 pub fn forget_screen(s: &mut State) {
     s.focus.remembered.remove(&s.screen);
 }
@@ -830,9 +819,8 @@ fn refresh_after_commit(s: &mut State, tx: &mut Tx) {
     });
 }
 
-/// `focus-visible:-top-1` (Dioxus `CardTrigger`): the 4 pt lift a focused card takes. Views add
-/// it with `El::offset(0.0, focus_lift(s, key))`, animated on the element's `motion::LIFT`
-/// spring, so focus raises the card on the same 200 ms curve as Dioxus.
+/// The 4 pt lift a focused card takes. Views add it with `El::offset(0.0, focus_lift(s, key))`,
+/// animated on the element's `motion::LIFT` spring.
 pub fn focus_lift(s: &State, key: &str) -> f32 {
     if s.focus.current() == Some(key) {
         -4.0
@@ -866,7 +854,7 @@ fn land(s: &mut State, tx: &mut Tx, key: String) {
 }
 
 /// [`land`] with the reveal step optional: hover focus moves the same focus state without
-/// scrolling (`focus-navigation.js` focuses on hover with `preventScroll`).
+/// scrolling.
 fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     if s.focus.remembered.get(&s.screen) != Some(&key) {
         s.focus.remembered.insert(s.screen.clone(), key.clone());
@@ -874,10 +862,10 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     s.focus.set_pending(key.clone(), false);
     tx.focus(key.clone(), true);
     if reveal {
-        // Dioxus `scroll-animation.js`: reveal the focused element on a 220 ms ease-out, just far
-        // enough, cancelling any glide still running (a request to where it already is stops it).
-        // `pre_jump(false)` keeps a long first reveal travelling from the top instead of cutting
-        // two viewports ahead, which would be a visible jump Dioxus never makes.
+        // Reveal the focused element on a 220 ms ease-out, just far enough, cancelling any glide
+        // still running (a request to where it already is stops it). `pre_jump(false)` keeps a
+        // long first reveal travelling from the top instead of cutting two viewports ahead, which
+        // would be a visible jump.
         match s
             .focus
             .items
@@ -897,16 +885,16 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     }
 }
 
-/// Declare the padding a scroll viewport keeps between a revealed element and its edge, like
-/// CSS `scroll-padding` / Dioxus `scroll-py-*`. Screens call this from their first-layout hook
-/// (or `on_enter`) with the value their viewport uses; unregistered viewports scroll flush.
+/// Declare the padding a scroll viewport keeps between a revealed element and its edge.
+/// Screens call this from their first-layout hook (or `on_enter`) with the value their viewport
+/// uses; unregistered viewports scroll flush.
 pub fn set_scroll_margin(s: &mut State, viewport: impl Into<String>, margin: f32) {
     s.focus
         .scroll_margins
         .insert(viewport.into(), margin.max(0.0));
 }
 
-// --- Scroll reveal: a direct port of `scroll-animation.js`'s nearest rule. ---
+// --- Scroll reveal: nearest placement. ---
 
 /// The nearest scroll viewport ancestor of `elements[index]`, and the offsets it needs to
 /// reveal that element. `None` when there is no scroll viewport or nothing to reveal.
@@ -956,9 +944,9 @@ fn reveal_target(
     })
 }
 
-/// `targetScrollTop` / `targetScrollLeft` in `scroll-animation.js` with `block: nearest`
-/// (already-visible and taller-than-viewport elements stay put; otherwise align to the edge
-/// the element crossed, with the viewport's padding). Rune clamps to the content's ends.
+/// Nearest placement (already-visible and taller-than-viewport elements stay put; otherwise
+/// align to the edge the element crossed, with the viewport's padding). Rune clamps to the
+/// content's ends.
 fn reveal_offset(current: f32, top: f32, size: f32, viewport: f32, margin: f32) -> f32 {
     let margin = margin.max(0.0);
     let start = current + margin;
@@ -986,8 +974,7 @@ fn refresh(s: &State, tx: &mut Tx) {
 /// `Tx::read_elements` scoped to the screen that asked for it. The read is deferred until after
 /// the handler that asked, and that handler may itself have changed `State::screen` (navigate,
 /// Back). The elements on screen then belong to a different screen, so the callback is dropped
-/// instead of resolving focus against controls the user has already left. That is how a queued
-/// arrow, or a screen's pending autofocus, used to land on the new screen's header chrome.
+/// instead of resolving focus against controls the user has already left.
 fn read_elements_on_screen(
     s: &State,
     tx: &mut Tx,
@@ -1031,7 +1018,7 @@ fn within_path(path: &str, root: &str) -> bool {
             && path.as_bytes()[root.len()] == b'/')
 }
 
-// --- Geometry: a direct port of `directionScore` / `fallbackCandidate` from the JS engine. ---
+// --- Geometry: direction scoring and the fallback pass. ---
 
 fn center(rect: [f32; 4]) -> (f32, f32) {
     (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
@@ -1044,9 +1031,9 @@ fn spans_overlap(a: f32, a_len: f32, b: f32, b_len: f32) -> bool {
 
 /// Centre-to-centre travel, except that a candidate sharing the origin's span across the
 /// direction of travel counts as straight ahead (no sideways drift). Without that, a wide row's
-/// centre sits far from a small control above it: Down from the header Back button skipped the
-/// first full-width settings row for the second (its centre is closer to the 60° cone), and Up
-/// from a row preferred the header over a control right above it.
+/// centre sits far from a small control above it, so Down from the header Back button would skip
+/// the first full-width settings row for the second (its centre is closer to the 60° cone), and
+/// Up from a row would prefer the header over a control right above it.
 fn direction_delta(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> Option<(f32, f32)> {
     let (cx, cy) = center(current);
     let (nx, ny) = center(cand);
