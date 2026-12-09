@@ -55,7 +55,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
     let pad = match &s.screen {
         Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0),
-        Screen::ProfileApps { .. } | Screen::Settings => bp::at(width, 24.0, 48.0, 48.0, 48.0),
+        Screen::ProfileApps { .. } => bp::at(width, 24.0, 48.0, 48.0, 48.0),
+        // On the edge of the centred settings column (48 pt where the column is full width).
+        Screen::Settings => crate::screens::settings::column_left(width),
         _ => 0.0,
     };
     let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
@@ -64,7 +66,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     match &s.screen {
         Screen::Profiles => {
             let mut left = row().key("shell/header/left").grow(1.0).items_center();
-            if s.domain.settings_enabled {
+            if s.domain.permissions.any() {
                 left = left.child(settings_button(width));
             }
             row()

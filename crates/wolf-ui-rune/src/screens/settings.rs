@@ -1,22 +1,27 @@
-//! Settings: one scrolling column of sections, built for a controller at TV distance first.
+//! Settings: one centred, scrolling column of sections, built for a controller at TV distance.
 //! OWNER: settings agent. Design and rationale: `docs/settings-design.md`.
 //!
-//! * **This device**: what this stream is (resolution, refresh, audio, address) and the three
-//!   Wolf client settings a player can change from the couch: controller type, mouse speed and
-//!   scroll speed. Each opens a picker ([`crate::dialogs::Dialog::DeviceSetting`]).
-//! * **Sound**: interface sounds on/off ([`crate::preferences`]).
-//! * **Wolf UI**: update the launcher image ([`crate::screens::image_updates`]).
+//! Every section exists only with the admin's grant for it ([`crate::permissions`]); with none,
+//! the profiles screen has no cog and this page can't be reached.
+//!
+//! * **This device** (`device`): controller type, mouse speed and scroll speed, Wolf's settings
+//!   for this Moonlight client. Each opens a picker ([`crate::dialogs::Dialog::DeviceSetting`]).
+//! * **Sound** (`sounds`): interface sounds on/off ([`crate::preferences`]).
+//! * **Pair a device** (`pairing`): Moonlight clients waiting to pair; each opens the PIN pad
+//!   ([`crate::dialogs::Dialog::PairDevice`]).
+//! * **Updates** (`update`): update the launcher image ([`crate::screens::image_updates`]).
 //!
 //! Focus is the shared geometric system over one column: Up/Down walk the rows, Up from the
 //! first row reaches the header Back button, Left/Right do nothing, Back leaves for Profiles.
-//! Entering focuses the first row that can act (Controller type, or Interface sounds while this
-//! device's settings are unavailable), every visit.
+//! Entering focuses the first row that can act, every visit.
 
 use rune::{Cx, El, ScrollSpec, Tx, col};
 
 use crate::dialogs::Dialog;
 use crate::domain::Loadable;
 use crate::domain::device::{Device, DeviceSetting, DeviceState};
+use crate::domain::pairing::PairRequest;
+use crate::permissions::{DeviceGrant, PairingGrant, SoundsGrant};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, space};
 use crate::ui;
@@ -28,14 +33,20 @@ pub const SCROLL_KEY: &str = "settings/scroll";
 pub const SOUNDS_KEY: &str = "settings/sound/ui-sounds";
 /// Retry after this device's settings failed to load.
 pub const DEVICE_RETRY_KEY: &str = "settings/device/retry";
+/// "No devices waiting" (pressing checks again) or retry after the pending list failed.
+pub const PAIRING_REFRESH_KEY: &str = "settings/pairing/refresh";
 
-const SAVED_NOTE: &str = "Saved in Wolf for this device. Changes apply the next time you connect.";
 const NEXT_SESSION_NOTE: &str = "Applies the next time you connect";
 const NOT_STREAMING: &str = "Device settings are available while streaming from Moonlight.";
 
 /// Focus key of a device setting row.
 pub fn device_key(setting: DeviceSetting) -> String {
     format!("settings/device/{}", setting.id())
+}
+
+/// Focus key of a pending pair request's row.
+pub fn pair_key(request: &PairRequest) -> String {
+    format!("settings/pairing/{}", request.secret)
 }
 
 /// Screen-local state kept on `State::settings`.
@@ -49,9 +60,9 @@ pub struct SettingsState {
 }
 
 impl SettingsState {
-    /// Ask for `key` to take focus once this screen has a laid-out frame.
-    pub fn focus_on_entry(&mut self, key: impl Into<String>) {
-        self.entry_focus = Some(key.into());
+    /// Ask for `key` (or the shared fallback) to take focus once this screen has a laid-out frame.
+    pub fn focus_on_entry(&mut self, key: Option<String>) {
+        self.entry_focus = key;
         self.focus_resolved = false;
     }
 
@@ -62,46 +73,106 @@ impl SettingsState {
     }
 }
 
-/// The row entering settings focuses: the first one that can act right now.
-pub fn entry_key(s: &State) -> String {
-    if s.domain.device.streaming().is_some() {
-        device_key(DeviceSetting::Controller)
-    } else {
-        SOUNDS_KEY.to_string()
+/// The row entering settings focuses: the first one that can act right now, in page order.
+pub fn entry_key(s: &State) -> Option<String> {
+    let permissions = s.domain.permissions;
+    if permissions.device.is_some() && s.domain.device.streaming().is_some() {
+        return Some(device_key(DeviceSetting::Controller));
     }
+    if permissions.sounds.is_some() {
+        return Some(SOUNDS_KEY.to_string());
+    }
+    if permissions.pairing.is_some() {
+        match &s.domain.pairing.requests {
+            Loadable::Ready(requests) => {
+                return Some(
+                    requests
+                        .first()
+                        .map_or(PAIRING_REFRESH_KEY.to_string(), pair_key),
+                );
+            }
+            Loadable::Failed(_) => return Some(PAIRING_REFRESH_KEY.to_string()),
+            Loadable::NotLoaded | Loadable::Loading => {}
+        }
+    }
+    if permissions.update.is_some() {
+        match &s.domain.wolf_ui_image {
+            Loadable::Ready(_) => return Some(super::image_updates::UPDATE_KEY.to_string()),
+            Loadable::Failed(_) => return Some(super::image_updates::RETRY_KEY.to_string()),
+            Loadable::NotLoaded | Loadable::Loading => {}
+        }
+    }
+    None
 }
 
-/// Entering settings (from `screens::navigate`): refresh both data sources (a refresh keeps rows
-/// that are already on screen) and focus the entry row once the page has laid out.
+/// Entering settings (from `screens::navigate`): load what the granted sections show (a refresh
+/// keeps rows that are already on screen) and focus the entry row once the page has laid out.
 pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
-    crate::domain::device::load_device(s);
-    crate::domain::load_wolf_ui_image(s);
+    let permissions = s.domain.permissions;
+    if let Some(grant) = permissions.device {
+        crate::domain::device::load_device(s, grant);
+    }
+    if let Some(grant) = permissions.pairing {
+        crate::domain::pairing::load_requests(s, grant);
+    }
+    if let Some(grant) = permissions.update {
+        crate::domain::load_wolf_ui_image(s, grant);
+    }
     let key = entry_key(s);
     s.settings.focus_on_entry(key);
+}
+
+/// The page's side padding: the column never comes closer to the window edge than this.
+fn side_pad(width: f32) -> f32 {
+    bp::at(width, 24.0, 48.0, 48.0, 48.0)
+}
+
+/// Where the centred column starts. The shell header uses it too, so Back and the title sit
+/// on the column's edge: the page reads as one column, and Down from Back lands on the first
+/// row straight below it instead of on whatever row the geometric search finds first.
+pub fn column_left(width: f32) -> f32 {
+    let pad = side_pad(width);
+    match ui::list::column_max_width(width) {
+        Some(max) => pad.max((width - max) / 2.0),
+        None => pad,
+    }
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
     let width = cx.window_size().0;
-    let pad = bp::at(width, 24.0, 48.0, 48.0, 48.0);
+    let pad = side_pad(width);
+    let permissions = s.domain.permissions;
 
     let mut list = col()
         .key("settings/list")
         .w_full()
-        .gap(bp::at(width, 32.0, 40.0, 40.0, 40.0))
-        .child(device_section(s, width))
-        .child(sound_section(s, width))
-        .child(crate::screens::image_updates::section(s, width));
+        .gap(bp::at(width, 32.0, 40.0, 40.0, 40.0));
+    if let Some(grant) = permissions.device {
+        list = list.child(device_section(s, grant, width));
+    }
+    if let Some(grant) = permissions.sounds {
+        list = list.child(sound_section(s, grant, width));
+    }
+    if let Some(grant) = permissions.pairing {
+        list = list.child(pairing_section(s, grant, width));
+    }
+    if let Some(grant) = permissions.update {
+        list = list.child(crate::screens::image_updates::section(s, grant, width));
+    }
     if let Some(max) = ui::list::column_max_width(width) {
         list = list.max_w(max);
     }
 
+    // The column is centred: on a wide screen a left-aligned list leaves the right half empty
+    // and pulls the eye off the middle of the TV.
     let scroll = col()
         .key(SCROLL_KEY)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .items_center()
         .scroll(ScrollSpec::default())
         .scroll_margin(space::S4)
         .px(pad)
@@ -134,68 +205,47 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
-fn device_section(s: &State, width: f32) -> El {
-    let (notes, rows) = match &s.domain.device.state {
-        // Same line count as the loaded section, so a late load never shifts the rows below.
-        Loadable::NotLoaded | Loadable::Loading => (
-            vec![
-                ("Checking this device…".to_string(), Tone::Muted),
-                (SAVED_NOTE.to_string(), Tone::Muted),
-            ],
-            DeviceSetting::ALL
-                .into_iter()
-                .map(|setting| {
-                    ListRow::new(
-                        format!("settings/device/{}/loading", setting.id()),
-                        setting.title(),
-                        width,
-                    )
-                    .description(setting.description())
-                    .loading()
-                })
-                .collect(),
-        ),
-        Loadable::Failed(message) => (
-            Vec::new(),
-            vec![
-                ListRow::new(DEVICE_RETRY_KEY, message.clone(), width)
-                    .description("Check that Wolf is running, then try again.")
-                    .action_label("Retry")
-                    .trailing(Trailing::Status("Try again".to_string(), Tone::Normal))
-                    .on_press_tx(|s: &mut State, tx: &mut Tx| {
-                        crate::domain::device::load_device(s);
-                        tx.instant();
-                    }),
-            ],
-        ),
-        Loadable::Ready(Device::NotStreaming) => (
-            Vec::new(),
-            vec![ui::list::notice_row(
-                "settings/device/unavailable",
-                NOT_STREAMING,
-                Tone::Muted,
-                width,
-            )],
-        ),
-        Loadable::Ready(Device::Streaming(state)) => {
-            let mut notes = Vec::with_capacity(2);
-            let summary = state.stream.line();
-            if !summary.is_empty() {
-                notes.push((summary, Tone::Normal));
-            }
-            notes.push((SAVED_NOTE.to_string(), Tone::Muted));
-            (
-                notes,
-                DeviceSetting::ALL
-                    .into_iter()
-                    .map(|setting| device_row(state, setting, width))
-                    .collect(),
-            )
-        }
+fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
+    let rows = match &s.domain.device.state {
+        Loadable::NotLoaded | Loadable::Loading => DeviceSetting::ALL
+            .into_iter()
+            .map(|setting| {
+                ListRow::new(
+                    format!("settings/device/{}/loading", setting.id()),
+                    setting.title(),
+                    width,
+                )
+                .description(setting.description())
+                .loading()
+            })
+            .collect(),
+        Loadable::Failed(message) => vec![
+            ListRow::new(DEVICE_RETRY_KEY, message.clone(), width)
+                .description("Check that Wolf is running, then try again.")
+                .action_label("Try again")
+                .trailing(Trailing::Action("Try again".to_string()))
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    crate::domain::device::load_device(s, grant);
+                    tx.instant();
+                }),
+        ],
+        Loadable::Ready(Device::NotStreaming) => vec![ui::list::notice_row(
+            "settings/device/unavailable",
+            NOT_STREAMING,
+            Tone::Muted,
+            width,
+        )],
+        Loadable::Ready(Device::Streaming(state)) => DeviceSetting::ALL
+            .into_iter()
+            .map(|setting| device_row(state, setting, width))
+            .collect(),
     };
-    ui::list::section("settings/device", "This device", notes, rows, width)
+    ui::list::section("settings/device", "This device", rows, width)
 }
 
+/// A device row. Its second line is the help text, or, once a saved value differs from what
+/// this session started with, when the change takes effect: the one place that fact matters,
+/// shown only while it is true.
 fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     let value = match setting {
         DeviceSetting::Controller => state.saved.controller.label().to_string(),
@@ -207,13 +257,14 @@ fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     } else {
         Trailing::Choice(value)
     };
-    let mut row = ListRow::new(device_key(setting), setting.title(), width)
-        .description(setting.description())
+    let row = ListRow::new(device_key(setting), setting.title(), width)
         .action_label(format!("Change {}", setting.title().to_lowercase()))
         .trailing(trailing);
-    if state.applies_next_session(setting) {
-        row = row.note(NEXT_SESSION_NOTE, Tone::Warning);
-    }
+    let row = if state.applies_next_session(setting) {
+        row.note(NEXT_SESSION_NOTE, Tone::Normal)
+    } else {
+        row.description(setting.description())
+    };
     row.on_press_tx(move |s: &mut State, tx: &mut Tx| open_picker(s, tx, setting))
 }
 
@@ -228,7 +279,7 @@ fn open_picker(s: &mut State, tx: &mut Tx, setting: DeviceSetting) {
     crate::dialogs::open(s, tx, Dialog::DeviceSetting { setting });
 }
 
-fn sound_section(s: &State, width: f32) -> El {
+fn sound_section(s: &State, grant: SoundsGrant, width: f32) -> El {
     let on = s.preferences.values.ui_sounds;
     let row = ListRow::new(SOUNDS_KEY, "Interface sounds", width)
         .description("Short sounds when you move, select and go back")
@@ -238,21 +289,75 @@ fn sound_section(s: &State, width: f32) -> El {
             "Turn on interface sounds"
         })
         .trailing(Trailing::Toggle(on))
-        .on_press_tx(|s: &mut State, _tx: &mut Tx| {
+        .on_press_tx(move |s: &mut State, _tx: &mut Tx| {
             let on = !s.preferences.values.ui_sounds;
-            crate::preferences::set_ui_sounds(s, on);
+            crate::preferences::set_ui_sounds(s, grant, on);
             if on {
                 // The press that turned sounds on had none; confirm with one.
                 crate::audio::play(s, crate::audio::Sound::Select);
             }
         });
-    ui::list::section("settings/sound", "Sound", Vec::new(), vec![row], width)
+    ui::list::section("settings/sound", "Sound", vec![row], width)
+}
+
+fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
+    let refresh = move |s: &mut State, tx: &mut Tx| {
+        crate::domain::pairing::load_requests(s, grant);
+        tx.instant();
+    };
+    let rows = match &s.domain.pairing.requests {
+        Loadable::NotLoaded | Loadable::Loading => {
+            vec![
+                ListRow::new("settings/pairing/loading", "Devices waiting to pair", width)
+                    .loading(),
+            ]
+        }
+        Loadable::Failed(message) => vec![
+            ListRow::new(PAIRING_REFRESH_KEY, "Devices waiting to pair", width)
+                .note(message.clone(), Tone::Error)
+                .action_label("Try again")
+                .trailing(Trailing::Action("Try again".to_string()))
+                .on_press_tx(refresh),
+        ],
+        Loadable::Ready(requests) if requests.is_empty() => vec![
+            ListRow::new(PAIRING_REFRESH_KEY, "No devices waiting", width)
+                .description("In Moonlight on the new device, pick this server to get a PIN.")
+                .action_label("Check again")
+                .trailing(Trailing::Action("Check again".to_string()))
+                .on_press_tx(refresh),
+        ],
+        Loadable::Ready(requests) => requests
+            .iter()
+            .map(|request| pair_row(s, request, width))
+            .collect(),
+    };
+    ui::list::section("settings/pairing", "Pair a device", rows, width)
+}
+
+fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
+    let submitting = s.domain.pairing.submitting.as_deref() == Some(request.secret.as_str());
+    let trailing = if submitting {
+        Trailing::Busy("Pairing…".to_string())
+    } else {
+        Trailing::Action("Enter PIN".to_string())
+    };
+    let opened = request.clone();
+    ListRow::new(pair_key(request), request.client_ip.clone(), width)
+        .action_label(format!("Enter PIN for {}", request.client_ip))
+        .trailing(trailing)
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            if s.domain.pairing.is_submitting() {
+                return;
+            }
+            let request = opened.clone();
+            crate::dialogs::open(s, tx, Dialog::PairDevice { request });
+        })
 }
 
 // --- Scenes ---
 
-/// The page with fixtures and nothing in flight, as entering it shows it. Focus is set by the
-/// caller ([`scene_focus`]).
+/// The page with fixtures (every capability granted) and nothing in flight, as entering it
+/// shows it. Focus is set by the caller ([`scene_focus`]).
 pub fn scene_page(s: &mut State) {
     crate::fixtures::fill(s);
     s.screen = Screen::Settings;
@@ -268,20 +373,73 @@ pub fn scene_focus(s: &mut State, key: impl Into<String>) {
     rune::scene_focus(key, true);
 }
 
-/// `--scene settings`: what entering from the cog shows (Controller type focused).
+/// `--scene settings`: what entering from the cog shows with every capability granted.
 pub fn scene_settings(s: &mut State) {
     scene_page(s);
-    let key = entry_key(s);
-    scene_focus(s, key);
+    if let Some(key) = entry_key(s) {
+        scene_focus(s, key);
+    }
 }
 
-/// `--scene settings-loading`: both lookups in flight; the sounds row is the entry focus.
+/// `--scene settings-off`: the default config. The profiles header has no cog at all.
+pub fn scene_off(s: &mut State) {
+    crate::fixtures::fill(s);
+    s.domain.permissions = crate::permissions::Permissions::none();
+    s.screen = Screen::Profiles;
+    scene_focus(s, "profiles/card/alice");
+}
+
+/// `--scene settings-pairing-only`: `WOLF_UI_SETTINGS=pairing`. One section, nothing else.
+pub fn scene_pairing_only(s: &mut State) {
+    scene_page(s);
+    s.domain.permissions =
+        crate::permissions::Permissions::only(&[crate::permissions::Capability::Pairing]);
+    if let Some(key) = entry_key(s) {
+        scene_focus(s, key);
+    }
+}
+
+/// `--scene settings-pairing-empty`: pairing allowed, nobody waiting.
+pub fn scene_pairing_empty(s: &mut State) {
+    scene_page(s);
+    s.domain.pairing.requests.set_ready(Vec::new());
+    scene_focus(s, PAIRING_REFRESH_KEY);
+}
+
+/// `--scene settings-pair-dialog`: the PIN pad for the waiting device, two digits typed.
+pub fn scene_pair_dialog(s: &mut State) {
+    open_pair_dialog(s, &[4, 7]);
+    let key = format!("{}-{}", crate::dialogs::pin_prefix(), 1);
+    rune::scene_focus(key, true);
+}
+
+/// `--scene settings-pair-dialog-busy`: all four digits sent; Wolf is checking them.
+pub fn scene_pair_dialog_busy(s: &mut State) {
+    open_pair_dialog(s, &[4, 7, 1, 9]);
+    let request = crate::fixtures::pair_requests().remove(0);
+    s.domain.pairing.submitting = Some(request.secret);
+    // Pair keeps focus while Wolf answers, as it does after the press.
+    s.dialogs.focus_pending = Some("dialog-pin-submit".to_string());
+    rune::scene_focus("dialog-pin-submit", true);
+}
+
+fn open_pair_dialog(s: &mut State, digits: &[i64]) {
+    scene_page(s);
+    let request = crate::fixtures::pair_requests().remove(0);
+    scene_focus(s, pair_key(&request));
+    crate::dialogs::open(s, &mut Tx::default(), Dialog::PairDevice { request });
+    s.dialogs.pin = digits.to_vec();
+}
+
+/// `--scene settings-loading`: every lookup in flight; the sounds row is the entry focus.
 pub fn scene_loading(s: &mut State) {
     scene_page(s);
     s.domain.device.state.set_loading();
+    s.domain.pairing.requests.set_loading();
     s.domain.wolf_ui_image.set_loading();
-    let key = entry_key(s);
-    scene_focus(s, key);
+    if let Some(key) = entry_key(s) {
+        scene_focus(s, key);
+    }
 }
 
 /// `--scene settings-device-error`: this device's settings failed to load; Retry is focused.
@@ -299,8 +457,9 @@ pub fn scene_not_streaming(s: &mut State) {
     scene_page(s);
     s.domain.device.state.set_ready(Device::NotStreaming);
     s.preferences.values.ui_sounds = false;
-    let key = entry_key(s);
-    scene_focus(s, key);
+    if let Some(key) = entry_key(s) {
+        scene_focus(s, key);
+    }
 }
 
 /// `--scene settings-picker`: the Controller type picker over the page.
@@ -402,6 +561,10 @@ mod tests {
         device_key(DeviceSetting::Controller)
     }
 
+    fn fixture_pair_key() -> String {
+        pair_key(&crate::fixtures::pair_requests()[0])
+    }
+
     #[test]
     fn entering_from_the_cog_focuses_controller_type() {
         let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
@@ -457,6 +620,7 @@ mod tests {
             device_key(DeviceSetting::Mouse),
             device_key(DeviceSetting::Scroll),
             SOUNDS_KEY.to_string(),
+            fixture_pair_key(),
             UPDATE_KEY.to_string(),
         ];
         assert_eq!(focused(&rt).as_deref(), Some(order[0].as_str()));
@@ -607,7 +771,12 @@ mod tests {
 
         // The optimistic half, checked synchronously (the reply cannot land mid-update).
         rt.update(|s, tx| {
-            crate::domain::device::save_device_choice(s, DeviceChoice::Mouse(SpeedPreset::Faster));
+            let grant = s.domain.permissions.device.unwrap();
+            crate::domain::device::save_device_choice(
+                s,
+                grant,
+                DeviceChoice::Mouse(SpeedPreset::Faster),
+            );
             let state = s.domain.device.streaming().unwrap();
             assert_eq!(
                 state.saved.mouse,
@@ -658,6 +827,22 @@ mod tests {
         assert_eq!(
             notes, 2,
             "controller and mouse differ from this session; scroll does not"
+        );
+        let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(
+            !texts.iter().any(|t| t.contains("Saved in Wolf")),
+            "the page says it once, on the rows it applies to: {texts:?}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t == DeviceSetting::Controller.description()),
+            "the note takes the help line's place, so the row doesn't grow"
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == DeviceSetting::Scroll.description())
         );
         assert!(
             rt.elements()
@@ -760,7 +945,7 @@ mod tests {
     fn phone_sized_window_keeps_every_row_reachable_and_on_screen() {
         let mut rt = app_runtime((412.0, 915.0), profiles_state);
         open_settings(&mut rt);
-        for _ in 0..4 {
+        for _ in 0..5 {
             press(&mut rt, Key::Down);
         }
         assert_eq!(focused(&rt).as_deref(), Some(UPDATE_KEY));
@@ -799,5 +984,322 @@ mod tests {
         rt.update(|s, tx| assert!(crate::focus::move_focus(s, tx, NavDirection::Down)));
         settle(&mut rt);
         assert_eq!(focused(&rt), Some(device_key(DeviceSetting::Mouse)));
+    }
+
+    // --- Permissions ---
+
+    use crate::input::Action;
+    use crate::permissions::{Capability, Permissions};
+
+    const SECTIONS: [(Capability, &str); 4] = [
+        (Capability::Device, "settings/device"),
+        (Capability::Sounds, "settings/sound"),
+        (Capability::Pairing, "settings/pairing"),
+        (Capability::Update, "settings/updates"),
+    ];
+
+    fn with_permissions(permissions: Permissions) -> State {
+        let mut s = profiles_state();
+        s.domain.permissions = permissions;
+        s
+    }
+
+    fn gamepad(rt: &mut Runtime<State>, action: Action) {
+        rt.update(move |s, tx| {
+            crate::input::dispatch(s, tx, action);
+        });
+        settle(rt);
+    }
+
+    #[test]
+    fn by_default_there_is_no_cog_and_no_settings_page() {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            let mut s = profiles_state();
+            s.domain.permissions = Permissions::default();
+            s
+        });
+        assert!(
+            element(&rt, "shell/settings").is_none(),
+            "no cog on the profiles header"
+        );
+        rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Settings));
+        settle(&mut rt);
+        assert_eq!(
+            rt.state.screen,
+            Screen::Profiles,
+            "the page can't be reached any other way either"
+        );
+    }
+
+    #[test]
+    fn each_capability_alone_shows_only_its_own_section() {
+        for (capability, section) in SECTIONS {
+            let mut rt = app_runtime(
+                (1920.0, 1080.0),
+                match capability {
+                    Capability::Device => {
+                        || with_permissions(Permissions::only(&[Capability::Device]))
+                    }
+                    Capability::Sounds => {
+                        || with_permissions(Permissions::only(&[Capability::Sounds]))
+                    }
+                    Capability::Pairing => {
+                        || with_permissions(Permissions::only(&[Capability::Pairing]))
+                    }
+                    Capability::Update => {
+                        || with_permissions(Permissions::only(&[Capability::Update]))
+                    }
+                },
+            );
+            assert!(
+                element(&rt, "shell/settings").is_some(),
+                "{section}: one capability is enough for the cog"
+            );
+            open_settings(&mut rt);
+            for (_, other) in SECTIONS {
+                assert_eq!(
+                    element(&rt, other).is_some(),
+                    other == section,
+                    "with only {} granted, {other} is {}",
+                    capability.name(),
+                    if other == section { "shown" } else { "absent" }
+                );
+            }
+            let focus = focused(&rt).unwrap_or_default();
+            assert!(
+                focus.starts_with(&format!("{section}/")),
+                "{section}: entering focuses its first row, got {focus}"
+            );
+        }
+    }
+
+    #[test]
+    fn hidden_capabilities_leave_no_trace_on_the_page() {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            with_permissions(Permissions::only(&[Capability::Sounds]))
+        });
+        open_settings(&mut rt);
+        let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        for hidden in [
+            "This device",
+            "Controller type",
+            "Pair a device",
+            "192.168.1.42",
+            "Updates",
+            "Wolf UI",
+        ] {
+            assert!(
+                !texts.iter().any(|t| t == hidden),
+                "{hidden} must not be drawn, greyed or otherwise: {texts:?}"
+            );
+        }
+        let focusable: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.focusable)
+            .filter_map(|e| e.key)
+            .filter(|key| key.starts_with("settings/"))
+            .collect();
+        assert_eq!(focusable, vec![SOUNDS_KEY.to_string()]);
+    }
+
+    // --- Pairing ---
+
+    fn pairing_runtime() -> Runtime<State> {
+        let mut rt = app_runtime((1920.0, 1080.0), || {
+            with_permissions(Permissions::only(&[Capability::Pairing]))
+        });
+        open_settings(&mut rt);
+        assert_eq!(focused(&rt), Some(fixture_pair_key()));
+        rt
+    }
+
+    /// Type 2-5-8-0 on the on-screen pad with the D-pad and A, from digit 1, then move to Pair.
+    fn type_pin_with_the_dpad(rt: &mut Runtime<State>) {
+        let digit = |n: i64| format!("dialog-pin-{n}");
+        assert_eq!(focused(rt), Some(digit(1)), "the pad opens on 1");
+        gamepad(rt, Action::Right);
+        gamepad(rt, Action::Confirm);
+        for n in [5, 8, 0] {
+            gamepad(rt, Action::Down);
+            assert_eq!(focused(rt), Some(digit(n)));
+            gamepad(rt, Action::Confirm);
+        }
+        assert_eq!(rt.state.dialogs.pin, vec![2, 5, 8, 0]);
+        gamepad(rt, Action::Down);
+        if focused(rt).as_deref() != Some("dialog-pin-submit") {
+            gamepad(rt, Action::Right);
+        }
+        assert_eq!(focused(rt).as_deref(), Some("dialog-pin-submit"));
+    }
+
+    fn open_pin_pad(rt: &mut Runtime<State>) -> crate::domain::pairing::PairRequest {
+        gamepad(rt, Action::Confirm);
+        let request = crate::fixtures::pair_requests().remove(0);
+        assert_eq!(
+            rt.state.dialogs.open,
+            Some(Dialog::PairDevice {
+                request: request.clone()
+            })
+        );
+        request
+    }
+
+    #[test]
+    fn pairing_cancel_sends_nothing_and_returns_to_the_request() {
+        let mut rt = pairing_runtime();
+        open_pin_pad(&mut rt);
+        gamepad(&mut rt, Action::Confirm);
+        assert_eq!(rt.state.dialogs.pin, vec![1]);
+        gamepad(&mut rt, Action::Back);
+        assert!(rt.state.dialogs.open.is_none(), "B closes the pad");
+        assert_eq!(rt.state.screen, Screen::Settings, "and only the pad");
+        assert_eq!(focused(&rt), Some(fixture_pair_key()));
+        assert!(!rt.state.domain.pairing.is_submitting());
+        assert!(rt.state.toasts.messages().is_empty(), "nothing to report");
+    }
+
+    #[test]
+    fn pair_waits_for_four_digits_and_ignores_a_fifth() {
+        let mut rt = pairing_runtime();
+        open_pin_pad(&mut rt);
+        for _ in 0..3 {
+            gamepad(&mut rt, Action::Confirm);
+        }
+        assert!(
+            !element(&rt, "dialog-pin-submit").unwrap().focusable,
+            "Pair is disabled until the whole PIN is in"
+        );
+        gamepad(&mut rt, Action::Confirm);
+        gamepad(&mut rt, Action::Confirm);
+        assert_eq!(
+            rt.state.dialogs.pin,
+            vec![1, 1, 1, 1],
+            "Moonlight PINs are 4"
+        );
+        assert!(element(&rt, "dialog-pin-submit").unwrap().focusable);
+        assert!(
+            rt.elements()
+                .iter()
+                .filter(|e| e.text.as_deref() == Some("1"))
+                .count()
+                >= 5,
+            "the digits are shown, not masked (four slots plus the key)"
+        );
+    }
+
+    #[test]
+    fn a_confirmed_pairing_closes_the_pad_and_says_the_device_can_stream() {
+        let mut rt = pairing_runtime();
+        let request = open_pin_pad(&mut rt);
+        type_pin_with_the_dpad(&mut rt);
+        // No API in this runtime, so Pair can't reach Wolf: stand in for the request it sends.
+        let secret = request.secret.clone();
+        rt.update(move |s, _| s.domain.pairing.submitting = Some(secret.clone()));
+        settle(&mut rt);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Pairing…")),
+            "the button says what is happening"
+        );
+        gamepad(&mut rt, Action::Back);
+        assert!(
+            rt.state.dialogs.open.is_some(),
+            "B can't drop the result while Wolf is answering"
+        );
+        gamepad(&mut rt, Action::Confirm);
+        assert_eq!(
+            rt.state.dialogs.pin,
+            vec![2, 5, 8, 0],
+            "presses change nothing"
+        );
+
+        rt.update(move |s, tx| {
+            crate::domain::pairing::finish(
+                s,
+                tx,
+                &request,
+                crate::domain::pairing::PairOutcome::Paired,
+            )
+        });
+        settle(&mut rt);
+        assert!(rt.state.dialogs.open.is_none());
+        assert_eq!(focused(&rt), Some(fixture_pair_key()));
+        let toast = &rt.state.toasts.messages()[0];
+        assert_eq!(toast.kind, crate::ui::toast::ToastKind::Success);
+        assert_eq!(toast.title, "Device paired");
+        assert_eq!(
+            toast.description.as_deref(),
+            Some("192.168.1.42 can start streaming now.")
+        );
+    }
+
+    #[test]
+    fn a_wrong_pin_or_an_expired_request_is_reported_as_a_failure() {
+        use crate::domain::pairing::PairOutcome;
+        for (outcome, title) in [
+            (PairOutcome::NotConfirmed, "Pairing didn't finish"),
+            (PairOutcome::Expired, "That request has expired"),
+        ] {
+            let mut rt = pairing_runtime();
+            let request = open_pin_pad(&mut rt);
+            type_pin_with_the_dpad(&mut rt);
+            rt.update(move |s, tx| crate::domain::pairing::finish(s, tx, &request, outcome));
+            settle(&mut rt);
+            assert!(rt.state.dialogs.open.is_none());
+            let toast = &rt.state.toasts.messages()[0];
+            assert_eq!(toast.kind, crate::ui::toast::ToastKind::Error);
+            assert_eq!(toast.title, title);
+        }
+    }
+
+    #[test]
+    fn pairing_with_wolf_unreachable_goes_through_the_real_request_and_fails_cleanly() {
+        let spec = AppSpec::new(
+            "settings-pair",
+            (1920.0, 1080.0),
+            || {
+                let mut s = with_permissions(Permissions::only(&[Capability::Pairing]));
+                s.screen = Screen::Settings;
+                s
+            },
+            crate::screens::view,
+        );
+        let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
+        let handle = app.handle();
+        // A real API with no Wolf behind it.
+        let mut rt = app
+            .on_ready(move |_| {
+                let api = crate::api::Api::start(handle.clone());
+                handle.update(move |s, _| s.api = Some(api));
+            })
+            .headless_runtime_with_on_ready((1920.0, 1080.0), Env::new(true, 1.0));
+        settle(&mut rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, fixture_pair_key()));
+        settle(&mut rt);
+        open_pin_pad(&mut rt);
+        type_pin_with_the_dpad(&mut rt);
+        gamepad(&mut rt, Action::Confirm);
+        assert!(
+            rt.state.dialogs.open.is_some() && rt.state.domain.pairing.is_submitting()
+                || !rt.state.toasts.messages().is_empty(),
+            "Pair sent the PIN"
+        );
+        for _ in 0..600 {
+            rt.frame(0.016);
+            if !rt.state.domain.pairing.is_submitting() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut rt);
+        assert!(rt.state.dialogs.open.is_none(), "the pad closes");
+        let toast = &rt.state.toasts.messages()[0];
+        assert_eq!(toast.title, "Couldn't reach Wolf");
+        assert_eq!(
+            toast.description.as_deref(),
+            Some("Nothing was paired. Try again.")
+        );
     }
 }

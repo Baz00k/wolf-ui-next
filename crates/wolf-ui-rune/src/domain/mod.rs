@@ -11,7 +11,9 @@
 //!   [`join_lobby`], [`stop_lobby`], [`session::stop_current_session`].
 //! - Apps: [`open_profile_apps`], [`load_apps`], [`run_app_action`], [`refresh_apps`].
 //! - Settings: [`device::load_device`], [`device::save_device_choice`],
-//!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`].
+//!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`],
+//!   [`pairing::load_requests`], [`pairing::submit_pin`]. Each takes its
+//!   [`crate::permissions`] grant.
 
 pub mod app_actions;
 pub mod apps;
@@ -21,6 +23,7 @@ pub mod image_pulls;
 #[cfg(test)]
 mod live_tests;
 pub mod loadable;
+pub mod pairing;
 pub mod profiles;
 pub mod session;
 pub mod settings;
@@ -61,7 +64,8 @@ pub struct DomainState {
     pub profile_apps: HashMap<String, Loadable<AppsData>>,
     /// `WOLF_SESSION_ID` captured at startup: the Moonlight session this UI belongs to.
     pub session_id: Result<String, String>,
-    pub settings_enabled: bool,
+    /// What the admin lets players change (`WOLF_UI_SETTINGS`). Nothing by default.
+    pub permissions: crate::permissions::Permissions,
     pub auto_update_enabled: bool,
     /// An "End session" request is in flight.
     pub stopping_session: bool,
@@ -81,6 +85,8 @@ pub struct DomainState {
     pub wolf_ui_image_requesting: bool,
     /// This device's Wolf client settings and stream summary (settings page).
     pub device: device::DeviceData,
+    /// Moonlight clients waiting to pair, and the attempt in flight (settings page).
+    pub pairing: pairing::PairingData,
     /// Bumped whenever the lobby listener is replaced, so stale tasks never write state.
     lobby_generation: u64,
     /// Cancelled (aborted) when replaced or when the screen closes.
@@ -94,7 +100,7 @@ impl Default for DomainState {
             lobbies: Vec::new(),
             profile_apps: HashMap::new(),
             session_id: session::current_session_id(),
-            settings_enabled: settings::settings_enabled(),
+            permissions: crate::permissions::Permissions::none(),
             auto_update_enabled: settings::auto_update_enabled(),
             stopping_session: false,
             pending_app_action: None,
@@ -104,6 +110,7 @@ impl Default for DomainState {
             wolf_ui_image: Loadable::NotLoaded,
             wolf_ui_image_requesting: false,
             device: device::DeviceData::default(),
+            pairing: pairing::PairingData::default(),
             lobby_generation: 0,
             lobby_task: None,
         }
@@ -158,7 +165,7 @@ pub enum LobbyScope {
 
 /// Called once when the API is available: env flags, first loads, the live lobby stream.
 pub fn on_services_started(s: &mut State) {
-    s.domain.settings_enabled = settings::settings_enabled();
+    s.domain.permissions = crate::permissions::Permissions::from_env();
     s.domain.auto_update_enabled = settings::auto_update_enabled();
     s.domain.session_id = session::current_session_id();
 
@@ -208,6 +215,12 @@ pub fn start_lobby_listener(s: &mut State, scope: LobbyScope) {
                     let handle = event_handle.clone();
                     handle.update(move |s, tx| {
                         if s.domain.lobby_generation != generation {
+                            return;
+                        }
+                        // The settings page lists pending pair requests; this stream is the
+                        // only thing that says a new one arrived, so nothing has to poll.
+                        if matches!(event, wolf_api::events::WolfEvent::PairRequested(_)) {
+                            pairing::on_pair_requested(s);
                             return;
                         }
                         let changed = match &scope {
@@ -286,8 +299,9 @@ mod tests {
         profiles::load_profiles(&mut s);
         apps::load_apps(&mut s, "stress");
         apps::refresh_apps(&mut s, "stress");
-        settings::load_wolf_ui_image(&mut s);
-        settings::update_wolf_ui_image(&mut s);
+        let update = crate::permissions::Permissions::all().update.unwrap();
+        settings::load_wolf_ui_image(&mut s, update);
+        settings::update_wolf_ui_image(&mut s, update);
         session::stop_current_session(&mut s);
         start_lobby_listener(&mut s, LobbyScope::Profiles);
 

@@ -150,17 +150,6 @@ pub fn wolf_ui_image() -> WolfUiImageState {
     }
 }
 
-/// The stream this fixture device receives (settings page summary line).
-pub fn stream_summary() -> crate::domain::device::StreamSummary {
-    crate::domain::device::StreamSummary {
-        width: 1920,
-        height: 1080,
-        refresh_hz: 60,
-        audio_channels: 2,
-        client_ip: "192.168.1.20".to_string(),
-    }
-}
-
 /// A streaming device on Wolf's defaults: automatic controller, default mouse and scroll speed.
 pub fn device() -> crate::domain::device::DeviceState {
     use crate::domain::device::{
@@ -173,7 +162,6 @@ pub fn device() -> crate::domain::device::DeviceState {
     };
     crate::domain::device::DeviceState {
         client_id: "fixture-session-1".to_string(),
-        stream: stream_summary(),
         saved: defaults,
         active: defaults,
         saving: None,
@@ -194,8 +182,17 @@ pub fn fill(s: &mut State) {
         .state
         .set_ready(crate::domain::device::Device::Streaming(device()));
     s.domain.session_id = Ok("fixture-session-1".to_string());
-    s.domain.settings_enabled = true;
+    s.domain.pairing.requests.set_ready(pair_requests());
+    s.domain.permissions = crate::permissions::Permissions::all();
     s.domain.auto_update_enabled = false;
+}
+
+/// One Moonlight client waiting to pair (settings page).
+pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
+    vec![crate::domain::pairing::PairRequest {
+        secret: "fixture-pair-secret".to_string(),
+        client_ip: "192.168.1.42".to_string(),
+    }]
 }
 
 /// Profiles screen data only.
@@ -253,11 +250,7 @@ pub fn dump_lines(s: &State) -> Vec<String> {
     lines.push(format!(
         "wolf-ui-rune fixtures  profiles={}  settings={}  autoupdate={}",
         loadable_state(&s.domain.profiles),
-        if s.domain.settings_enabled {
-            "on"
-        } else {
-            "off"
-        },
+        s.domain.permissions.names(),
         if s.domain.auto_update_enabled {
             "on"
         } else {

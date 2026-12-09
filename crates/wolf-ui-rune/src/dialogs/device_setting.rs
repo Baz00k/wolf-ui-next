@@ -68,7 +68,9 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, setting: DeviceSetting) -> El
 }
 
 fn pick(s: &mut State, tx: &mut Tx, choice: DeviceChoice) {
-    crate::domain::device::save_device_choice(s, choice);
+    if let Some(grant) = s.domain.permissions.device {
+        crate::domain::device::save_device_choice(s, grant, choice);
+    }
     super::close(s, tx);
     tx.instant();
 }

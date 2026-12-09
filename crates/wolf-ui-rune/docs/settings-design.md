@@ -1,187 +1,220 @@
 # Settings page design
 
 The old page was a Dioxus port: a sidebar with one item ("Image Updates") next to a card of
-four tiles and an Update button. Entering it focused the sidebar item, which did nothing
-useful, and the only thing on the page was an admin action. This design starts over from what
-someone holding a controller in front of a TV can actually change.
+four tiles and an Update button. This design starts over from what someone holding a
+controller in front of a TV can actually change, and from what the server's admin allows.
+
+## Permissions
+
+Wolf UI is a drop-in replacement for the original Wolf UI, which had no settings. So settings
+are off unless the admin turns them on, one capability at a time, in the Wolf UI app's `env`
+in Wolf's `config.toml`:
+
+```toml
+env = [ "WOLF_UI_SETTINGS=device,sounds,update,pairing" ]
+```
+
+| Name | Section | Default |
+| --- | --- | --- |
+| `device` | This device: controller type, mouse speed, scroll speed | off |
+| `sounds` | Sound: interface sounds | off |
+| `pairing` | Pair a device: approve a new Moonlight client by PIN | off |
+| `update` | Updates: pull the Wolf UI image | off |
+
+- With nothing listed the profiles screen has no cog, and `screens::navigate` refuses the
+  settings route. One capability is enough for the cog.
+- A capability that isn't listed leaves no trace: no section, no greyed-out row, nothing to
+  focus. A player can't tell what the admin left out.
+- Parsing never fails. Names are split on commas or whitespace, case-insensitive; an unknown
+  name is skipped with a warning naming the valid ones. The resulting set is logged at startup.
+- `WOLF_UI_SETTINGS_ENABLED=true` (the old single switch) means `device,sounds,update`. Pairing
+  decides who can stream from the server, so nothing turns it on except its own name. There is
+  no `all` keyword for the same reason. If `WOLF_UI_SETTINGS` is set the old switch is ignored.
+- Admin documentation lives in the crate README. The page itself never mentions env vars,
+  image names or tags.
+
+In code ([`src/permissions.rs`](../src/permissions.rs)) each capability is a zero-sized grant
+token (`DeviceGrant`, `SoundsGrant`, `UpdateGrant`, `PairingGrant`) with a private
+constructor; `Permissions` holds an `Option` of each. The page draws a section only from its
+token (`if let Some(grant) = permissions.pairing { pairing_section(s, grant, ..) }`), and every
+action behind a section takes the token (`load_device`, `save_device_choice`,
+`set_ui_sounds`, `load_wolf_ui_image`, `update_wolf_ui_image`, `pairing::load_requests`,
+`pairing::submit_pin`). A screen that forgets the check doesn't compile.
 
 ## What is real
 
-Every row below is backed by Wolf's API or by Wolf UI itself. Nothing is decorative.
+Every row is backed by Wolf's API or by Wolf UI itself.
 
-| Setting | Backed by | Who it helps | Persistence |
-| --- | --- | --- | --- |
-| Controller type | `controllers_override` on this device's paired client (`POST /api/v1/clients/settings`) | A player whose pad shows up as the wrong type in games (wrong button prompts, no gyro). Moonlight on Android reports most pads as unknown, which Wolf turns into an Xbox pad. | Wolf's `config.toml`, per paired client |
-| Mouse speed | `mouse_acceleration` on the same client | A player using a mouse or trackpad on a desktop or PC game | Wolf, per client |
-| Scroll speed | `v_scroll_acceleration` and `h_scroll_acceleration` (always written together) | The same player, for scroll wheels and trackpads | Wolf, per client |
-| Interface sounds | `crate::audio` (the navigate, select and back blips) | A player on headphones or sharing a room who finds the blips annoying | `preferences.json` (see below) |
-| Wolf UI update | `docker/images/pull` for the image of the Wolf UI app (as before) | The admin | Docker |
-| Automatic updates (read-only) | `WOLF_UI_AUTOUPDATE` | The admin, to see why updates are or aren't automatic | Container env |
-| Stream summary (read-only) | This session's `StreamSession`: resolution, refresh rate, audio channels, client IP | A player asking why the picture is soft, and an admin finding the device | None |
+| Setting | Backed by | Persistence |
+| --- | --- | --- |
+| Controller type | `controllers_override` on this device's paired client (`POST /api/v1/clients/settings`) | Wolf's `config.toml`, per client |
+| Mouse speed | `mouse_acceleration` on the same client | Wolf, per client |
+| Scroll speed | `v_scroll_acceleration` and `h_scroll_acceleration` (written together) | Wolf, per client |
+| Interface sounds | `crate::audio` blips | `preferences.json` |
+| Pair a device | `GET /api/v1/pair/pending`, `POST /api/v1/pair/client`, `GET /api/v1/clients` | Wolf's `config.toml` (paired clients) |
+| Wolf UI update | `docker/images/pull` for the Wolf UI app's image | Docker |
 
-Wolf finds this device's client through `WOLF_SESSION_ID`: Wolf UI already looks up its own
-session with `sessions().by_client_id(session_id)` when it launches apps. Saved settings come
-from `GET /api/v1/clients`. The settings this session is using come from the session itself.
+Wolf finds this device's client through `WOLF_SESSION_ID`. Saved settings come from
+`GET /api/v1/clients`; the settings this session is using come from the session itself.
 
 **Changes apply the next time you connect.** Wolf saves client settings to its config, but a
-running session keeps the copy it started with: `input_handler.cpp` reads
-`session.client_settings` for mouse and scroll, and so does `create_new_joypad` for controllers.
-The page says this up front, and a row whose saved value differs from the session's value says
-"Applies the next time you connect" in warning colour. A row can be in that state after a change
-here, after an edit to `config.toml`, or after a Wolf UI restart. It is derived from Wolf's data,
-not from a local flag.
+running session keeps the copy it started with (`input_handler.cpp` and `create_new_joypad`
+read `session.client_settings`). The page says this once, on the row it is true for: when a
+row's saved value differs from the session's, the row's help line is replaced by "Applies the
+next time you connect". The page used to also say it in the section header on every visit;
+that line was always there, so it stopped meaning anything, and it doubled the row note. The
+note takes the help line's place, so a row never grows when it appears. It is derived from
+Wolf's data, not a local flag, so it is also right after a `config.toml` edit or a restart.
+
+### Pairing
+
+Moonlight on a new device asks Wolf to pair and shows a 4-digit PIN. Wolf lists the request
+(client IP plus a one-time secret) until someone hands it the PIN.
+
+1. The section lists the waiting clients by IP, each with an "Enter PIN" action. With none it
+   shows one row, "No devices waiting", with the one hint a player needs ("In Moonlight on the
+   new device, pick this server to get a PIN.") and a "Check again" action.
+2. A opens the shared PIN dialog with the digits shown, not masked: the PIN is on another
+   screen in the room, and seeing it is how you catch a typo. Pair is disabled until four
+   digits are in; a fifth is ignored.
+3. Pair sends the PIN. Wolf answers as soon as it has passed the PIN on, before the handshake
+   checks it, so Wolf UI notes the paired clients before sending and then looks for a new one
+   (every 500 ms, 6 s at most, inside the one request task). Meanwhile the button reads
+   "Pairing…" with a spinner and keeps focus; digits, Cancel and Back are ignored.
+4. The outcome is a toast and the dialog closes, focus back on the list:
+   - **Device paired** — "192.168.1.42 can start streaming now."
+   - **Pairing didn't finish** — "Check the PIN and pair again from Moonlight." (a wrong PIN;
+     Wolf has dropped the request, so Moonlight must start over)
+   - **That request has expired** — Wolf no longer knows the secret (HTTP 500 "Invalid pair
+     secret").
+   - **Couldn't reach Wolf** — "Nothing was paired. Try again." The PIN was never sent.
+
+No polling while idle. The list loads when the page opens, after each attempt, on "Check
+again", and when Wolf's event stream reports `wolf::core::events::PairSignal` while the
+settings page is open. That stream is the profiles screen's lobby listener, which keeps running
+under settings (settings is only reachable from profiles), so pairing adds no connection.
 
 ### Considered and dropped
 
-- **Motion controller override.** Wolf's docs say it depends on motion routing in
-  `create_new_joypad` that hasn't landed yet. A setting that does nothing is worse than none.
-- **Per-slot controller types.** Wolf stores one type per controller slot. A couch rarely mixes
-  pad types from one device, and four or more rows of slots is configuration, not play. The
-  page writes one type to every slot (`MAX_CONTROLLERS = 16`, Moonlight's limit). When
-  `config.toml` has a mix, the row reads "Custom" until someone picks a value.
-- **Button prompt style override.** The footer already follows the pad gilrs sees, and inside
-  Wolf that pad is the virtual one Wolf created from the controller type. A separate glyph
-  setting would be a second source of truth. Controller type fixes both the game and the
-  prompts.
-- **Run UID/GID, app state folder.** These are for admins and can break the client's storage.
-  They don't belong on a TV.
-- **Paired clients list and unpair.** Wolf only knows clients by certificate hash, so the list
-  would be a column of numbers. Unpairing from the TV could also cut off the device you're
-  using.
-- **Pending pair requests (PIN pairing).** This is real and could be useful: approve a new
-  Moonlight client from the couch with the existing numpad. It's an admin flow with its own
-  security questions, so it's listed under open questions instead of built.
-- **End session.** It already lives in the header of the profiles and apps screens.
+- **Stream summary** (resolution, refresh, audio, client IP). Nothing on it can be changed and
+  no player needs it to pick a controller type. Removed with its code.
+- **Automatic updates note** ("Automatic updates are off (WOLF_UI_AUTOUPDATE)") and the image
+  reference under the update row. Admin facts; they are in the README and the logs.
+- **Motion controller override.** Depends on motion routing in Wolf that hasn't landed.
+- **Per-slot controller types.** One type is written to all 16 slots; a mixed `config.toml`
+  reads "Custom".
+- **Button prompt style override.** Controller type fixes both the game and the prompts.
+- **Run UID/GID, app state folder.** Admin settings that can break the client's storage.
+- **Paired clients list and unpair.** Wolf only knows clients by certificate hash, and
+  unpairing from the TV could cut off the device you're using.
+- **End session.** Already in the profiles and apps headers.
 
 ### Preference file
 
 Local preferences live in `$XDG_CONFIG_HOME/wolf-ui/preferences.json`, or
-`$HOME/.config/wolf-ui/preferences.json` without `XDG_CONFIG_HOME`. That directory is the
-container's persistent home and is kept separate from the image cache another agent is adding.
-The file is one small JSON object (`{"ui_sounds": true}`). Missing or unreadable means defaults.
-It's read once when services start, after the first frame, and written only when the player
-changes a preference (temp file plus rename, so a crash can't leave half a file). Unknown keys
-are ignored, so older and newer builds can share the file.
+`$HOME/.config/wolf-ui/preferences.json`. One small JSON object (`{"ui_sounds": true}`), read
+once after the first frame, written only when the player changes a preference (temp file plus
+rename). Unknown keys are ignored. Without the `sounds` grant the file is still read, so an
+admin who removes the switch keeps the last choice.
 
 ## Layout
 
-One vertical list of sections in one scrolling column, centred, like a console's settings app.
-There is no sidebar: with three short sections, a sidebar is a second focus column that hides
-content behind an extra press.
+One centred column of sections, like a console's settings app. The shell header puts Back and
+the title on the column's left edge (`settings::column_left`), so the page reads as one column.
 
 ```
- [<]  Settings                                              (shell header)
+               [<]  Settings
 
-      THIS DEVICE
-      1920 × 1080 at 60 Hz · Stereo · 192.168.1.20
-      Saved in Wolf for this device. Changes apply the next time you connect.
-     ┌───────────────────────────────────────────────────────────────────┐
-     │ Controller type                                     Automatic   › │
-     │ Which pad games see when you connect a controller                 │
-     ├───────────────────────────────────────────────────────────────────┤
-     │ Mouse speed                                           Default   › │
-     ├───────────────────────────────────────────────────────────────────┤
-     │ Scroll speed                                          Default   › │
-     └───────────────────────────────────────────────────────────────────┘
+                THIS DEVICE
+               ┌──────────────────────────────────────────────────────┐
+               │ Controller type                         Automatic  › │
+               │ The controller games see when you connect a pad      │
+               ├──────────────────────────────────────────────────────┤
+               │ Mouse speed                               Faster   › │
+               │ Applies the next time you connect                    │
+               ├──────────────────────────────────────────────────────┤
+               │ Scroll speed                              Default  › │
+               └──────────────────────────────────────────────────────┘
+                SOUND
+               ┌──────────────────────────────────────────────────────┐
+               │ Interface sounds                           On  (●──) │
+               └──────────────────────────────────────────────────────┘
+                PAIR A DEVICE
+               ┌──────────────────────────────────────────────────────┐
+               │ 192.168.1.42                           [ Enter PIN ] │
+               └──────────────────────────────────────────────────────┘
+                UPDATES
+               ┌──────────────────────────────────────────────────────┐
+               │ Wolf UI                        [ Check for updates ] │
+               └──────────────────────────────────────────────────────┘
 
-      SOUND
-     ┌───────────────────────────────────────────────────────────────────┐
-     │ Interface sounds                                       On  (●──) │
-     │ Short sounds when you move, select and go back                    │
-     └───────────────────────────────────────────────────────────────────┘
-
-      WOLF UI
-      Automatic updates are off (WOLF_UI_AUTOUPDATE).
-     ┌───────────────────────────────────────────────────────────────────┐
-     │ Update Wolf UI                                       [Installed] │
-     │ ghcr.io/games-on-whales/wolf-ui · main                            │
-     │ ███████████████░░░░░░░░  63 %     (only while updating)           │
-     └───────────────────────────────────────────────────────────────────┘
-
- (footer)                         ↕ Navigate   Ⓑ Back   Ⓐ Change
+ (footer)                                  ↕ Navigate   Ⓑ Back   Ⓐ Change
 ```
 
-- Column: left-aligned under the header title with the header's side padding (48 pt, 24 pt
-  below `sm`), capped at 1040 pt (1280 pt at `xl`, 1600 pt at `2xl`/3840). On a phone-sized
-  window rows go full width.
-- Rows: at least 88 pt tall (100 at `xl`, 120 at `2xl`), a 20 pt semibold title (24 and 30 at
-  `xl` and `2xl`). The value sits on the title's line at 18 pt, with a chevron for choice rows
-  or a switch plus an "On"/"Off" word for toggles, so colour never carries meaning alone. The
-  muted description and any note run the full width below, so their wrapping never depends on
-  the value's width.
-- Sections: a 14 pt uppercase muted heading (with letter spacing), an optional muted
-  description, then a card of rows with hairline dividers.
-- Focus: the shared `ui::focusable_tx` ring and wash. Rows don't restyle focus.
+- Column: capped at 1040 pt at 1080p (`ui::list::column_max_width`), centred, never closer than
+  48 pt to the window edge (24 pt below `sm`). On a phone-sized window rows go full width.
+  Sizes are designed at 1920×1080; resolution scaling is owned by the app-wide scaling work.
+- Sections: a 14 pt uppercase muted heading, then a card of rows with hairline dividers. No
+  section captions: each row says what it is.
+- Rows: at least 88 pt, a 20 pt semibold title, the trailing element on the title's line, and
+  one muted line under it at most.
+- Trailing elements: a value and chevron for choice rows; a switch plus "On"/"Off" for toggles;
+  a button-shaped label for action rows ("Check for updates", "Enter PIN", "Try again") so a
+  row whose point is pressing looks pressable; a status word ("Up to date") when the answer is
+  the point; a spinner plus a word while busy. The action label is drawn at rest only. The row
+  is the one focus target and its focus look is the shared one (`ui::interactive`).
 
 ## Controls
 
-Every row is one focusable target. A, Enter, Space, click and tap all do the same thing, so no
-input path is special.
+Every row is one focusable target. A, Enter, Space, click and tap do the same thing.
 
-| Row kind | Press | Value shown |
+| Row | Press | Trailing |
 | --- | --- | --- |
-| Choice (Controller type, Mouse speed, Scroll speed) | Opens a picker dialog | Current choice, or "Custom (1.3×)" for a value set outside the presets |
-| Toggle (Interface sounds) | Flips it on the spot and saves | Switch plus "On"/"Off" |
-| Action (Update Wolf UI) | Starts the pull | Status badge: Installed, Not installed, Up to date, Downloaded (starts next session), Update failed |
+| Controller type, Mouse speed, Scroll speed | Opens a picker | Current choice and chevron |
+| Interface sounds | Flips it and saves | Switch plus "On"/"Off" |
+| A pairing request (its IP) | Opens the PIN pad | "Enter PIN" |
+| No devices waiting / pairing list error | Loads the list again | "Check again" / "Try again" |
+| Wolf UI | Pulls the image | See below |
 
-The **picker dialog** uses the shared modal (`ui::dialog_with_footer_sized`). Its title is the
-setting and its description is the help line. Each option is a full-width row; the current one
-has a check mark and gets focus when the picker opens. Picking an option saves it, closes the
-picker, and puts focus back on the row that opened it. Cancel, B, Escape, mouse Back and a scrim
-tap all close it without saving.
+The Wolf UI row: "Check for updates" (nothing tried yet), "Download" (the configured image isn't
+on the server), "Updating 63%" with a spinner and progress bar (a press does nothing), "Up to
+date", "Update ready" with "Starts the next time you connect.", or "Try again" with "Couldn't
+download the update.". A failed lookup shows "Couldn't check for updates." with "Try again";
+Wolf's message goes to the log. The footer's Confirm hint is the row's action ("Check for
+updates", "Check again", "Enter PIN").
 
-The presets are Slower 0.5×, Default 1×, Faster 1.5× and Fastest 2× for both speeds, and
-Automatic, Xbox, PlayStation and Nintendo for controller type.
-
-**Saving** is optimistic. The row shows the new value at once with a spinner in place of the
-chevron. It keeps focus but ignores presses until Wolf answers, so focus never drops. On failure the old value comes back and a toast
-says "Couldn't save <setting>. Try again." Interface sounds saves locally and can't fail visibly
-(a write error is logged).
+The **picker dialog** uses the shared modal. Each option is a full-width row; the current one
+has a check and gets focus. Picking saves, closes, and returns focus to the row. Cancel, B,
+Escape, mouse Back and a scrim tap close it without saving. **Saving** is optimistic: the row
+shows the new value with a spinner and ignores presses until Wolf answers; on failure the old
+value comes back with a toast.
 
 ## Focus order
 
-Strictly one column, top to bottom:
+Strictly one column, top to bottom, over the granted sections only: device rows, Interface
+sounds, pairing rows, Wolf UI.
 
-1. Controller type, Mouse speed, Scroll speed. While loading these rows show their real title
-   and description with a placeholder for the value, and aren't focusable. After a load
-   failure their place holds one full-width retry row.
-2. Interface sounds.
-3. Update Wolf UI. After a load failure, a full-width retry row takes its place.
-
-Retry is a row, not a small button at the end of a message. A small target at the far right of
-a wide column loses to the header Back button in the geometric search, so Up from the next row
-would skip it.
-
-- **Entering from the cog** focuses the first focusable row: Controller type, or Interface
-  sounds when this device's settings are loading, failed, or unavailable. It never focuses the
-  header. Each visit re-runs the entry focus, like the old page.
-- **Up** from the first row goes to the header Back button (geometric focus, as on every
-  screen). **Down** from the last row stays put. Nothing wraps and nothing traps.
-- **Right** has no target and does nothing. **Left** goes to the header Back button through
-  the shared engine's region fallback, as on every other screen. Rows don't hijack Left and
-  Right as steppers, because that would make the D-pad behave differently here than everywhere
-  else.
-- The shared focus engine treats a candidate that overlaps the origin across the direction of
-  travel as straight ahead. Without that rule, Down from the header Back button skipped the
-  first full-width row: its centre is far to the right, and the second row's centre fit the
-  60° cone better.
-- **Back** (B, Escape, mouse Back, the header arrow) closes an open picker, otherwise leaves
-  settings for Profiles in one step. Focus returns to the cog.
-- Scrolling follows focus with the shared 16 pt scroll margin. Read-only text (stream summary,
-  auto-update note) sits above focusable rows in its section, so focusing the section's first
-  row brings it into view.
-- Placeholders keep the same height as real rows, so a late load never shifts the focused row.
-  A late load never steals focus either.
+- **Entering from the cog** focuses the first row that can act, every visit: Controller type,
+  else Interface sounds, else the first pairing row, else the update row. When nothing granted
+  is ready yet, the shared fallback applies; a late load never steals focus.
+- **Up** from the first row goes to the header Back button. **Down** from Back lands on the
+  first row: Back sits on the column's edge, so the first row is straight below it. (With a
+  centred column and a left-aligned header, the geometric search picked a lower row inside its
+  60° cone.) **Down** from the last row stays put. Nothing wraps.
+- **Left/Right** do nothing inside the column (Left reaches Back through the shared region
+  fallback). Rows don't act as steppers.
+- **Back** closes an open picker or PIN pad (not while Wolf is answering a PIN), otherwise
+  leaves for Profiles. Focus returns to the cog.
+- In the PIN pad the D-pad walks the keypad, then Down reaches Cancel/Pair. Keypad cells are
+  equal thirds whatever the labels measure, so Down from 8 lands on 0.
 
 ## States
 
-| Section | Loading | Error | Unavailable |
+| Section | Loading | Error | Empty / unavailable |
 | --- | --- | --- | --- |
-| This device | Three loading rows; "Checking this device…" stands in for the summary line, so nothing below moves when the data lands | A retry row: "Couldn't load this device's settings from Wolf." | Not in a Moonlight session (no `WOLF_SESSION_ID`, or Wolf has no session for it): inline notice "Device settings are available while streaming from Moonlight." Not focusable. |
-| Sound | Always ready | | |
-| Wolf UI | One loading row | A retry row: "Couldn't check for updates" with Wolf's message | |
-| Update in flight | | | The row stays focusable but ignores presses, shows a spinner, the percent and a progress bar, and the footer drops its Confirm hint |
+| This device | Three placeholder rows with real titles | A retry row | Not streaming: "Device settings are available while streaming from Moonlight." |
+| Pair a device | One placeholder row | A retry row | "No devices waiting" row |
+| Updates | One placeholder row | "Couldn't check for updates." row | |
 
-Both loads start when the page is entered and never stack: one request per resource at a time.
-Nothing polls. Leaving the page leaves the data in place, so re-entering shows it at once while
-a refresh runs.
+Loads start when the page is entered, only for granted sections, and never stack. Leaving the
+page keeps the data, so re-entering shows it at once while a refresh runs.

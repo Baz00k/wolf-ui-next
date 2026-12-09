@@ -1,6 +1,6 @@
-//! Grouped list rows for settings-style pages: a section (heading, notes, a card of rows), and
+//! Grouped list rows for settings-style pages: a section (a heading and a card of rows), and
 //! rows that are one focus target each, with a title, a wrapping description and a trailing
-//! value, switch or status. OWNER: settings agent.
+//! value, switch, status or action label. OWNER: settings agent.
 //!
 //! A row is the whole hit and focus target, built on [`super::focusable_tx`], so A / Enter /
 //! Space / click / tap do one thing and the shared ring is the focus look. A busy row stays
@@ -57,7 +57,6 @@ pub enum Tone {
     Muted,
     Normal,
     Success,
-    Warning,
     Error,
 }
 
@@ -68,7 +67,6 @@ impl Tone {
             Self::Muted => c.muted_foreground,
             Self::Normal => c.foreground,
             Self::Success => c.success_text,
-            Self::Warning => c.warning_text,
             Self::Error => c.destructive_foreground,
         }
     }
@@ -83,6 +81,9 @@ pub enum Trailing {
     Toggle(bool),
     /// A status word in a tone (an action row's state).
     Status(String, Tone),
+    /// What pressing the row does, drawn like a secondary button ("Check for updates") so an
+    /// action row reads as pressable. Only the row takes focus; this is its label.
+    Action(String),
     /// A spinner and a short word: the row's action is running.
     Busy(String),
 }
@@ -120,7 +121,7 @@ impl ListRow {
         self
     }
 
-    /// A second line under the description in its own tone ("Applies the next time you connect").
+    /// A line under the description in its own tone ("Applies the next time you connect").
     pub fn note(mut self, note: impl Into<String>, tone: Tone) -> Self {
         self.note = Some((note.into(), tone));
         self
@@ -262,6 +263,16 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
             ))
             .child(switch(on, m.control)),
         Trailing::Status(value, tone) => group.child(value_text(value, tone.color())),
+        Trailing::Action(label) => group.child(
+            el().key("action")
+                .a11y_hidden()
+                .px(space::S5)
+                .py(space::S2)
+                .radius(radius::LG)
+                .fill(c.secondary)
+                .border(border::HAIRLINE, c.border)
+                .child(value_text(label, c.secondary_foreground)),
+        ),
         Trailing::Busy(value) => group
             .child(crate::ui::spinner(20.0 * m.control, c.foreground))
             .child(value_text(value, c.foreground)),
@@ -332,41 +343,20 @@ pub fn notice_row(
         )
 }
 
-/// A section: uppercase heading, optional notes (each in its tone), then the rows in a card
-/// with hairline dividers.
-pub fn section(
-    key: impl Into<String>,
-    heading: &str,
-    notes: Vec<(String, Tone)>,
-    rows: Vec<El>,
-    width: f32,
-) -> El {
+/// A section: an uppercase heading, then the rows in a card with hairline dividers.
+pub fn section(key: impl Into<String>, heading: &str, rows: Vec<El>, width: f32) -> El {
     let m = metrics(width);
     let c = palette();
     let key = key.into();
 
-    let mut head = col()
-        .key("head")
-        .w_full()
-        .gap(space::S1)
-        .px(space::S1)
-        .child(
-            text(heading.to_string())
-                .key("heading")
-                .role("heading")
-                .font(m.heading)
-                .color(c.muted_foreground)
-                .text_case(rune::TextCase::Uppercase),
-        );
-    for (i, (note, tone)) in notes.into_iter().enumerate() {
-        head = head.child(
-            text(note)
-                .key(format!("note-{i}"))
-                .font(m.note)
-                .color(tone.color())
-                .wrap(),
-        );
-    }
+    let head = el().key("head").w_full().px(space::S1).child(
+        text(heading.to_string())
+            .key("heading")
+            .role("heading")
+            .font(m.heading)
+            .color(c.muted_foreground)
+            .text_case(rune::TextCase::Uppercase),
+    );
 
     let count = rows.len();
     let mut list = col().key("rows").w_full().padding(space::S1_5);
@@ -404,7 +394,6 @@ mod tests {
         section(
             "sec",
             "Sound",
-            vec![("A note".into(), Tone::Muted)],
             vec![
                 ListRow::new("sec/toggle", "Interface sounds", 1920.0)
                     .description("Short sounds")

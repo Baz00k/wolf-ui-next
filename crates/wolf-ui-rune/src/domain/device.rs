@@ -1,5 +1,5 @@
-//! This device's Wolf client settings (controller type, mouse and scroll speed) and a summary of
-//! the stream it is receiving. OWNER: settings agent.
+//! This device's Wolf client settings: controller type, mouse and scroll speed. OWNER: settings
+//! agent.
 //!
 //! Wolf identifies the Moonlight client behind this Wolf UI by `WOLF_SESSION_ID` (the same id
 //! `app_actions` uses to find this session). Two values exist per setting:
@@ -14,6 +14,7 @@ use wolf_api::clients::{ClientSettings, ControllerType as WireController, Partia
 use wolf_api::types::ClientSettingsControllersOverrideItem as SessionController;
 
 use crate::domain::Loadable;
+use crate::permissions::DeviceGrant;
 use crate::state::State;
 use crate::ui::toast::ToastKind;
 
@@ -343,53 +344,10 @@ impl DeviceChoice {
     }
 }
 
-/// What this stream session is receiving, for the section's summary line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamSummary {
-    pub width: i64,
-    pub height: i64,
-    pub refresh_hz: i64,
-    pub audio_channels: i64,
-    pub client_ip: String,
-}
-
-impl StreamSummary {
-    /// `1920 × 1080 at 60 Hz · Stereo · 192.168.1.20`.
-    pub fn line(&self) -> String {
-        let mut parts = Vec::with_capacity(3);
-        if self.width > 0 && self.height > 0 {
-            let mut video = format!("{} × {}", self.width, self.height);
-            if self.refresh_hz > 0 {
-                video.push_str(&format!(" at {} Hz", self.refresh_hz));
-            }
-            parts.push(video);
-        }
-        if let Some(audio) = audio_label(self.audio_channels) {
-            parts.push(audio);
-        }
-        if !self.client_ip.is_empty() {
-            parts.push(self.client_ip.clone());
-        }
-        parts.join(" · ")
-    }
-}
-
-fn audio_label(channels: i64) -> Option<String> {
-    match channels {
-        n if n <= 0 => None,
-        1 => Some("Mono".to_string()),
-        2 => Some("Stereo".to_string()),
-        6 => Some("5.1 surround".to_string()),
-        8 => Some("7.1 surround".to_string()),
-        n => Some(format!("{n} audio channels")),
-    }
-}
-
 /// This device inside a Moonlight session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceState {
     pub client_id: String,
-    pub stream: StreamSummary,
     /// In Wolf's config: what the next session will use. The rows show these.
     pub saved: DeviceValues,
     /// What this session started with.
@@ -440,7 +398,7 @@ impl DeviceData {
 pub const LOAD_ERROR: &str = "Couldn't load this device's settings from Wolf.";
 
 /// Load (or refresh) this device's settings. Never stacks requests.
-pub fn load_device(s: &mut State) {
+pub fn load_device(s: &mut State, _grant: DeviceGrant) {
     if s.domain.device.requesting {
         return;
     }
@@ -516,13 +474,6 @@ async fn fetch_device(api: &wolf_api::WolfApi, session_id: &str) -> Result<Devic
     };
     Ok(Device::Streaming(DeviceState {
         client_id,
-        stream: StreamSummary {
-            width: session.video_width,
-            height: session.video_height,
-            refresh_hz: session.video_refresh_rate,
-            audio_channels: session.audio_channel_count,
-            client_ip: session.client_ip,
-        },
         saved: DeviceValues::from_settings(&saved),
         active: DeviceValues::from_settings(&active),
         saving: None,
@@ -531,7 +482,7 @@ async fn fetch_device(api: &wolf_api::WolfApi, session_id: &str) -> Result<Devic
 
 /// Save a picked value. The row shows it at once and stays disabled until Wolf answers; a
 /// failure puts the old value back and says so.
-pub fn save_device_choice(s: &mut State, choice: DeviceChoice) {
+pub fn save_device_choice(s: &mut State, _grant: DeviceGrant, choice: DeviceChoice) {
     let Some(api) = s.api.clone() else {
         return;
     };
@@ -676,7 +627,6 @@ mod tests {
             DeviceValues::from_settings(&settings(vec![SessionController::Ps], 1.0, 1.0, 1.0));
         let state = DeviceState {
             client_id: "1".into(),
-            stream: crate::fixtures::stream_summary(),
             saved,
             active,
             saving: None,
@@ -686,26 +636,13 @@ mod tests {
     }
 
     #[test]
-    fn stream_summary_reads_like_a_sentence() {
-        assert_eq!(
-            crate::fixtures::stream_summary().line(),
-            "1920 × 1080 at 60 Hz · Stereo · 192.168.1.20"
-        );
-        let unknown = StreamSummary {
-            width: 0,
-            height: 0,
-            refresh_hz: 0,
-            audio_channels: 6,
-            client_ip: String::new(),
-        };
-        assert_eq!(unknown.line(), "5.1 surround");
-    }
-
-    #[test]
     fn no_session_id_means_not_streaming_without_a_request() {
         let mut s = State::default();
         s.domain.session_id = Err("WOLF_SESSION_ID is not set.".into());
-        load_device(&mut s);
+        load_device(
+            &mut s,
+            crate::permissions::Permissions::all().device.unwrap(),
+        );
         assert_eq!(s.domain.device.state, Loadable::Ready(Device::NotStreaming));
         assert!(!s.domain.device.requesting);
     }

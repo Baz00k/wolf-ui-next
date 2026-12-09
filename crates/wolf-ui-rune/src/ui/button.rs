@@ -189,7 +189,9 @@ impl Button {
         b = if icon_only {
             b.w(height)
         } else if self.grow {
-            b.grow(1.0)
+            // Equal shares whatever the labels measure: a keypad's Delete / 0 / Clear row lines
+            // up with the digit columns above it, so Down from 8 lands on 0.
+            b.grow(1.0).min_w(0.0)
         } else {
             b.px(pad).w_fit().min_w(height)
         };

@@ -1,4 +1,4 @@
-//! Settings flags from the environment and the Wolf UI image update screen.
+//! The `WOLF_UI_AUTOUPDATE` flag and the Wolf UI image update.
 //! Ported from `crates/wolf-ui/src/domain/settings.rs` without Dioxus.
 
 use wolf_api::apps::App;
@@ -6,9 +6,9 @@ use wolf_api::types::{AppDocker, Runner};
 
 use crate::domain::Loadable;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
+use crate::permissions::UpdateGrant;
 use crate::state::State;
 
-pub const SETTINGS_ENABLED_ENV: &str = "WOLF_UI_SETTINGS_ENABLED";
 pub const AUTO_UPDATE_ENV: &str = "WOLF_UI_AUTOUPDATE";
 /// How update toasts name the Wolf UI image.
 pub const WOLF_UI_IMAGE_TITLE: &str = "Wolf UI image";
@@ -21,10 +21,6 @@ pub struct WolfUiImageState {
     pub installed: bool,
 }
 
-pub fn settings_enabled() -> bool {
-    env_flag(SETTINGS_ENABLED_ENV, false)
-}
-
 pub fn auto_update_enabled() -> bool {
     env_flag(AUTO_UPDATE_ENV, false)
 }
@@ -35,7 +31,8 @@ fn env_flag(key: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
-fn parse_env_flag(value: &str) -> bool {
+/// `1`, `true`, `yes` and `on` (any case) are true; anything else is false.
+pub(crate) fn parse_env_flag(value: &str) -> bool {
     matches!(
         value.to_ascii_lowercase().as_str(),
         "1" | "true" | "yes" | "on"
@@ -82,7 +79,7 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
 ///
 /// Refreshing data that is already ready keeps it on screen (no placeholder flash, the focused
 /// row stays focusable); a failed refresh keeps the last good data. Never stacks requests.
-pub fn load_wolf_ui_image(s: &mut State) {
+pub fn load_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
     if s.domain.wolf_ui_image_requesting {
         return;
     }
@@ -101,6 +98,7 @@ pub fn load_wolf_ui_image(s: &mut State) {
             match result {
                 Ok(image) => s.domain.wolf_ui_image.set_ready(image),
                 Err(message) => {
+                    tracing::warn!(%message, "Wolf UI image lookup failed");
                     if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
                         s.domain.wolf_ui_image.set_failed(message);
                     }
@@ -112,7 +110,7 @@ pub fn load_wolf_ui_image(s: &mut State) {
 }
 
 /// "Update Image" on the update screen.
-pub fn update_wolf_ui_image(s: &mut State) {
+pub fn update_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
     let Some(image) = s
         .domain
         .wolf_ui_image

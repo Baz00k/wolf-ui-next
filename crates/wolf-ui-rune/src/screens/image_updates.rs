@@ -1,85 +1,76 @@
-//! The "Wolf UI" section of the settings page: update the Wolf UI container image. OWNER:
-//! settings agent.
+//! The "Updates" section of the settings page: update the Wolf UI container image. OWNER:
+//! settings agent. Shown only with the admin's `update` grant ([`crate::permissions`]).
 //!
-//! One action row ("Update Wolf UI") with the image and tag under the title and the image's
-//! state on the right; while a pull runs the row shows a spinner, the percent and a progress bar.
-//! The row stays focusable during a pull (a press does nothing) so focus never drops. The data
-//! is [`crate::domain::settings`]'s Wolf UI image lookup; pulls go through
-//! `domain::image_pulls`. All async work lands in `s.domain`; the view never blocks or polls.
+//! One row, "Wolf UI", whose trailing end says what pressing it does ("Check for updates") or
+//! what the last attempt found ("Up to date", "Update ready"). While a pull runs the row shows a
+//! spinner, the percent and a progress bar, and stays focusable (a press does nothing) so focus
+//! never drops. Image names, tags and env flags are admin facts: they live in the README and the
+//! logs, not on the TV. The data is [`crate::domain::settings`]'s Wolf UI image lookup; pulls go
+//! through `domain::image_pulls`. All async work lands in `s.domain`; the view never blocks or
+//! polls.
 
 use rune::{El, Tx};
 
 use crate::domain::settings::WolfUiImageState;
 use crate::domain::{Loadable, PullOutcome};
+use crate::permissions::UpdateGrant;
 use crate::state::State;
 use crate::ui;
 use crate::ui::list::{ListRow, Tone, Trailing};
 
-/// Focus key of the "Update Wolf UI" row.
+/// Focus key of the update row.
 pub const UPDATE_KEY: &str = "settings/updates/update";
-/// Focus key of Retry after the image lookup failed.
+/// Focus key of the row after the image lookup failed (pressing it checks again).
 pub const RETRY_KEY: &str = "settings/updates/retry";
 
+const TITLE: &str = "Wolf UI";
+/// The row's action before anything was tried, and its footer hint.
+pub const CHECK: &str = "Check for updates";
+
 /// The section, for a window `width` wide.
-pub fn section(s: &State, width: f32) -> El {
-    let note = if s.domain.auto_update_enabled {
-        "Automatic updates are on: Wolf UI checks for a new version each time it starts."
-    } else {
-        "Automatic updates are off (WOLF_UI_AUTOUPDATE)."
-    };
+pub fn section(s: &State, grant: UpdateGrant, width: f32) -> El {
     let row = match &s.domain.wolf_ui_image {
         Loadable::NotLoaded | Loadable::Loading => {
-            ListRow::new("settings/updates/loading", "Update Wolf UI", width)
-                .description("Checking the installed version…")
-                .loading()
+            ListRow::new("settings/updates/loading", TITLE, width).loading()
         }
-        Loadable::Failed(message) => ListRow::new(RETRY_KEY, "Couldn't check for updates", width)
-            .description(message.clone())
-            .action_label("Retry")
-            .trailing(Trailing::Status("Try again".to_string(), Tone::Normal))
-            .on_press_tx(|s: &mut State, tx: &mut Tx| {
-                crate::domain::load_wolf_ui_image(s);
+        Loadable::Failed(_) => ListRow::new(RETRY_KEY, TITLE, width)
+            .note("Couldn't check for updates.", Tone::Error)
+            .action_label("Try again")
+            .trailing(Trailing::Action("Try again".to_string()))
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                crate::domain::load_wolf_ui_image(s, grant);
                 tx.instant();
             }),
-        Loadable::Ready(image) => update_row(s, image, width),
+        Loadable::Ready(image) => update_row(s, grant, image, width),
     };
-    ui::list::section(
-        "settings/updates",
-        "Wolf UI",
-        vec![(note.to_string(), Tone::Muted)],
-        vec![row],
-        width,
-    )
+    ui::list::section("settings/updates", "Updates", vec![row], width)
 }
 
-fn update_row(s: &State, image: &WolfUiImageState, width: f32) -> El {
-    let pull = s.domain.pulls.kind(&image.source);
-    let outcome = s.domain.pulls.outcome(&image.source);
-    let mut row = ListRow::new(UPDATE_KEY, "Update Wolf UI", width)
-        .description(format!("{} · {}", image.repository, image.version));
-
-    row = match pull {
+fn update_row(s: &State, grant: UpdateGrant, image: &WolfUiImageState, width: f32) -> El {
+    let row = ListRow::new(UPDATE_KEY, TITLE, width);
+    let row = match s.domain.pulls.kind(&image.source) {
         Some(kind) => {
             let progress = s.domain.pulls.progress(&image.source);
-            row.trailing(Trailing::Busy(format!("{progress}%")))
-                .action_label(format!("{} Wolf UI", kind.progress_label()))
-                .extra(ui::progress(progress, ui::ProgressTone::Warning))
+            row.trailing(Trailing::Busy(format!(
+                "{} {progress}%",
+                kind.progress_label()
+            )))
+            .action_label(format!("{} Wolf UI", kind.progress_label()))
+            .extra(ui::progress(progress, ui::ProgressTone::Warning))
         }
         None => {
-            let (status, tone) = image_status(image.installed, outcome);
-            let row = row.trailing(Trailing::Status(status.to_string(), tone));
-            if outcome == Some(PullOutcome::Downloaded) {
-                row.note(
-                    "The new version starts the next time Wolf UI opens.",
-                    Tone::Success,
-                )
-            } else {
-                row
+            let state = UpdateState::of(image.installed, s.domain.pulls.outcome(&image.source));
+            let mut row = row
+                .trailing(state.trailing())
+                .action_label(state.action_label());
+            if let Some((note, tone)) = state.note() {
+                row = row.note(note, tone);
             }
+            row
         }
     };
 
-    row.on_press_tx(|s: &mut State, tx: &mut Tx| {
+    row.on_press_tx(move |s: &mut State, tx: &mut Tx| {
         let pulling = s
             .domain
             .wolf_ui_image
@@ -88,33 +79,87 @@ fn update_row(s: &State, image: &WolfUiImageState, width: f32) -> El {
         if pulling {
             return;
         }
-        crate::domain::update_wolf_ui_image(s);
+        crate::domain::update_wolf_ui_image(s, grant);
         tx.instant();
     })
 }
 
-/// What the image is doing, in words and a tone.
-fn image_status(installed: bool, outcome: Option<PullOutcome>) -> (&'static str, Tone) {
-    match outcome {
-        Some(PullOutcome::Downloaded) => ("New version ready", Tone::Success),
-        Some(PullOutcome::UpToDate) => ("Up to date", Tone::Success),
-        Some(PullOutcome::Failed) => ("Update failed", Tone::Error),
-        None if installed => ("Installed", Tone::Muted),
-        None => ("Not installed", Tone::Warning),
+/// The update row when no pull is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UpdateState {
+    /// Nothing tried yet this run.
+    Unchecked,
+    /// The configured image isn't on the server (a new tag); pressing downloads it.
+    Missing,
+    UpToDate,
+    /// A newer image is on disk; Wolf starts it for the next session.
+    Ready,
+    Failed,
+}
+
+impl UpdateState {
+    fn of(installed: bool, outcome: Option<PullOutcome>) -> Self {
+        match outcome {
+            Some(PullOutcome::Downloaded) => Self::Ready,
+            Some(PullOutcome::UpToDate) => Self::UpToDate,
+            Some(PullOutcome::Failed) => Self::Failed,
+            None if installed => Self::Unchecked,
+            None => Self::Missing,
+        }
+    }
+
+    /// A button-like label when pressing is the point, a status when the answer is.
+    fn trailing(self) -> Trailing {
+        match self {
+            Self::Unchecked => Trailing::Action(CHECK.to_string()),
+            Self::Missing => Trailing::Action("Download".to_string()),
+            Self::Failed => Trailing::Action("Try again".to_string()),
+            Self::UpToDate => Trailing::Status("Up to date".to_string(), Tone::Success),
+            Self::Ready => Trailing::Status("Update ready".to_string(), Tone::Success),
+        }
+    }
+
+    /// What A does, also the footer's Confirm hint.
+    fn action_label(self) -> &'static str {
+        match self {
+            Self::Unchecked => CHECK,
+            Self::Missing => "Download Wolf UI",
+            Self::Failed => "Try again",
+            Self::UpToDate | Self::Ready => "Check again",
+        }
+    }
+
+    fn note(self) -> Option<(&'static str, Tone)> {
+        match self {
+            Self::Ready => Some(("Starts the next time you connect.", Tone::Muted)),
+            Self::Failed => Some(("Couldn't download the update.", Tone::Error)),
+            Self::Unchecked | Self::Missing | Self::UpToDate => None,
+        }
     }
 }
 
 // --- Scenes ---
 
-fn scene_on_update_row(s: &mut State) {
+fn scene_on_update_row(s: &mut State, outcome: Option<PullOutcome>) {
     crate::screens::settings::scene_page(s);
     s.domain.pulls = crate::domain::ImagePullsState::default();
+    if let Some(outcome) = outcome {
+        s.domain
+            .pulls
+            .outcomes
+            .insert(crate::fixtures::WOLF_UI_IMAGE.to_string(), outcome);
+    }
     crate::screens::settings::scene_focus(s, UPDATE_KEY);
+}
+
+/// `--scene settings-update`: nothing tried yet; the row offers "Check for updates".
+pub fn scene_unchecked(s: &mut State) {
+    scene_on_update_row(s, None);
 }
 
 /// `--scene settings-update-pulling`: a Wolf UI update 63 % done, the row focused.
 pub fn scene_pulling(s: &mut State) {
-    scene_on_update_row(s);
+    scene_on_update_row(s, None);
     let source = crate::fixtures::WOLF_UI_IMAGE.to_string();
     s.domain
         .pulls
@@ -123,22 +168,27 @@ pub fn scene_pulling(s: &mut State) {
     s.domain.pulls.progress.insert(source, 63);
 }
 
-/// `--scene settings-update-downloaded`: a new image is on disk, used from the next start.
-pub fn scene_downloaded(s: &mut State) {
-    scene_on_update_row(s);
-    s.domain.pulls.outcomes.insert(
-        crate::fixtures::WOLF_UI_IMAGE.to_string(),
-        PullOutcome::Downloaded,
-    );
+/// `--scene settings-update-current`: the check found nothing newer.
+pub fn scene_up_to_date(s: &mut State) {
+    scene_on_update_row(s, Some(PullOutcome::UpToDate));
 }
 
-/// `--scene settings-update-failed`: the image lookup failed; Retry takes the row's place.
+/// `--scene settings-update-downloaded`: a new image is on disk, used from the next session.
+pub fn scene_downloaded(s: &mut State) {
+    scene_on_update_row(s, Some(PullOutcome::Downloaded));
+}
+
+/// `--scene settings-update-pull-failed`: the download failed; the row offers to try again.
+pub fn scene_pull_failed(s: &mut State) {
+    scene_on_update_row(s, Some(PullOutcome::Failed));
+}
+
+/// `--scene settings-update-failed`: the image lookup failed; the row checks again.
 pub fn scene_lookup_failed(s: &mut State) {
     crate::screens::settings::scene_page(s);
-    s.domain.wolf_ui_image.set_failed(
-        "Update settings could not load Moonlight apps from Wolf. Check that Wolf is running, then try again."
-            .to_string(),
-    );
+    s.domain
+        .wolf_ui_image
+        .set_failed("Wolf returned no Moonlight apps.");
     crate::screens::settings::scene_focus(s, RETRY_KEY);
 }
 
@@ -229,8 +279,8 @@ mod tests {
         assert!(
             rt.elements()
                 .iter()
-                .any(|e| e.text.as_deref() == Some("63%")),
-            "the busy row shows the whole percent"
+                .any(|e| e.text.as_deref() == Some("Updating 63%")),
+            "the busy row says what it is doing and how far it got"
         );
         assert!(
             rt.elements().iter().any(|e| e.role == "progressbar"),
@@ -250,22 +300,88 @@ mod tests {
         );
     }
 
-    #[test]
-    fn status_words_follow_the_last_pull() {
-        assert_eq!(image_status(true, None).0, "Installed");
-        assert_eq!(image_status(false, None).0, "Not installed");
-        assert_eq!(
-            image_status(true, Some(PullOutcome::Downloaded)),
-            ("New version ready", Tone::Success)
-        );
-        assert_eq!(
-            image_status(true, Some(PullOutcome::Failed)),
-            ("Update failed", Tone::Error)
-        );
+    fn texts(rt: &Runtime<State>) -> Vec<String> {
+        rt.elements().into_iter().filter_map(|e| e.text).collect()
     }
 
     #[test]
-    fn loading_shows_a_placeholder_and_failure_offers_retry() {
+    fn the_row_says_what_pressing_it_does_and_what_the_last_check_found() {
+        let cases = [
+            (None, true, "Check for updates", "Check for updates"),
+            (None, false, "Download", "Download Wolf UI"),
+            (
+                Some(PullOutcome::UpToDate),
+                true,
+                "Up to date",
+                "Check again",
+            ),
+            (
+                Some(PullOutcome::Downloaded),
+                true,
+                "Update ready",
+                "Check again",
+            ),
+            (Some(PullOutcome::Failed), true, "Try again", "Try again"),
+        ];
+        for (outcome, installed, shown, action) in cases {
+            let mut s = fixture_state();
+            if let Some(image) = s.domain.wolf_ui_image.ready_mut() {
+                image.installed = installed;
+            }
+            if let Some(outcome) = outcome {
+                s.domain
+                    .pulls
+                    .outcomes
+                    .insert(crate::fixtures::WOLF_UI_IMAGE.to_string(), outcome);
+            }
+            let mut rt = Runtime::new(
+                s,
+                crate::screens::view,
+                (1920.0, 1080.0),
+                Env::new(true, 1.0),
+            );
+            settle(&mut rt);
+            assert!(
+                texts(&rt).iter().any(|t| t == shown),
+                "{outcome:?}: shows {shown:?}"
+            );
+            let row = element(&rt, UPDATE_KEY);
+            assert!(row.focusable, "{outcome:?}: the row is always pressable");
+            assert_eq!(row.label.as_deref(), Some(action), "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn the_unchecked_row_draws_its_action_like_a_button() {
+        let mut rt = Runtime::new(
+            fixture_state(),
+            crate::screens::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+        let row = element(&rt, UPDATE_KEY);
+        let chip = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some(CHECK))
+            .expect("the action label is drawn");
+        assert!(
+            chip.rect[0] > row.rect[0] + row.rect[2] / 2.0,
+            "it sits at the row's trailing end: {:?} in {:?}",
+            chip.rect,
+            row.rect
+        );
+        for admin in ["wolf-ui-next", "WOLF_UI_AUTOUPDATE", "Installed"] {
+            assert!(
+                !texts(&rt).iter().any(|t| t.contains(admin)),
+                "no admin detail on the page: {admin}"
+            );
+        }
+    }
+
+    #[test]
+    fn loading_shows_a_placeholder_and_failure_offers_to_check_again() {
         let mut s = fixture_state();
         s.domain.wolf_ui_image.set_loading();
         let mut rt = Runtime::new(
@@ -285,14 +401,14 @@ mod tests {
 
         rt.update(|s, _| s.domain.wolf_ui_image.set_failed("Wolf is offline."));
         settle(&mut rt);
+        let retry = element(&rt, RETRY_KEY);
+        assert!(retry.focusable, "a retry row replaces the update row");
+        assert_eq!(retry.label.as_deref(), Some("Try again"));
+        let texts = texts(&rt);
+        assert!(texts.iter().any(|t| t == "Couldn't check for updates."));
         assert!(
-            element(&rt, RETRY_KEY).focusable,
-            "a retry row replaces the update row"
-        );
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|e| e.text.as_deref() == Some("Wolf is offline."))
+            !texts.iter().any(|t| t == "Wolf is offline."),
+            "Wolf's own message goes to the log, not the TV"
         );
     }
 }

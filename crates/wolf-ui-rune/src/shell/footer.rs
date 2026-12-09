@@ -169,8 +169,9 @@ fn accept_label(s: &State) -> Option<String> {
             } else {
                 "Turn on"
             }
-        } else if label == "Update Wolf UI" {
-            "Update"
+        } else if label.starts_with("Enter PIN for ") {
+            // Settings pair requests open the PIN pad for that device.
+            "Enter PIN"
         } else if label == "Updating Wolf UI" || label == "Downloading Wolf UI" {
             // A running update has nothing to confirm.
             return None;

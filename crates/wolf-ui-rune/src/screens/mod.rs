@@ -76,6 +76,11 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     if s.screen == to {
         return;
     }
+    // Settings exists only with an admin grant; without one there is no cog and no page.
+    if to == Screen::Settings && !s.domain.permissions.any() {
+        tracing::warn!("settings requested with no permissions granted (WOLF_UI_SETTINGS)");
+        return;
+    }
 
     // Leaving a profile's apps screen stops watching its lobbies, like dropping the Dioxus route.
     if matches!(s.screen, Screen::ProfileApps { .. }) {

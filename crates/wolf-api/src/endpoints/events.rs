@@ -10,6 +10,8 @@ pub enum WolfEvent {
     LobbyJoined(types::JoinLobbyEvent),
     LobbyLeft(types::LeaveLobbyEvent),
     LobbyStopped(String),
+    /// A Moonlight client asked to pair and is waiting for a PIN. Carries the client's IP.
+    PairRequested(String),
     Other(String),
 }
 
@@ -23,6 +25,13 @@ struct CreateLobbyEvent {
     multi_user: bool,
     stop_when_everyone_leaves: bool,
     runner: types::Runner,
+}
+
+/// `wolf::core::events::PairSignal` as Wolf serialises it (its PIN promise is not sent).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct PairSignal {
+    #[serde(default)]
+    client_ip: String,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -110,6 +119,9 @@ fn parse_event(event: String, data: String) -> Result<WolfEvent, ApiError> {
         "wolf::core::events::LeaveLobbyEvent" => parse_json(&data).map(WolfEvent::LobbyLeft),
         "wolf::core::events::StopLobbyEvent" => parse_json::<types::StopLobbyEvent>(&data)
             .map(|event| WolfEvent::LobbyStopped(event.lobby_id)),
+        "wolf::core::events::PairSignal" => {
+            parse_json::<PairSignal>(&data).map(|event| WolfEvent::PairRequested(event.client_ip))
+        }
         _ => Ok(WolfEvent::Other(event)),
     }
 }
@@ -177,6 +189,17 @@ mod tests {
             .expect_err("malformed known event should fail");
 
         assert!(matches!(error, ApiError::EventDecode(_)));
+    }
+
+    #[test]
+    fn parser_maps_pair_signals_to_pair_requests() {
+        let event = parse_event(
+            "wolf::core::events::PairSignal".to_string(),
+            r#"{"client_ip":"192.168.1.42","host_ip":"192.168.1.2"}"#.to_string(),
+        )
+        .expect("pair signal should parse");
+
+        assert_eq!(event, WolfEvent::PairRequested("192.168.1.42".to_string()));
     }
 
     #[test]
