@@ -360,5 +360,10 @@ mod tests {
             ),
             "http://wolf.local/api/v1/utils/get-icon?icon_path=/etc/wolf/covers/Gustav_Cover.png"
         );
+        // Wolf takes everything after `icon_path=` verbatim, so `&` must not be escaped.
+        assert_eq!(
+            api.url_with_raw_query("/api/v1/utils/get-icon", "icon_path=/covers/Tom&Jerry.png"),
+            "http://wolf.local/api/v1/utils/get-icon?icon_path=/covers/Tom&Jerry.png"
+        );
     }
 }
