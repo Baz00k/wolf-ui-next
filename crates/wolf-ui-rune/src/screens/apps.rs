@@ -25,7 +25,6 @@
 //! Nothing here polls or redraws while idle: all animation is Rune motion on state changes.
 
 use std::cell::{Ref, RefCell};
-use std::collections::HashMap;
 use std::time::Duration;
 
 use rune::{Cx, El, ScrollSpec, Tx, WakeKey, col, el, row, text};
@@ -574,7 +573,6 @@ pub(crate) fn cards_for<'a>(
             data.apps.clone(),
             &data.lobbies,
             &images,
-            &HashMap::new(),
             s.apps.filter,
         );
         *s.apps.cards.borrow_mut() = Some(CardCache {

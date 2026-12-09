@@ -132,14 +132,7 @@ fn sorted_apps_marks_running_and_missing_image_states() {
         false,
     )];
     let images = HashMap::from([("ghcr.io/wolf/steam".to_string(), false)]);
-    let apps = sorted_apps(
-        "profile-1",
-        apps,
-        &lobbies,
-        &images,
-        &HashMap::new(),
-        AppFilter::Available,
-    );
+    let apps = sorted_apps("profile-1", apps, &lobbies, &images, AppFilter::Available);
 
     assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
     assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
@@ -149,17 +142,10 @@ fn sorted_apps_marks_running_and_missing_image_states() {
 fn unavailable_apps_only_offer_download_action() {
     let apps = vec![docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam")];
     let images = HashMap::from([("ghcr.io/wolf/steam".to_string(), false)]);
-    let app = sorted_apps(
-        "profile-1",
-        apps,
-        &[],
-        &images,
-        &HashMap::new(),
-        AppFilter::Available,
-    )
-    .into_iter()
-    .next()
-    .expect("app is present");
+    let app = sorted_apps("profile-1", apps, &[], &images, AppFilter::Available)
+        .into_iter()
+        .next()
+        .expect("app is present");
 
     assert!(matches!(app.status.kind, AppStatusKind::MissingImage));
     assert_eq!(app_actions(&app), vec![AppAction::Download]);
@@ -175,7 +161,6 @@ fn only_docker_apps_offer_update_action() {
         "profile-1",
         apps,
         &[],
-        &HashMap::new(),
         &HashMap::new(),
         AppFilter::Alphabetical,
     );
@@ -233,7 +218,6 @@ fn process_lobby_only_marks_the_named_app_as_playing() {
         apps,
         &lobbies,
         &HashMap::new(),
-        &HashMap::new(),
         AppFilter::Alphabetical,
     );
 
@@ -249,17 +233,10 @@ fn alphabetical_sort_folds_case_while_available_keeps_api_order() {
         cmd_app("cherry", "cherry", "cherry"),
     ];
     let ids = |filter| {
-        sorted_apps(
-            "profile-1",
-            apps.clone(),
-            &[],
-            &HashMap::new(),
-            &HashMap::new(),
-            filter,
-        )
-        .into_iter()
-        .map(|card| card.id)
-        .collect::<Vec<_>>()
+        sorted_apps("profile-1", apps.clone(), &[], &HashMap::new(), filter)
+            .into_iter()
+            .map(|card| card.id)
+            .collect::<Vec<_>>()
     };
 
     assert_eq!(
@@ -282,14 +259,7 @@ fn available_filter_sorts_ready_apps_first() {
     ];
     let images = HashMap::from([("img/missing".to_string(), false)]);
 
-    let apps = sorted_apps(
-        "profile-1",
-        apps,
-        &[],
-        &images,
-        &HashMap::new(),
-        AppFilter::Available,
-    );
+    let apps = sorted_apps("profile-1", apps, &[], &images, AppFilter::Available);
 
     assert_eq!(apps[0].id, "ready");
     assert_eq!(apps[1].id, "missing");

@@ -113,8 +113,6 @@ pub struct AppCardData {
     pub source: App,
     pub status: AppStatus,
     pub supports_hdr: bool,
-    /// Cover image src once the images layer has resolved it.
-    pub cover_src: Option<String>,
 }
 
 /// A profile's apps plus the lobbies and Docker image availability that decide their status.
@@ -257,7 +255,6 @@ pub fn app_card(data: &AppsData, profile_id: &str, app_id: &str) -> Option<AppCa
         app.clone(),
         &data.lobbies,
         &data.images,
-        &HashMap::new(),
     ))
 }
 
@@ -267,12 +264,11 @@ pub fn sorted_apps(
     apps: Vec<App>,
     lobbies: &[Lobby],
     images: &HashMap<String, bool>,
-    covers: &HashMap<String, String>,
     filter: AppFilter,
 ) -> Vec<AppCardData> {
     let mut apps = apps
         .into_iter()
-        .map(|app| app_card_data(profile_id, app, lobbies, images, covers))
+        .map(|app| app_card_data(profile_id, app, lobbies, images))
         .collect::<Vec<_>>();
 
     match filter {
@@ -361,7 +357,6 @@ fn app_card_data(
     app: App,
     lobbies: &[Lobby],
     images: &HashMap<String, bool>,
-    covers: &HashMap<String, String>,
 ) -> AppCardData {
     let image = docker_image(&app);
     let image_exists = image
@@ -397,7 +392,6 @@ fn app_card_data(
         runner: runner_label(&app.runner).to_string(),
         status,
         supports_hdr: app.support_hdr,
-        cover_src: covers.get(&app.id).cloned(),
         source: app,
     }
 }

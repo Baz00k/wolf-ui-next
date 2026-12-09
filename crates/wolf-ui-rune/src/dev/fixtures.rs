@@ -246,7 +246,6 @@ pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<Ap
         data.apps.clone(),
         &data.lobbies,
         &data.images,
-        &HashMap::new(),
         filter,
     )
 }
