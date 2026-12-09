@@ -33,8 +33,8 @@ fn framed(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Settings => settings::view(s, cx),
     };
     // The open dialog is handed to the frame so it can be stacked between the screen body and
-    // the shell footer: Dioxus gives the footer `z-500` (above a dialog's `z-100`) so its hints
-    // stay readable over the scrim. Toasts stay last (`z-1000`).
+    // the shell footer: the footer must paint above the dialog scrim so its hints stay readable.
+    // Toasts stay last.
     let overlays = crate::dialogs::view(s).into_iter().collect();
     crate::shell::frame(s, body, cx, overlays)
 }
@@ -57,8 +57,8 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
     true
 }
 
-/// Menu / gamepad Y / F: the apps screen focuses its sort filter (Dioxus `Menu`); nothing else
-/// owns a menu action.
+/// Menu / gamepad Y / F: the apps screen focuses its sort filter; nothing else owns a menu
+/// action.
 pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
     match s.screen {
         Screen::ProfileApps { .. } => apps::focus_filter(s, tx),
@@ -67,7 +67,7 @@ pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 
 /// PageUp (-1) / PageDown (+1): the apps screen pages its grid viewport; every other screen pages
-/// the viewport nearest the focused element, like `scrollPage` in the browser app.
+/// the viewport nearest the focused element.
 pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
     match s.screen {
         Screen::ProfileApps { .. } => apps::page(s, tx, pages),
@@ -109,12 +109,12 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     // arrow from those rects: the gamepad can deliver the next direction before the new screen
     // has laid out (faster than the shell's first-layout hook places its entry focus).
     crate::focus::invalidate_snapshot(s);
-    // Starting a screen runs the same domain work its Dioxus route did.
+    // Starting a screen runs its domain loads.
     match &s.screen {
         Screen::ProfileApps { profile_id } => {
             let profile_id = profile_id.clone();
-            // The Dioxus route remounts `ProfileApps` on every visit: sort, focus and scroll
-            // start fresh instead of inheriting the previous visit.
+            // Every visit starts the library fresh: sort, focus and scroll do not carry over
+            // from the previous visit.
             apps::prepare_entry(s);
             crate::domain::load_apps(s, &profile_id);
         }
@@ -129,10 +129,10 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     crate::focus::screen_entered(s, tx);
 }
 
-/// The control a screen focuses when it is entered with nothing remembered, the Dioxus route's
-/// `autofocus`: the first persona card, the library's first card (or its Retry), the settings
-/// entry row. `None` while that control does not exist yet: the screen's first candidate stands
-/// in until it lands (`focus::entry_ready`).
+/// The control a screen focuses when it is entered with nothing remembered: the first persona
+/// card, the library's first card (or its Retry), the settings entry row. `None` while that
+/// control does not exist yet: the screen's first candidate stands in until it lands
+/// (`focus::entry_ready`).
 pub fn entry_focus(s: &State) -> Option<String> {
     match &s.screen {
         Screen::Profiles => profiles::entry_key(s),
@@ -149,8 +149,8 @@ mod tests {
     use crate::domain::Loadable;
     use crate::state::State;
 
-    /// A minimal screen body: real focusable cards, so navigation can be tested without the
-    /// screen agents' work. Keys are the ones the profiles/apps screens will use.
+    /// A minimal screen body: real focusable cards, so navigation can be tested without the real
+    /// screens. Keys follow the ones the profiles/apps screens use.
     fn test_body(s: &State, _cx: &mut Cx<State>) -> El {
         let card = |key: &'static str, label: &'static str| {
             crate::ui::Button::new(label)

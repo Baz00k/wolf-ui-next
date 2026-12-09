@@ -1,5 +1,5 @@
-//! The "Updates" section of the settings page: update the Wolf UI container image. OWNER:
-//! settings agent. Shown only with the admin's `update` grant ([`crate::permissions`]).
+//! The "Updates" section of the settings page: update the Wolf UI container image. Shown only
+//! with the admin's `update` grant ([`crate::permissions`]).
 //!
 //! One row, "Wolf UI", whose trailing end says what pressing it does ("Check for updates") or
 //! what the last attempt found ("Up to date", "Update ready"). While a pull runs the row shows a

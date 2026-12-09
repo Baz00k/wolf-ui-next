@@ -56,7 +56,7 @@ fn first_show_focuses_the_first_profile() {
 fn late_profiles_take_initial_focus_from_the_header_chrome() {
     // The live-data first frame: no profiles yet, so the shell's first-layout focus hook can
     // only land on the header's End session button. When the fetch lands, the first profile
-    // card must take focus (Dioxus autofocuses it on mount).
+    // card must take focus.
     fn app_view(s: &State, cx: &mut Cx<State>) -> El {
         crate::root_view(s, cx)
     }
@@ -186,7 +186,7 @@ fn right_arrow_moves_focus_between_two_persona_cards() {
 
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/bob"));
     assert_eq!(rt.state.focus.current(), Some("profiles/card/bob"));
-    // Dioxus `focus-visible:-top-1`: the newly focused card rides 4 pt above its row.
+    // `focus-visible:-top-1`: the newly focused card rides 4 pt above its row.
     assert_eq!(
         elem(&rt, "profiles/card/bob").rect[1] + 4.0,
         elem(&rt, "profiles/card/empty").rect[1],
@@ -301,7 +301,7 @@ fn loading_skeletons_occupy_the_loaded_grid_cells() {
     let loading = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::loading);
     let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
 
-    // WebKitGTK fits four 22 rem tracks at 1920 (see `card_columns_match_the_webkit_grid`).
+    // Four 22 rem tracks fit at 1920 (see `card_columns_match_the_webkit_grid`).
     let capacity =
         CardGrid::at(1920.0).capacity(1920.0 - 2.0 * space::S16 - 2.0 * space::S5, COLUMNS);
     assert_eq!(capacity, 4);
@@ -358,8 +358,8 @@ fn loading_skeletons_occupy_the_loaded_grid_cells() {
     }
 }
 
-/// The WebKitGTK grid measurements this port must reproduce: four 22 rem tracks at 1920
-/// (not five squeezed ones), the wrapped card keeping its column.
+/// The grid layout: four 22 rem tracks at 1920 (not five squeezed ones), the wrapped card
+/// keeping its column.
 #[test]
 fn card_columns_match_the_webkit_grid() {
     // Four profiles: one row of 352 pt cards, centred at x=208.
@@ -427,8 +427,7 @@ fn card_columns_match_the_webkit_grid() {
 
 #[test]
 fn grid_capacity_matches_webkit_autofit_track_counts() {
-    // Track counts measured in WebKitGTK 2.54 with the exact Dioxus class chain (five, six
-    // or nine cards all draw the same tracks; the extras wrap).
+    // Track counts: five, six or nine cards all draw the same tracks; the extras wrap.
     for (width, expected) in [
         (1280.0, 3),
         (1536.0, 3),

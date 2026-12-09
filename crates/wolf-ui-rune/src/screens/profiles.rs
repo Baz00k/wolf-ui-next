@@ -1,13 +1,10 @@
-//! Profiles screen body: pick who's playing, plus the live multi-user lobby list.
-//!
-//! Port of `crates/wolf-ui/src/views/profiles/index.rs`,
-//! `components/profiles_grid.rs` and `components/persona_card.rs` (body only: the app shell
-//! draws the page header, footer and back chrome around this view).
+//! Profiles screen body: pick who's playing, plus the live multi-user lobby list. The app shell
+//! draws the page header, footer and back chrome around this view.
 //!
 //! States, all from one [`Loadable`]:
-//! - loading / not loaded → three persona-card skeletons (the Dioxus `ProfilesLoading`),
+//! - loading / not loaded → persona-card skeletons,
 //! - load failed → error alert with Retry (`crate::domain::load_profiles`),
-//! - ready but `success == false` → error alert, same wording as Dioxus,
+//! - ready but `success == false` → error alert,
 //! - ready and empty → info alert telling the admin to create a profile,
 //! - ready → the persona grid: every profile card (avatar + name, PIN badge when protected)
 //!   followed by every multi-user lobby card (group glyph, connected-player badge, PIN badge).
@@ -40,18 +37,17 @@ use crate::ui::{
 #[derive(Default)]
 pub struct ProfilesState {
     /// Height of the scroll viewport, measured on layout. The grid wrapper uses it as a minimum
-    /// so a short list is centered vertically (`min-h-full` in Dioxus) while a long list still
-    /// scrolls. `0.0` until the first layout.
+    /// so a short list is centered vertically (`min-h-full`) while a long list still scrolls.
+    /// `0.0` until the first layout.
     pub body_height: f32,
 }
 
-/// Dioxus passes `columns: 5` to `CardGrid`, which caps the grid's `max-width` at
-/// `22rem * 5 + 2rem * 4` and therefore the track count at five. Narrow windows fit fewer,
-/// exactly like Tailwind's `auto-fit, minmax(18rem, 22rem)`.
+/// The grid caps at five tracks: its `max-width` of `22rem * 5 + 2rem * 4` bounds the track
+/// count. Narrow windows fit fewer (`auto-fit, minmax(18rem, 22rem)`).
 const COLUMNS: usize = 5;
 
-/// Dioxus `CardGrid` inline `max-width: min(100%, calc(22rem * 5 + 2rem * 4))` at the 16 pt
-/// root: `352 * 5 + 32 * 4`. The grid never gets wider than this, even on ultra-wide screens.
+/// The grid's `max-width: min(100%, 22rem * 5 + 2rem * 4)` at the 16 pt root: `352 * 5 + 32 * 4`.
+/// The grid never gets wider than this, even on ultra-wide screens.
 const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
 
 /// Focus key of the error-state retry button.
@@ -77,7 +73,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         cx.window_size().1
     };
-    // Dioxus's section padding (`px-6 sm:px-16`) and the grid's own `p-2 sm:p-4 md:p-5`.
+    // The section padding (`px-6 sm:px-16`) and the grid's own `p-2 sm:p-4 md:p-5`.
     let window_width = cx.window_size().0;
     let page_pad = if window_width >= 1280.0 {
         space::S16
@@ -99,7 +95,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Some(retry_button()),
         )),
         // `NotLoaded` is the first frame before services start: the same skeleton state as a
-        // loading fetch, exactly like Dioxus's `None` resource arm.
+        // loading fetch.
         Loadable::NotLoaded | Loadable::Loading => {
             loading_body(window_width, min_height, page_pad, grid, grid_width)
         }
@@ -127,7 +123,7 @@ fn ready_body(
         return loading_body(window_width, min_height, page_pad, grid, grid_width);
     };
     if !data.response.success {
-        // Dioxus `ProfilesContent`: a 200 with `success: false` is still an error, no retry.
+        // A 200 with `success: false` is still an error, no retry.
         return alert_body(error_alert(
             Some("Profiles unavailable".to_owned()),
             "Wolf returned an unsuccessful profiles response. Try again once the service is ready."
@@ -172,7 +168,7 @@ fn ready_body(
                 .py(space::S10)
                 // The laid-out grid is the entry focus arriving: with live data the profiles
                 // arrive after the shell's first layout, so the shell could only have focused
-                // header chrome (or Retry). Dioxus autofocuses the first card when it mounts.
+                // header chrome (or Retry). The first card takes over once it mounts.
                 .on_layout_tx(grid_ready)
                 .child(persona_grid(grid_width, grid, cards)),
         )
@@ -206,18 +202,12 @@ fn loading_body(
         )
 }
 
-/// The persona card grid, centered and wrapping exactly like the Dioxus `CardGrid`.
+/// The persona card grid, centered and wrapping like `repeat(auto-fit, minmax(18rem, 22rem))`.
 ///
-/// Dioxus lays out `repeat(auto-fit, minmax(18rem, 22rem))`. CSS Grid sizes an auto-repeated
-/// track count from the repeat's **maximum** track size when that bound is definite
-/// (`22rem` at `sm:`), then collapses the tracks no card occupies. At 1920 the 1792 pt viewport
-/// minus `p-5` leaves 1752 pt of content: four 352 pt tracks fit (four tracks need 1504 pt,
-/// five need 1888 pt), so the four cards are 352 wide at x=208/592/976/1360. A fifth card does
-/// not squeeze them to 324 pt; it wraps to the next row.
-///
-/// `justify-content: center` centers the whole track block, and every card keeps its column, so
-/// a short last row is left-aligned inside that block: the fifth card sits under the first card
-/// (x=208), it is not centered under the row. Building explicit rows around one centered block
+/// The track count comes from the repeat's **maximum** track size (`22rem`) when that bound is
+/// definite, and tracks no card occupies collapse. `justify-content: center` centers the whole
+/// track block, and every card keeps its column, so a short last row is left-aligned inside that
+/// block rather than centered under the row. Building explicit rows around one centered block
 /// reproduces both behaviours; `flex-wrap` would center each row independently.
 fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item = El>) -> El {
     let cards: Vec<El> = cards.into_iter().collect();
@@ -264,7 +254,7 @@ fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item =
         )
 }
 
-/// Center an alert in the body area (`grid place-items-center` in Dioxus).
+/// Center an alert in the body area.
 fn alert_body(alert: El) -> El {
     col()
         .key("profiles-body")
@@ -283,7 +273,7 @@ fn error_alert(title: Option<String>, message: String, action: Option<El>) -> El
 fn retry_button() -> El {
     Button::new("Retry")
         .key(RETRY_KEY)
-        // Dioxus's Retry keeps `Button`'s default `action_label`.
+        // Retry keeps `Button`'s default `action_label`.
         .confirm(Confirm::Verb("Select"))
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Lg)
@@ -317,7 +307,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
             Some(path) => {
                 crate::images::avatar(s, Some(path), crate::images::AVATAR, &profile.name)
             }
-            // Dioxus `HiUser` fallback: a person silhouette on a muted circle.
+            // Fallback: a person silhouette on a muted circle.
             None => person_avatar(),
         },
     ));
@@ -415,14 +405,14 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     .offset(0.0, lift)
 }
 
-/// Dioxus's default avatar (`HiUser`): the solid person on the muted 176 pt circle, as a
-/// `h-24 w-24` icon (`mb-2`, so it sits 4 pt above the circle's centre).
+/// The default avatar: the solid person glyph on the muted 176 pt circle, 96 pt wide and raised
+/// 4 pt above the circle's centre.
 fn person_avatar() -> El {
     let c = palette();
     avatar(icon(Icon::User, 96.0, c.muted_foreground))
 }
 
-/// The Dioxus PIN badge: the neutral pill plus the `HiLockClosed` mark before the label.
+/// The PIN badge: the neutral pill plus the lock mark before the label.
 fn pin_badge() -> El {
     badge(
         BadgeVariant::Neutral,
@@ -432,7 +422,7 @@ fn pin_badge() -> El {
     )
 }
 
-/// Dioxus `lobby_name`: the creator's name in the possessive, else the lobby's own name.
+/// The creator's name in the possessive, else the lobby's own name.
 fn lobby_name(lobby: &Lobby, profiles: &[Profile]) -> String {
     let creator = profiles
         .iter()
@@ -445,9 +435,8 @@ fn lobby_name(lobby: &Lobby, profiles: &[Profile]) -> String {
     }
 }
 
-/// Dioxus `PersonaCardMedia`: the avatar area above the name, `flex-1` centered with
-/// `pt-8 sm:pt-12 md:pt-16`. The `pb-6` is the avatar's Dioxus `mb-6`, which lifts the circle
-/// 12 pt inside the growing row.
+/// The avatar area above the name: `flex-1` centered with `pt-8 sm:pt-12 md:pt-16`. The `pb-6`
+/// reserves the avatar's `mb-6`, lifting the circle 12 pt inside the growing row.
 fn persona_media(window_width: f32, content: El) -> El {
     col()
         .key("persona-media")
@@ -461,7 +450,7 @@ fn persona_media(window_width: f32, content: El) -> El {
         .child(content)
 }
 
-/// Dioxus `PersonaCardLabel`: `px-6 pb-12 sm:px-8`.
+/// The name row: `px-6 pb-12 sm:px-8`.
 fn persona_label(window_width: f32, content: El) -> El {
     col()
         .key("persona-label")
@@ -474,10 +463,9 @@ fn persona_label(window_width: f32, content: El) -> El {
 
 /// A pinned placeholder card standing in for one profile while the list loads.
 ///
-/// Mirrors the Dioxus `PersonaCardSkeleton`: one `animate-pulse` on the whole card, with the
-/// avatar and name blocks static at the exact boxes the loaded card puts them in (so nothing
-/// jumps when the profiles arrive). Dioxus draws the pulse on the card, not on each block: the
-/// whole surface fades as one, avoiding the nested-opacity flicker a per-piece pulse would add.
+/// The avatar and name blocks sit at the exact boxes the loaded card puts them in, so nothing
+/// jumps when the profiles arrive. One pulse runs on the whole card, not on each block: the
+/// surface fades as one, avoiding the nested-opacity flicker a per-piece pulse would add.
 fn skeleton_card(index: usize, window_width: f32) -> El {
     let c = palette();
     pulse(
@@ -503,7 +491,7 @@ fn skeleton_card(index: usize, window_width: f32) -> El {
     )
 }
 
-/// Dioxus `HiUserGroup`: the solid group on the muted 176 pt circle, `h-24 w-24` with `mb-2`.
+/// The group glyph on the muted 176 pt circle, 96 pt wide with the 4 pt lift.
 fn group_avatar() -> El {
     let c = palette();
     avatar(icon(Icon::UserGroup, 96.0, c.muted_foreground))
@@ -545,7 +533,7 @@ fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.screen != Screen::Profiles {
         return;
     }
-    // Dioxus profile viewport padding (`scroll-py-8 sm:scroll-py-12`).
+    // The profile viewport padding (`scroll-py-8 sm:scroll-py-12`).
     let margin = if rect[2] >= 1280.0 {
         space::S12
     } else {
