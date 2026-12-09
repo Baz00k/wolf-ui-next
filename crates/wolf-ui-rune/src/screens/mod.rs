@@ -6,7 +6,6 @@ pub mod settings;
 
 use rune::{Cx, El, col};
 
-use crate::domain::LobbyScope;
 use crate::state::{Screen, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -70,8 +69,9 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
     true
 }
 
-/// The one way to change screens: starts/stops per-screen domain work (e.g.
-/// `domain::open_profile_apps` / `close_profile_apps`), then `focus::on_screen_changed`.
+/// The one way to change screens: starts the new screen's loads, then
+/// `focus::on_screen_changed`. Live Wolf events need nothing here: one listener runs for the whole
+/// app (`domain::events`).
 pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     if s.screen == to {
         return;
@@ -82,10 +82,6 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
         return;
     }
 
-    // Leaving a profile's apps screen stops watching its lobbies, like dropping the Dioxus route.
-    if matches!(s.screen, Screen::ProfileApps { .. }) {
-        crate::domain::close_profile_apps(s);
-    }
     // Remember where focus actually is before the screen changes. Pointer presses focus through
     // Rune without going through `focus::land`, so without this Back would restore the last
     // D-pad position instead of the card the user clicked. A dialog's control never becomes the
@@ -116,12 +112,9 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
             // The Dioxus route remounts `ProfileApps` on every visit: sort, focus and scroll
             // start fresh instead of inheriting the previous visit.
             apps::prepare_entry(s);
-            crate::domain::open_profile_apps(s, &profile_id);
+            crate::domain::load_apps(s, &profile_id);
         }
-        Screen::Profiles => {
-            crate::domain::load_profiles(s);
-            crate::domain::start_lobby_listener(s, LobbyScope::Profiles);
-        }
+        Screen::Profiles => crate::domain::load_profiles(s),
         Screen::Settings => settings::on_enter(s, tx),
         _ => {}
     }
@@ -334,7 +327,7 @@ mod tests {
 
         assert!(
             matches!(rt.state.domain.apps("alice"), Some(Loadable::Loading)),
-            "open_profile_apps started loading this profile's apps: {:?}",
+            "navigate started loading this profile's apps: {:?}",
             rt.state.domain.apps("alice")
         );
     }

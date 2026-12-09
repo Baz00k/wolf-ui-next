@@ -949,7 +949,7 @@ fn escape_then_left_then_enter_opens_alices_apps() {
 #[test]
 fn entering_apps_from_profiles_focuses_the_first_card() {
     let mut rt = runtime();
-    // What `open_profile_apps` shows while its request is in flight.
+    // What `navigate` to the apps shows while its request is in flight.
     rt.update(|s, _tx| {
         s.domain
             .profile_apps

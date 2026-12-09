@@ -2,6 +2,8 @@
 
 mod api;
 mod audio;
+#[cfg(test)]
+mod background_tests;
 mod dialogs;
 mod domain;
 mod env;
@@ -12,6 +14,8 @@ mod images;
 mod input;
 #[cfg(test)]
 mod integration_tests;
+#[cfg(test)]
+mod mock_wolf;
 mod permissions;
 mod preferences;
 mod scenes;

@@ -96,13 +96,18 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
 }
 
 /// Wolf's event stream says a client asked to pair: refresh the list if the page shows it.
-pub fn on_pair_requested(s: &mut State) {
+/// Returns whether that changed what is on screen (an empty or failed list now shows loading;
+/// listed rows stay while the refresh runs).
+pub fn on_pair_requested(s: &mut State) -> bool {
     if s.screen != Screen::Settings {
-        return;
+        return false;
     }
-    if let Some(grant) = s.domain.permissions.pairing {
-        load_requests(s, grant);
-    }
+    let Some(grant) = s.domain.permissions.pairing else {
+        return false;
+    };
+    let before_loading = s.domain.pairing.requests.data.is_loading();
+    load_requests(s, grant);
+    s.domain.pairing.requests.data.is_loading() != before_loading
 }
 
 /// Send `pin` for `request` and confirm the pairing. One attempt at a time; [`finish`] runs on
