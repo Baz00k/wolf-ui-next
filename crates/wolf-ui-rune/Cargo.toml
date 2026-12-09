@@ -1,4 +1,4 @@
-# Rune spike (issue #45): a standalone workspace so Rune's pinned dependency graph
+# Standalone workspace for the Rune launcher, so Rune's pinned dependency graph
 # doesn't fight Dioxus's in the main Cargo.lock.
 [workspace]
 
@@ -40,7 +40,7 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612ef
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
 naga = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
 
-# Spike: keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
+# Keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
 [profile.dev]
 debug = "line-tables-only"
 
