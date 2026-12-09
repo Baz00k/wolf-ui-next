@@ -7,12 +7,13 @@
 //! request is pending, and a failed request keeps the dialog open with an inline error alert and
 //! turns the confirm label into "Retry" (`SessionShutdownDialog`'s `failed` state).
 
-use rune::{El, Tx, el, row, text, tok::TextStyle};
+use rune::{El, Tx, row, text, tok::TextStyle};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
-use crate::theme::{palette, space};
+use crate::theme::{bp, palette, space};
 use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized_centered};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
 /// Focus key of the confirmation's dismissal. Dioxus's `ActionDialog` focuses the first control
@@ -27,12 +28,16 @@ pub const CONFIRM_KEY: &str = "shell/session/confirm";
 const SESSION_BODY: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
 
 /// The logout icon button shown on the profiles and apps headers.
-pub fn control(s: &State) -> El {
+///
+/// Dioxus sizes the `HiLogout` icon `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt
+/// `IconLg` button.
+pub fn control(s: &State, width: f32) -> El {
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
     super::header::icon_button(
         "shell/session",
         "End session",
         s.domain.stopping_session,
-        logout_glyph(palette().foreground, 32.0),
+        icon(Icon::Logout, size, palette().foreground),
         |s: &mut State, tx: &mut Tx| {
             if s.shell.session_dialog {
                 return;
@@ -168,42 +173,6 @@ pub fn dialog(s: &State) -> Option<El> {
             }
         }),
     )
-}
-
-/// `HiLogout` at 32 pt: a tall left bar and a right-pointing arrow — the same mark the Dioxus
-/// app renders in its 64 pt end-session button.
-fn logout_glyph(color: rune::Color, size: f32) -> El {
-    let bar_w = size * 0.15;
-    let shaft_h = size * 0.10;
-    let head_w = size * 0.30;
-    let head_h = size * 0.48;
-    el().size(size, size)
-        .a11y_hidden()
-        .child(
-            el().key("bar")
-                .absolute(size * 0.09, size * 0.16)
-                .size(bar_w, size * 0.68)
-                .radius(bar_w * 0.5)
-                .fill(color),
-        )
-        .child(
-            el().key("shaft")
-                .absolute(size * 0.31, size * 0.45)
-                .size(size * 0.38, shaft_h)
-                .radius(shaft_h * 0.5)
-                .fill(color),
-        )
-        .child(
-            el().key("head")
-                .absolute(size * 0.57, (size - head_h) * 0.5)
-                .size(head_w, head_h)
-                .a11y_hidden()
-                // Absolute coordinates span the head's own box (Shape has no view box here).
-                .shape(rune::Shape::new().fill(
-                    vec![[0.0, 0.0], [head_w, head_h * 0.5], [0.0, head_h]],
-                    color,
-                )),
-        )
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ use rune::{Color, El, Key, KeyEvent, Tx, col, row, text, tok::TextStyle};
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
 use crate::ui::dialog::{WIDTH_MD, cancel_content, dialog_panel_sized};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant, numpad};
 
 /// Dioxus `MAX_PIN_DIGITS`.
@@ -189,7 +190,7 @@ pub(super) fn buttons(
         .grow()
         .disabled(s.dialogs.pin.is_empty())
         .content(action_label(
-            check_glyph(c.primary_foreground, 20.0),
+            icon(Icon::Check, 20.0, c.primary_foreground),
             submit_label,
             c.primary_foreground,
         ))
@@ -214,24 +215,5 @@ fn action_label(icon: El, label: &str, color: Color) -> El {
                 .font(type_::BUTTON_XL)
                 .color(color)
                 .a11y_hidden(),
-        )
-}
-
-/// Material `check` glyph on a 24×24 view box, the Dioxus `HiCheck` stand-in.
-fn check_glyph(color: Color, size: f32) -> El {
-    rune::el()
-        .key("check")
-        .size(size, size)
-        .a11y_hidden()
-        .child(
-            rune::el()
-                .key("glyph")
-                .size(size, size)
-                .a11y_hidden()
-                .shape(
-                    rune::Shape::new()
-                        .view_box(24.0, 24.0)
-                        .fill_svg("M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z", color),
-                ),
         )
 }

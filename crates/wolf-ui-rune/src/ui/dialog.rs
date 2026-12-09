@@ -28,11 +28,12 @@
 //! }
 //! ```
 
-use rune::{Color, El, col, el, row, text};
+use rune::{El, col, el, row, text};
 
 use crate::theme::{border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
+use super::icon::{Icon, icon};
 
 /// Tailwind `max-w-md` (28rem): the PIN keypad dialog.
 pub const WIDTH_MD: f32 = 448.0;
@@ -323,7 +324,7 @@ pub fn cancel_content() -> El {
         .key("dialog-cancel-content")
         .items_center()
         .gap(space::S3)
-        .child(close_glyph(c.muted_foreground, 20.0))
+        .child(icon(Icon::X, 20.0, c.muted_foreground))
         .child(
             text("Cancel")
                 .key("label")
@@ -331,35 +332,6 @@ pub fn cancel_content() -> El {
                 .color(c.muted_foreground)
                 .a11y_hidden(),
         )
-}
-
-/// Two crossed bars: an ASCII-free close glyph that needs no icon font.
-pub fn close_glyph(color: Color, size: f32) -> El {
-    // Vector lines, not rotated boxes: a turned box forces the GPU path (see ui/glyph.rs).
-    use super::glyph::bar;
-    let width = size * 0.099;
-    let length = size * 0.86;
-    let c = (size / 2.0, size / 2.0);
-    let cross = bar(
-        rune::Shape::new(),
-        c,
-        length,
-        width,
-        std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2,
-        color,
-    );
-    let cross = bar(
-        cross,
-        c,
-        length,
-        width,
-        -std::f32::consts::FRAC_PI_4 + std::f32::consts::FRAC_PI_2,
-        color,
-    );
-    el().key("glyph")
-        .size(size, size)
-        .a11y_hidden()
-        .child(super::glyph::layer("bars", size, cross))
 }
 
 /// Builder convenience: the shared Ghost/Xl Cancel button with the Dioxus X glyph.
