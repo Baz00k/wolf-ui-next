@@ -1,5 +1,6 @@
-//! What the app does on the wire and on screen while nobody touches it, against a stand-in Wolf
-//! ([`crate::mock_wolf`]): the one event listener, idle refreshes, and redraws.
+//! What the app does on the wire and on screen against a stand-in Wolf ([`crate::mock_wolf`]):
+//! the one event listener, idle refreshes and redraws, cached data on Back, and what a dropped
+//! event stream resyncs.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -28,26 +29,9 @@ fn views() -> usize {
 }
 
 /// The production app (poll hook, services on ready) talking to `wolf`, as session 4242 with
-/// every settings permission.
+/// every settings permission, once its profiles have loaded.
 fn app(wolf: &MockWolf) -> Runtime<State> {
-    let client = wolf.client();
-    let app = crate::app(AppSpec {
-        view: counting_view,
-        ..crate::spec((1280.0, 720.0), State::default)
-    });
-    let handle = app.handle();
-    let mut rt = app
-        .on_ready(move |_| {
-            let api = Api::with_client(handle.clone(), client.clone());
-            handle.update(move |s, tx| {
-                tx.instant();
-                s.api = Some(api);
-                crate::domain::on_services_started(s);
-                s.domain.session_id = Ok(SESSION_ID.to_string());
-                s.domain.permissions = crate::permissions::Permissions::all();
-            });
-        })
-        .headless_runtime_with_on_ready((1280.0, 720.0), Env::new(true, 1.0));
+    let mut rt = boot(wolf);
     assert!(
         pump(&mut rt, |s| s.domain.profiles_ready().is_some()),
         "profiles load from the stand-in Wolf"
@@ -57,6 +41,47 @@ fn app(wolf: &MockWolf) -> Runtime<State> {
         "the event stream opens"
     );
     rt
+}
+
+/// [`app`] without waiting for anything.
+fn boot(wolf: &MockWolf) -> Runtime<State> {
+    let client = wolf.client();
+    let app = crate::app(AppSpec {
+        view: counting_view,
+        ..crate::spec((1280.0, 720.0), State::default)
+    });
+    let handle = app.handle();
+    app.on_ready(move |_| {
+        let api = Api::with_client(handle.clone(), client.clone());
+        handle.update(move |s, tx| {
+            tx.instant();
+            s.api = Some(api);
+            crate::domain::on_services_started(s);
+            s.domain.session_id = Ok(SESSION_ID.to_string());
+            s.domain.permissions = crate::permissions::Permissions::all();
+        });
+    })
+    .headless_runtime_with_on_ready((1280.0, 720.0), Env::new(true, 1.0))
+}
+
+fn focused(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
+}
+
+/// Whether any element on screen has a key starting with `prefix`.
+fn shows(rt: &Runtime<State>, prefix: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref().is_some_and(|key| key.starts_with(prefix)))
+}
+
+fn alices_apps() -> Screen {
+    Screen::ProfileApps {
+        profile_id: ALICE.to_string(),
+    }
 }
 
 /// Run short frames (1 ms of frame clock each) until `ready`, for up to five seconds of real
@@ -171,13 +196,12 @@ fn an_unchanged_refresh_does_not_rebuild_the_view() {
     let requests_before = wolf.count("GET /api/v1/profiles");
 
     rt.update(|s, _| {
-        s.apps.poll_in_flight = true;
         assert!(crate::domain::apps::refresh_apps(s, ALICE));
     });
     rt.frame(0.001);
     let views_after_update = views();
     assert!(
-        pump(&mut rt, |s| !s.apps.poll_in_flight),
+        pump(&mut rt, |s| !s.domain.apps_in_flight(ALICE)),
         "the refresh lands"
     );
     assert_eq!(wolf.count("GET /api/v1/profiles"), requests_before + 1);
@@ -277,4 +301,210 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
         wolf.log()
     );
     assert_eq!(wolf.event_streams(), 1);
+}
+
+/// Back to Profiles and back into a library already on screen once: the cached data draws in the
+/// very next frame (no skeleton, focus on the card the player left), and the quiet refresh behind
+/// it never stacks a second request while one is out, however often the player goes back and
+/// forth or the refresh timer comes due.
+#[test]
+fn back_and_re_entry_show_cached_data_and_refresh_without_stacking() {
+    let wolf = MockWolf::start();
+    let mut rt = app(&wolf);
+    settle(&mut rt);
+    let alice_card = format!("profiles/card/{ALICE}");
+    assert_eq!(focused(&rt).as_deref(), Some(alice_card.as_str()));
+    navigate(&mut rt, alices_apps());
+    assert!(pump(&mut rt, apps_ready));
+    settle(&mut rt);
+
+    // Wolf stops answering: every refresh from here on stays in flight.
+    wolf.hold();
+    let before = wolf.count("GET /api/v1/profiles");
+
+    navigate(&mut rt, Screen::Profiles);
+    rt.frame(0.001);
+    assert!(
+        rt.state.domain.profiles_ready().is_some(),
+        "Back keeps the loaded list"
+    );
+    assert!(!shows(&rt, "persona-skeleton/"), "no loading frame on Back");
+    assert!(rt.find(&alice_card).is_some(), "the cards draw at once");
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(alice_card.as_str()),
+        "focus is back on the card the player left"
+    );
+
+    navigate(&mut rt, alices_apps());
+    rt.frame(0.001);
+    assert!(apps_ready(&rt.state), "re-entry keeps the loaded library");
+    assert!(
+        !shows(&rt, "apps/skeleton/"),
+        "no loading frame on re-entry"
+    );
+    assert!(shows(&rt, "apps/card/"), "the cards draw at once");
+
+    // Back and forth again, then the refresh timer comes due, all while both requests are out.
+    navigate(&mut rt, Screen::Profiles);
+    rt.frame(0.001);
+    navigate(&mut rt, alices_apps());
+    rt.frame(0.001);
+    rt.frame(crate::screens::apps::ACTIVE_POLL_DELAY.as_secs_f64() + 1.0);
+    rt.frame(0.001);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        wolf.count("GET /api/v1/profiles") - before,
+        2,
+        "one profiles reload and one library refresh, never a second of either: {:?}",
+        wolf.log()
+    );
+
+    wolf.release();
+    assert!(wolf.wait(|| wolf.count("GET /api/v1/docker") > 0));
+    settle(&mut rt);
+    std::thread::sleep(Duration::from_millis(100));
+    settle(&mut rt);
+    assert!(apps_ready(&rt.state));
+    assert!(shows(&rt, "apps/card/"));
+}
+
+/// Another profile's library landing says nothing about this one's refresh: the timer must not
+/// start a second request for the library on screen while its own is still out.
+#[test]
+fn another_profiles_response_does_not_unblock_this_librarys_refresh() {
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    wolf.hold();
+    let before = wolf.count("GET /api/v1/profiles");
+    let poll = crate::screens::apps::ACTIVE_POLL_DELAY.as_secs_f64() + 1.0;
+
+    rt.frame(poll);
+    assert!(wolf.wait(|| wolf.count("GET /api/v1/profiles") == before + 1));
+    rt.update(|s, tx| {
+        crate::state::react(
+            s,
+            tx,
+            crate::domain::Outcome::AppsLoaded {
+                profile_id: crate::dev::fixtures::STRESS_PROFILE_ID.to_string(),
+                first: false,
+                changed: false,
+            },
+        );
+    });
+    rt.frame(poll);
+    rt.frame(0.001);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        wolf.count("GET /api/v1/profiles"),
+        before + 1,
+        "{:?}",
+        wolf.log()
+    );
+    wolf.release();
+}
+
+/// Wolf answering the profile list with `success: false` is a failure the player can retry from
+/// the root screen, with Retry focused, like the apps screen's.
+#[test]
+fn an_unsuccessful_profiles_response_offers_a_focused_retry() {
+    let wolf = MockWolf::start();
+    wolf.set_profiles(r#"{"success":false,"profiles":[]}"#);
+    let mut rt = boot(&wolf);
+    let retry = crate::screens::profiles::RETRY_KEY;
+    let mut offered = false;
+    for _ in 0..1000 {
+        rt.frame(0.001);
+        if shows(&rt, retry) {
+            offered = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(offered, "the failure offers Retry");
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some(retry), "Retry takes focus");
+
+    wolf.set_profiles(crate::dev::fixtures::PROFILES_JSON);
+    rt.update(|s, tx| {
+        crate::input::dispatch(s, tx, crate::input::Action::Confirm);
+    });
+    let alice_card = format!("profiles/card/{ALICE}");
+    assert!(pump(&mut rt, |s| s.domain.profiles_ready().is_some()));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some(alice_card.as_str()));
+}
+
+/// Events sent while the stream was down are lost. When it reconnects, the lobby lists are
+/// fetched again: a lobby created meanwhile shows on Profiles and marks its game as playing, and
+/// a lobby this session streams is followed again.
+#[test]
+fn a_reconnected_event_stream_resyncs_the_lobbies() {
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    let revision = rt.state.domain.apps_revision;
+    let mut lobbies = crate::dev::fixtures::lobbies();
+    lobbies[0].connected_sessions.push(SESSION_ID.to_string());
+    wolf.set_lobbies(&serde_json::json!({ "success": true, "lobbies": lobbies }).to_string());
+
+    wolf.end_event_streams();
+    assert!(
+        wolf.wait(|| wolf.event_streams() == 2),
+        "the stream reconnects"
+    );
+    assert!(
+        pump(&mut rt, |s| s
+            .domain
+            .lobbies
+            .iter()
+            .any(|lobby| lobby.id == "fixture-lobby-coop")),
+        "the lobby created while disconnected shows: {:?}",
+        wolf.log()
+    );
+    assert!(
+        rt.state
+            .domain
+            .apps_ready(ALICE)
+            .is_some_and(|data| data.lobbies.len() == 2),
+        "the loaded library hears about it too"
+    );
+    assert_ne!(rt.state.domain.apps_revision, revision, "its cards rebuild");
+    assert_eq!(
+        rt.state.domain.joined_lobby.as_deref(),
+        Some("fixture-lobby-coop"),
+        "this session streams that lobby"
+    );
+}
+
+/// The settings page lists pair requests; one that arrived while the stream was down is listed
+/// once it reconnects.
+#[test]
+fn a_reconnected_event_stream_resyncs_pair_requests_on_settings() {
+    let wolf = MockWolf::start();
+    let mut rt = app(&wolf);
+    navigate(&mut rt, Screen::Settings);
+    assert!(pump(&mut rt, |s| {
+        s.domain.pairing.requests.data.ready().is_some()
+    }));
+    wolf.set_pending(
+        r#"{"success":true,"requests":[{"client_ip":"192.168.1.77","pair_secret":"s"}]}"#,
+    );
+
+    wolf.end_event_streams();
+    assert!(
+        wolf.wait(|| wolf.event_streams() == 2),
+        "the stream reconnects"
+    );
+    assert!(
+        pump(&mut rt, |s| {
+            s.domain
+                .pairing
+                .requests
+                .data
+                .ready()
+                .is_some_and(|requests| requests.iter().any(|r| r.client_ip == "192.168.1.77"))
+        }),
+        "the missed request is listed: {:?}",
+        wolf.log()
+    );
 }

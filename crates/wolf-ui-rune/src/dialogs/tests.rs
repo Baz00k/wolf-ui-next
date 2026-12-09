@@ -944,7 +944,7 @@ fn backing_out_of_protect_lobby_falls_back_to_the_first_enabled_action() {
         s.domain
             .profile_apps
             .get_mut(fixtures::ALICE_PROFILE_ID)
-            .and_then(crate::domain::Loadable::ready_mut)
+            .and_then(|remote| remote.data.ready_mut())
             .expect("alice's apps")
             .lobbies
             .push(lobby);
@@ -1019,7 +1019,9 @@ fn the_dialog_card_is_the_library_card() {
     let s = fixture_state();
     let mut checked = 0;
     for (profile_id, apps) in &s.domain.profile_apps {
-        let Some(data) = apps.ready() else { continue };
+        let Some(data) = apps.data.ready() else {
+            continue;
+        };
         for card in crate::dev::fixtures::app_cards(data, profile_id, AppFilter::Alphabetical) {
             assert_eq!(app_card(&s, profile_id, &card.id).as_ref(), Some(&card));
             checked += 1;

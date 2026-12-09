@@ -197,8 +197,8 @@ pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
 
 /// Profiles screen data only.
 pub fn fill_profiles(s: &mut State) {
-    s.domain.profiles.set_ready(ProfilesData {
-        response: profiles(),
+    s.domain.profiles.data.set_ready(ProfilesData {
+        profiles: profiles().profiles,
     });
     s.domain.lobbies = multi_user_lobbies(lobbies());
 }
@@ -207,7 +207,7 @@ pub fn fill_profiles(s: &mut State) {
 pub fn fill_apps(s: &mut State, profile_id: &str) {
     s.domain.profile_apps.insert(
         profile_id.to_string(),
-        Loadable::Ready(apps_data(profile_id)),
+        Loadable::Ready(apps_data(profile_id)).into(),
     );
 }
 
@@ -246,7 +246,6 @@ pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<Ap
         data.apps.clone(),
         &data.lobbies,
         &data.images,
-        &HashMap::new(),
         filter,
     )
 }
@@ -321,7 +320,7 @@ mod tests {
         let mut s = State::default();
         fill(&mut s);
 
-        assert!(s.domain.profiles.is_ready());
+        assert!(s.domain.profiles.data.is_ready());
         assert_eq!(
             s.domain.lobbies.len(),
             1,

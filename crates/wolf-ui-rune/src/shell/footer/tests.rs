@@ -176,7 +176,7 @@ fn a_failed_end_session_promises_retry_and_error_retries_promise_select() {
     rt.update(|s, _tx| {
         s.domain.profile_apps.insert(
             crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
-            crate::domain::Loadable::Failed("Apps unavailable".to_owned()),
+            crate::domain::Loadable::Failed("Apps unavailable".to_owned()).into(),
         );
     });
     settle(&mut rt);

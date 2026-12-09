@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use wolf_api::types::Runner;
 
-use crate::domain::Loadable;
 use crate::domain::apps::{AppFilter, AppsData};
+use crate::domain::{Loadable, Remote};
 use crate::state::State;
 
 use super::fixtures::{app_cards, fill};
@@ -46,7 +46,7 @@ fn dump_lines(s: &State) -> Vec<String> {
     let mut lines = Vec::new();
     lines.push(format!(
         "wolf-ui-rune fixtures  profiles={}  settings={}  autoupdate={}",
-        loadable_state(&s.domain.profiles),
+        loadable_state(&s.domain.profiles.data),
         s.domain.permissions.names(),
         if s.domain.auto_update_enabled {
             "on"
@@ -55,7 +55,7 @@ fn dump_lines(s: &State) -> Vec<String> {
         },
     ));
 
-    match s.domain.profiles.ready() {
+    match s.domain.profiles.data.ready() {
         Some(data) => {
             lines.push(format!(
                 "profiles ready: {} profiles",
@@ -77,7 +77,10 @@ fn dump_lines(s: &State) -> Vec<String> {
                 ));
             }
         }
-        None => lines.push(format!("profiles: {}", loadable_state(&s.domain.profiles))),
+        None => lines.push(format!(
+            "profiles: {}",
+            loadable_state(&s.domain.profiles.data)
+        )),
     }
 
     let multi_user = s
@@ -103,7 +106,8 @@ fn dump_lines(s: &State) -> Vec<String> {
         ));
     }
 
-    for (profile_id, loadable) in sorted_app_profiles(&s.domain.profile_apps) {
+    for (profile_id, remote) in sorted_app_profiles(&s.domain.profile_apps) {
+        let loadable = &remote.data;
         let Some(data) = loadable.ready() else {
             lines.push(format!("apps {profile_id}: {}", loadable_state(loadable)));
             continue;
@@ -187,8 +191,8 @@ fn loadable_state<T>(loadable: &Loadable<T>) -> &'static str {
 }
 
 fn sorted_app_profiles(
-    apps: &HashMap<String, Loadable<AppsData>>,
-) -> Vec<(&String, &Loadable<AppsData>)> {
+    apps: &HashMap<String, Remote<AppsData>>,
+) -> Vec<(&String, &Remote<AppsData>)> {
     let mut entries = apps.iter().collect::<Vec<_>>();
     entries.sort_by_key(|(profile_id, _)| profile_id.as_str());
     entries
@@ -226,13 +230,13 @@ mod tests {
     #[test]
     fn dump_lines_render_loading_and_failed_states() {
         let mut s = State::default();
-        s.domain.profiles = Loadable::Loading;
+        s.domain.profiles.data = Loadable::Loading;
         let dump = dump_lines(&s).join("\n");
         assert!(dump.contains("profiles=loading"), "{dump}");
         assert!(dump.contains("profiles: loading"), "{dump}");
 
         let mut s = State::default();
-        s.domain.profiles = Loadable::Failed("Wolf is offline.".to_string());
+        s.domain.profiles.data = Loadable::Failed("Wolf is offline.".to_string());
         let dump = dump_lines(&s).join("\n");
         assert!(dump.contains("profiles=failed"), "{dump}");
     }

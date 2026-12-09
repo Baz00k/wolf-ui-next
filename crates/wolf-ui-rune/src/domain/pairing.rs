@@ -9,8 +9,8 @@
 //!
 //! Every entry point takes a [`PairingGrant`]: nothing here runs unless the admin enabled
 //! `pairing`. Nothing polls while idle. The list loads when the settings page opens, again when
-//! Wolf's event stream says a client asked to pair (`PairSignal`) while the page is open, and
-//! after each attempt.
+//! Wolf's event stream says a client asked to pair (`PairSignal`) or reconnects while the page is
+//! open, and after each attempt.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -95,8 +95,8 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
     );
 }
 
-/// Wolf's event stream says a client asked to pair: refresh the list if the page shows it.
-/// Returns whether that changed what is on screen (an empty or failed list now shows loading;
+/// Wolf's event stream says a client asked to pair (or reconnected, and may have missed one):
+/// refresh the list if the page shows it. Returns whether that changed what is on screen (an empty or failed list now shows loading;
 /// listed rows stay while the refresh runs).
 pub fn on_pair_requested(s: &mut State) -> bool {
     if s.screen != Screen::Settings {

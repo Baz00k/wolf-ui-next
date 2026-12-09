@@ -116,6 +116,45 @@ fn pressing_a_pin_profile_opens_the_pin_dialog() {
     );
 }
 
+/// Wolf sends `"pin": []` for a profile whose PIN was cleared. That is no PIN: no badge, no gate,
+/// and nothing to match when stopping its lobbies.
+#[test]
+fn an_empty_pin_is_no_pin() {
+    let mut s = fixture_state();
+    let pin_badges = |rt: &Runtime<State>| {
+        rt.elements()
+            .iter()
+            .filter(|e| e.key.as_deref() == Some("pin-badge"))
+            .count()
+    };
+    let with_pin = {
+        let mut rt = Runtime::new(fixture_state(), view, (1280.0, 720.0), Env::new(true, 1.0));
+        settle(&mut rt);
+        pin_badges(&rt)
+    };
+    s.domain
+        .profiles
+        .data
+        .ready_mut()
+        .and_then(|data| data.profiles.iter_mut().find(|p| p.id == "bob"))
+        .expect("bob is a fixture profile")
+        .pin = Some(Vec::new());
+    assert_eq!(s.domain.profile_pin("bob"), None);
+    let mut rt = Runtime::new(s, view, (1280.0, 720.0), Env::new(true, 1.0));
+    settle(&mut rt);
+    assert_eq!(pin_badges(&rt), with_pin - 1, "bob has no PIN badge");
+
+    rt.click("profiles/card/bob");
+
+    assert_eq!(rt.state.dialogs.open, None, "no PIN gate");
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: "bob".to_string()
+        }
+    );
+}
+
 #[test]
 fn the_connected_players_badge_leads_with_the_group_icon() {
     let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
@@ -204,7 +243,7 @@ fn retry_from_the_error_state_starts_a_new_load() {
         crate::dev::fixtures::fill(s);
         s.images.fixtures = true;
         s.screen = Screen::Profiles;
-        s.domain.profiles.set_failed("offline (test)");
+        s.domain.profiles.data.set_failed("offline (test)");
         s.api = Some(crate::api::Api::start(handle.clone()));
     });
     settle(&mut rt);
@@ -218,7 +257,7 @@ fn retry_from_the_error_state_starts_a_new_load() {
     // The retry went through `domain::load_profiles`: either it is in flight or the
     // (offline) request already came back as the domain's own load error. Both prove the
     // domain was called; the seeded test message is gone.
-    match &rt.state.domain.profiles {
+    match &rt.state.domain.profiles.data {
         Loadable::Loading => {}
         Loadable::Failed(message) => {
             assert_eq!(message, crate::domain::profiles::PROFILES_LOAD_ERROR);
@@ -233,7 +272,7 @@ fn empty_profile_list_shows_the_info_alert() {
         screen: Screen::Profiles,
         ..Default::default()
     };
-    s.domain.profiles.set_ready(ProfilesData::default());
+    s.domain.profiles.data.set_ready(ProfilesData::default());
     let mut rt = Runtime::new(s, view, (1280.0, 720.0), Env::new(true, 1.0));
     settle(&mut rt);
 
@@ -466,15 +505,15 @@ fn the_skeleton_pulse_stops_when_profiles_arrive() {
     let mut s = State::default();
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    s.domain.profiles.set_loading();
+    s.domain.profiles.data.set_loading();
     let mut rt = Runtime::new(s, view, (1920.0, 1080.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.animating, "the skeleton card pulses while loading");
     assert!(rt.frame(1.0), "a pulsing skeleton draws a frame");
 
     rt.update(|s, _tx| {
-        s.domain.profiles.set_ready(ProfilesData {
-            response: crate::dev::fixtures::profiles(),
+        s.domain.profiles.data.set_ready(ProfilesData {
+            profiles: crate::dev::fixtures::profiles().profiles,
         });
         s.domain.lobbies.clear();
     });

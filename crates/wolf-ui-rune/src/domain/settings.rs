@@ -52,9 +52,11 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
         "Update settings could not inspect the configured Wolf UI Docker image.".to_string()
     })?;
 
+    let (repository, version) = split_image(&image);
+    let repository = repository.to_string();
     Ok(WolfUiImageState {
-        version: image_version(&image),
-        repository: image_repository(&image),
+        version,
+        repository,
         source: image,
         installed,
     })
@@ -165,27 +167,27 @@ fn docker_runner(app: &App) -> Option<&AppDocker> {
     }
 }
 
-fn image_version(image: &str) -> String {
-    let tag_index = image.rfind(':');
-    let slash_index = image.rfind('/');
-
-    match tag_index {
-        Some(tag_index) if slash_index.is_none_or(|slash_index| tag_index > slash_index) => {
-            image[tag_index + 1..].to_string()
+/// `repository[:tag][@digest]` split into the repository and what the settings page shows as the
+/// version: the tag, else the digest shortened like Docker's short ids, else `latest`. A
+/// registry port (`localhost:5000/...`) is not a tag: a tag comes after the last `/`.
+fn split_image(image: &str) -> (&str, String) {
+    let (name, digest) = match image.split_once('@') {
+        Some((name, digest)) => (name, Some(digest)),
+        None => (image, None),
+    };
+    let tag_at = name
+        .rfind(':')
+        .filter(|&colon| name.rfind('/').is_none_or(|slash| colon > slash));
+    match (tag_at, digest) {
+        (Some(colon), _) => (&name[..colon], name[colon + 1..].to_string()),
+        (None, Some(digest)) => {
+            let short = match digest.split_once(':') {
+                Some((algorithm, hex)) => format!("{algorithm}:{}", hex.get(..12).unwrap_or(hex)),
+                None => digest.to_string(),
+            };
+            (name, short)
         }
-        _ => "latest".to_string(),
-    }
-}
-
-fn image_repository(image: &str) -> String {
-    let tag_index = image.rfind(':');
-    let slash_index = image.rfind('/');
-
-    match tag_index {
-        Some(tag_index) if slash_index.is_none_or(|slash_index| tag_index > slash_index) => {
-            image[..tag_index].to_string()
-        }
-        _ => image.to_string(),
+        (None, None) => (name, "latest".to_string()),
     }
 }
 
@@ -234,28 +236,39 @@ mod tests {
     }
 
     #[test]
-    fn extracts_tag_without_treating_registry_port_as_version() {
+    fn splits_the_tag_without_treating_a_registry_port_as_one() {
+        let split = |image| {
+            let (repository, version) = split_image(image);
+            (repository.to_string(), version)
+        };
+        let pair = |repository: &str, version: &str| (repository.to_string(), version.to_string());
         assert_eq!(
-            image_version("ghcr.io/games-on-whales/wolf-ui:main"),
-            "main"
+            split("ghcr.io/games-on-whales/wolf-ui:main"),
+            pair("ghcr.io/games-on-whales/wolf-ui", "main")
         );
-        assert_eq!(image_version("localhost:5000/wolf-ui"), "latest");
-        assert_eq!(image_version("localhost:5000/wolf-ui:dev"), "dev");
+        assert_eq!(
+            split("localhost:5000/wolf-ui"),
+            pair("localhost:5000/wolf-ui", "latest")
+        );
+        assert_eq!(
+            split("localhost:5000/wolf-ui:dev"),
+            pair("localhost:5000/wolf-ui", "dev")
+        );
     }
 
     #[test]
-    fn extracts_repository_without_treating_registry_port_as_tag() {
+    fn digest_references_keep_their_repository_and_show_a_short_digest() {
+        let digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         assert_eq!(
-            image_repository("ghcr.io/games-on-whales/wolf-ui:main"),
-            "ghcr.io/games-on-whales/wolf-ui"
+            split_image(&format!("ghcr.io/games-on-whales/wolf-ui@{digest}")),
+            (
+                "ghcr.io/games-on-whales/wolf-ui",
+                "sha256:0123456789ab".to_string()
+            )
         );
         assert_eq!(
-            image_repository("localhost:5000/wolf-ui"),
-            "localhost:5000/wolf-ui"
-        );
-        assert_eq!(
-            image_repository("localhost:5000/wolf-ui:dev"),
-            "localhost:5000/wolf-ui"
+            split_image(&format!("localhost:5000/wolf-ui:main@{digest}")),
+            ("localhost:5000/wolf-ui", "main".to_string())
         );
     }
 

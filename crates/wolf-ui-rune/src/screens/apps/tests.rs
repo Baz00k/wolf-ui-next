@@ -369,9 +369,10 @@ fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
         profile_id: fixtures::STRESS_PROFILE_ID.to_owned(),
     };
     s.apps.filter = filter;
-    s.domain
-        .profile_apps
-        .insert(fixtures::STRESS_PROFILE_ID.to_owned(), Loadable::Loading);
+    s.domain.profile_apps.insert(
+        fixtures::STRESS_PROFILE_ID.to_owned(),
+        Loadable::Loading.into(),
+    );
     s.domain.pulls = crate::domain::ImagePullsState::default();
     let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
     settle(&mut rt);
@@ -382,7 +383,7 @@ fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
     rt.update(move |s, tx| {
         s.domain
             .profile_apps
-            .insert(profile.clone(), Loadable::Ready(data));
+            .insert(profile.clone(), Loadable::Ready(data).into());
         focus_after_load(s, tx, &profile);
     });
     settle(&mut rt);
@@ -590,9 +591,10 @@ fn the_loading_pulse_stops_when_the_library_arrives() {
     s.screen = Screen::ProfileApps {
         profile_id: profile_id.to_owned(),
     };
-    s.domain
-        .profile_apps
-        .insert(profile_id.to_owned(), crate::domain::Loadable::Loading);
+    s.domain.profile_apps.insert(
+        profile_id.to_owned(),
+        crate::domain::Loadable::Loading.into(),
+    );
     let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.animating, "the skeleton pulses while loading");
@@ -601,7 +603,7 @@ fn the_loading_pulse_stops_when_the_library_arrives() {
     rt.update(|s, _tx| {
         s.domain.profile_apps.insert(
             profile_id.to_owned(),
-            crate::domain::Loadable::Ready(fixtures::apps_data(profile_id)),
+            crate::domain::Loadable::Ready(fixtures::apps_data(profile_id)).into(),
         );
     });
     // Rune cools a removed loop over ~0.24 s, then the loaded screen is idle.

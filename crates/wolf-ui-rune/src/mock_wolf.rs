@@ -6,7 +6,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -17,21 +17,32 @@ struct Shared {
     streams: Vec<TcpStream>,
     /// The `/api/v1/pair/pending` body.
     pending: String,
+    /// The `/api/v1/profiles` body.
+    profiles: String,
+    /// The `/api/v1/lobbies` body.
+    lobbies: String,
+    /// While set, requests are logged on arrival but not answered ([`MockWolf::hold`]).
+    held: bool,
 }
 
 pub struct MockWolf {
     addr: std::net::SocketAddr,
-    shared: Arc<Mutex<Shared>>,
+    shared: Arc<(Mutex<Shared>, Condvar)>,
 }
 
 impl MockWolf {
     pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock Wolf");
         let addr = listener.local_addr().expect("mock Wolf address");
-        let shared = Arc::new(Mutex::new(Shared {
-            pending: r#"{"success":true,"requests":[]}"#.to_string(),
-            ..Shared::default()
-        }));
+        let shared = Arc::new((
+            Mutex::new(Shared {
+                pending: r#"{"success":true,"requests":[]}"#.to_string(),
+                profiles: crate::dev::fixtures::PROFILES_JSON.to_string(),
+                lobbies: r#"{"success":true,"lobbies":[]}"#.to_string(),
+                ..Shared::default()
+            }),
+            Condvar::new(),
+        ));
         let accept = shared.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -66,32 +77,62 @@ impl MockWolf {
         (listener, client)
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.0.lock().unwrap()
+    }
+
     /// Requests so far whose `METHOD /path` starts with `prefix`.
     pub fn count(&self, prefix: &str) -> usize {
-        let shared = self.shared.lock().unwrap();
+        let shared = self.lock();
         shared.log.iter().filter(|r| r.starts_with(prefix)).count()
     }
 
     pub fn log(&self) -> Vec<String> {
-        self.shared.lock().unwrap().log.clone()
+        self.lock().log.clone()
     }
 
     /// Event-stream connections opened so far.
     pub fn event_streams(&self) -> usize {
-        self.shared.lock().unwrap().streams.len()
+        self.lock().streams.len()
     }
 
     pub fn set_pending(&self, body: &str) {
-        self.shared.lock().unwrap().pending = body.to_string();
+        self.lock().pending = body.to_string();
+    }
+
+    pub fn set_profiles(&self, body: &str) {
+        self.lock().profiles = body.to_string();
+    }
+
+    pub fn set_lobbies(&self, body: &str) {
+        self.lock().lobbies = body.to_string();
+    }
+
+    /// Stop answering: requests are still logged as they arrive, so a test can count what the
+    /// app sends while earlier requests are in flight. [`MockWolf::release`] answers them all.
+    pub fn hold(&self) {
+        self.lock().held = true;
+    }
+
+    pub fn release(&self) {
+        self.lock().held = false;
+        self.shared.1.notify_all();
     }
 
     /// Send one event to every open event stream.
     pub fn push_event(&self, event: &str, data: &str) {
         let frame = format!("event: {event}\ndata: {data}\n\n");
-        let mut shared = self.shared.lock().unwrap();
+        let mut shared = self.lock();
         for stream in &mut shared.streams {
             let _ = stream.write_all(frame.as_bytes());
             let _ = stream.flush();
+        }
+    }
+
+    /// End every open event stream, as a Wolf restart does. The app reconnects on its own.
+    pub fn end_event_streams(&self) {
+        for stream in &self.lock().streams {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 
@@ -108,7 +149,8 @@ impl MockWolf {
     }
 }
 
-fn serve(stream: TcpStream, shared: &Mutex<Shared>) {
+fn serve(stream: TcpStream, shared: &(Mutex<Shared>, Condvar)) {
+    let (shared, answer) = shared;
     let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
@@ -145,9 +187,12 @@ fn serve(stream: TcpStream, shared: &Mutex<Shared>) {
         shared_guard.streams.push(stream);
         return;
     }
+    while shared_guard.held {
+        shared_guard = answer.wait(shared_guard).unwrap();
+    }
     let (status, body) = match path {
-        "/api/v1/profiles" => ("200 OK", crate::dev::fixtures::PROFILES_JSON.to_string()),
-        "/api/v1/lobbies" => ("200 OK", r#"{"success":true,"lobbies":[]}"#.to_string()),
+        "/api/v1/profiles" => ("200 OK", shared_guard.profiles.clone()),
+        "/api/v1/lobbies" => ("200 OK", shared_guard.lobbies.clone()),
         "/api/v1/sessions" => ("200 OK", r#"{"success":true,"sessions":[]}"#.to_string()),
         "/api/v1/clients" => ("200 OK", r#"{"success":true,"clients":[]}"#.to_string()),
         "/api/v1/pair/pending" => ("200 OK", shared_guard.pending.clone()),

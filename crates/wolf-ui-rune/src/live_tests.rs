@@ -97,7 +97,7 @@ fn live_wolf_refreshes_the_apps_screen_on_the_timer() {
     // next interval and draws nothing because the data has not changed yet.
     let drew = rt.frame(first_due - now + 0.05);
     let second_due = rt.state.apps.poll_due.expect("the timer re-arms");
-    let in_flight = rt.state.apps.poll_in_flight;
+    let in_flight = rt.state.domain.apps_in_flight(&profile_id);
     println!(
         "live poll: apps timer {first_due:.2} -> {second_due:.2}; refresh in flight={in_flight}; drew={drew}"
     );
@@ -111,7 +111,9 @@ fn live_wolf_refreshes_the_apps_screen_on_the_timer() {
     );
 
     let started = std::time::Instant::now();
-    while rt.state.apps.poll_in_flight && started.elapsed() < std::time::Duration::from_secs(5) {
+    while rt.state.domain.apps_in_flight(&profile_id)
+        && started.elapsed() < std::time::Duration::from_secs(5)
+    {
         std::thread::sleep(std::time::Duration::from_millis(25));
         rt.frame(1.0 / 60.0);
     }
@@ -121,7 +123,10 @@ fn live_wolf_refreshes_the_apps_screen_on_the_timer() {
         rt.state.domain.apps_revision,
         rt.state.domain.apps_ready(&profile_id).is_some()
     );
-    assert!(!rt.state.apps.poll_in_flight, "the live refresh landed");
+    assert!(
+        !rt.state.domain.apps_in_flight(&profile_id),
+        "the live refresh landed"
+    );
     assert!(
         rt.state.domain.apps_ready(&profile_id).is_some(),
         "the live refresh kept the library loaded"

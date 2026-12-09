@@ -25,7 +25,6 @@
 //! Nothing here polls or redraws while idle: all animation is Rune motion on state changes.
 
 use std::cell::{Ref, RefCell};
-use std::collections::HashMap;
 use std::time::Duration;
 
 use rune::{Cx, El, ScrollSpec, Tx, WakeKey, col, el, row, text};
@@ -83,8 +82,6 @@ pub struct AppsState {
     /// so leaving it cannot leave a timer running. While nobody can see the screen it stays set
     /// with no wake armed: coming back past it means the library is stale.
     pub poll_due: Option<f64>,
-    /// A timed refresh is in flight; the next tick must not stack another request.
-    pub poll_in_flight: bool,
     /// View models for the loaded library, reused across focus/pointer commits.
     cards: RefCell<Option<CardCache>>,
 }
@@ -166,7 +163,6 @@ pub fn on_apps_loaded(
     first: bool,
     changed: bool,
 ) -> bool {
-    s.apps.poll_in_flight = false;
     if !changed {
         // An identical library: no focus work, no rebuild.
         return false;
@@ -188,7 +184,6 @@ pub fn on_apps_loaded(
 pub fn prepare_entry(s: &mut State) {
     s.apps.filter = AppFilter::Available;
     s.apps.poll_due = None;
-    s.apps.poll_in_flight = false;
     s.apps.cards.borrow_mut().take();
     crate::focus::forget_screen(s);
 }
@@ -233,9 +228,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             tx.wake_at_key(POLL_WAKE, due);
         }
         Some(_) => {
-            if !s.apps.poll_in_flight && crate::domain::apps::refresh_apps(s, &profile_id) {
-                s.apps.poll_in_flight = true;
-            }
+            // Never stacks: a load or refresh of this library already out is the refresh.
+            crate::domain::apps::refresh_apps(s, &profile_id);
             schedule_poll(s, clock, tx);
         }
     }
@@ -511,7 +505,9 @@ fn error_body(profile_id: &str, message: String) -> El {
         // Retry keeps `Button`'s default `action_label`.
         .confirm(Confirm::Verb("Select"))
         .size(ButtonSize::Lg)
-        .on_press(move |s: &mut State| crate::domain::load_apps(s, &profile));
+        .on_press(move |s: &mut State| {
+            crate::domain::load_apps(s, &profile);
+        });
     centered(ui::status_alert(
         Some("Apps unavailable".to_owned()),
         message,
@@ -577,7 +573,6 @@ pub(crate) fn cards_for<'a>(
             data.apps.clone(),
             &data.lobbies,
             &images,
-            &HashMap::new(),
             s.apps.filter,
         );
         *s.apps.cards.borrow_mut() = Some(CardCache {
