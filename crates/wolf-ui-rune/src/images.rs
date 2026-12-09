@@ -1719,7 +1719,7 @@ mod tests {
         });
         let handle = app.handle();
         let mut rt = app
-            .on_ready(move |_| crate::state::start_services(handle.clone()))
+            .on_ready(crate::state::on_ready(handle))
             .headless_runtime_with_on_ready((400.0, 600.0), rune::Env::new(true, 1.0));
         rt.frame(0.0); // frame 1: services start after it (on_ready -> Api)
         let mut t = 0.0;

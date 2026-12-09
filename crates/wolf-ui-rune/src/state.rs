@@ -67,8 +67,16 @@ pub fn initial_state(handle: AppHandle<State>) -> State {
     state
 }
 
+/// The app's `on_ready` hook: start the services once. Rune runs `on_ready` once per native
+/// window creation, so a window created again (a compositor restart, a display change) would
+/// otherwise start a second Wolf API runtime, gamepad reader, key-repeat worker and audio thread.
+pub fn on_ready(handle: AppHandle<State>) -> impl FnMut(&rune::WindowHandle) + 'static {
+    let once = std::sync::Once::new();
+    move |_| once.call_once(|| start_services(handle.clone()))
+}
+
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
-pub fn start_services(handle: AppHandle<State>) {
+fn start_services(handle: AppHandle<State>) {
     crate::startup_trace::mark("app.on_ready");
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {

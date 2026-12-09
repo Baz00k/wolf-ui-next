@@ -67,7 +67,7 @@ fn main() {
         // Network, gamepad and audio start after the first frame; headless runs skip this.
         .on_key_capture(input::on_key_capture)
         .on_key_up_capture(input::on_key_up_capture)
-        .on_ready(move |_| state::start_services(services.clone()))
+        .on_ready(state::on_ready(services))
         .run();
 }
 
