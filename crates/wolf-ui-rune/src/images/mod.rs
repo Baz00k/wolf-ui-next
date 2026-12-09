@@ -79,6 +79,13 @@ const FALLBACK_FILL: Color = Color {
     a: 0.07,
 };
 
+/// A cached grayscale + dim copy, tagged with the source decode it was made from so a later
+/// decode of the same path is recognised as a different source.
+struct Dimmed {
+    signature: (u64, u64),
+    pixels: rune::Pixels,
+}
+
 /// One icon path's cache entry.
 enum Entry {
     /// Bytes are in the decoder (or decoded). `px` is the target device-pixel size the image was
@@ -113,8 +120,12 @@ pub struct ImagesState {
     /// turned off). Never used in fixture mode.
     disk: OnceCell<Option<Arc<DiskCache>>>,
     /// Grayscale + dim variants for app cards whose image is not installed. One entry per source
-    /// image signature: a focus rebuild must never rescan the pixels.
-    dimmed: RefCell<HashMap<(u64, u64), rune::Pixels>>,
+    /// path and decode (the stored signature tells them apart): a focus rebuild reuses it, and a
+    /// re-decode of the same path replaces it instead of leaking the old copy.
+    dimmed: RefCell<HashMap<Arc<str>, Dimmed>>,
+    /// Times the grayscale pixel loop actually ran. Proof for the "once per source" test.
+    #[cfg(test)]
+    dim_evals: Cell<usize>,
     /// Decodes handed to `ImageCache` (fixture or API bytes). Proof for the dedupe tests.
     loads: Cell<usize>,
     /// API icon fetches started (misses and revalidations). Proof for the dedupe tests.
@@ -175,9 +186,14 @@ impl ImagesState {
 
     #[cfg(any(test, feature = "dev-scenes"))]
     pub(crate) fn mark_failed(&self, path: &str) {
-        self.entries
-            .borrow_mut()
-            .insert(Arc::from(path), Entry::Failed);
+        self.set_entry(Arc::from(path), Entry::Failed);
+    }
+
+    /// Replace a path's entry. Any dimmed variant computed from the old one is dropped, so a
+    /// cached grayscale copy can never outlive the decode (or failure) it came from.
+    fn set_entry(&self, key: Arc<str>, entry: Entry) {
+        self.dimmed.borrow_mut().remove(&*key);
+        self.entries.borrow_mut().insert(key, entry);
     }
 }
 
@@ -313,28 +329,40 @@ pub fn cover(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El
 /// handle.
 pub fn cover_unavailable(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
     let (w, h) = size;
-    match resolve(s, path, w.max(h), s.zoom.device_scale()) {
-        Resolved::Ready(pixels) => el()
+    let path = path.map(str::trim).filter(|p| !p.is_empty());
+    // One resolve for the frame: the placeholder/monogram path must not ask a second time.
+    let resolved = resolve(s, path, w.max(h), s.zoom.device_scale());
+    match (path, resolved) {
+        (Some(path), Resolved::Ready(pixels)) => el()
             .size(w, h)
             .radius(COVER_RADIUS)
             .role("img")
             .label(label)
-            .pixels_fit(&s.images.dimmed(&pixels), SurfaceFit::Fill),
+            .pixels_fit(&s.images.dimmed(path, &pixels), SurfaceFit::Fill),
         // Loading and failure draw the ordinary placeholder / monogram.
-        _ => tile(s, path, size, label, COVER_RADIUS),
+        (_, resolved) => tile_resolved(resolved, path, size, label, COVER_RADIUS),
     }
 }
 
 impl ImagesState {
-    /// The `grayscale(1) brightness(0.4)` copy of `pixels`, computed once per decoded source.
-    fn dimmed(&self, pixels: &rune::Pixels) -> rune::Pixels {
+    /// The `grayscale(1) brightness(0.4)` copy of `pixels`, computed once per source decode.
+    ///
+    /// Keyed by path and tagged with the source signature: a focus or hover rebuild reuses the
+    /// cached handle, while a re-decode of the same path replaces it. It stays on the UI thread
+    /// only because Rune hands us decoded mips (no transform hook in its decode path); doing it
+    /// once per source, rather than once per frame, is what keeps that cost off repeated rebuilds.
+    fn dimmed(&self, path: &str, pixels: &rune::Pixels) -> rune::Pixels {
         let signature = pixels.signature();
-        if let Some(cached) = self.dimmed.borrow().get(&signature) {
-            return cached.clone();
+        if let Some(cached) = self.dimmed.borrow().get(path)
+            && cached.signature == signature
+        {
+            return cached.pixels.clone();
         }
         let Some((width, height, mut rgba)) = pixels.to_rgba() else {
             return pixels.clone();
         };
+        #[cfg(test)]
+        self.dim_evals.set(self.dim_evals.get() + 1);
         for px in rgba.as_chunks_mut::<4>().0 {
             // CSS grayscale's luminance weights on the sRGB channels, then brightness(0.4).
             let luma =
@@ -346,15 +374,35 @@ impl ImagesState {
             px[2] = luma;
         }
         let dimmed = rune::Pixels::from_rgba(width, height, rgba);
-        self.dimmed.borrow_mut().insert(signature, dimmed.clone());
+        self.dimmed.borrow_mut().insert(
+            Arc::from(path),
+            Dimmed {
+                signature,
+                pixels: dimmed.clone(),
+            },
+        );
         dimmed
     }
 }
 
 fn tile(s: &State, path: Option<&str>, size: (f32, f32), label: &str, radius: f32) -> El {
     let (w, h) = size;
+    let resolved = resolve(s, path, w.max(h), s.zoom.device_scale());
+    tile_resolved(resolved, path, size, label, radius)
+}
+
+/// Draw an already resolved icon. Shared so callers that resolved once (like
+/// [`cover_unavailable`]) can reuse the result instead of asking again.
+fn tile_resolved(
+    resolved: Resolved,
+    path: Option<&str>,
+    size: (f32, f32),
+    label: &str,
+    radius: f32,
+) -> El {
+    let (w, h) = size;
     let box_el = el().size(w, h).radius(radius).role("img").label(label);
-    match resolve(s, path, w.max(h), s.zoom.device_scale()) {
+    match resolved {
         Resolved::Ready(pixels) => box_el.pixels_fit(&pixels, SurfaceFit::Fill),
         Resolved::Pending => box_el
             .fill(PLACEHOLDER_FILL)
@@ -458,12 +506,12 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
         Hit::Failed => Resolved::Failed,
         Hit::Pending => Resolved::Pending,
         Hit::DecodeFailed => {
-            s.images.entries.borrow_mut().insert(key, Entry::Failed);
+            s.images.set_entry(key, Entry::Failed);
             Resolved::Failed
         }
         Hit::Upgrade { bytes, px, keep } => {
             let image = s.images.load(bytes.clone(), px);
-            s.images.entries.borrow_mut().insert(
+            s.images.set_entry(
                 key,
                 Entry::Ready {
                     image,
@@ -485,7 +533,7 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
                 return match load_fixture(s, &key, px) {
                     Some(image) => Resolved::Ready(image),
                     None => {
-                        s.images.entries.borrow_mut().insert(key, Entry::Failed);
+                        s.images.set_entry(key, Entry::Failed);
                         Resolved::Failed
                     }
                 };
@@ -520,7 +568,7 @@ fn load_fixture(s: &State, path: &str, px: f32) -> Option<rune::Pixels> {
         return None;
     }
     let pixels = image.pixels().clone();
-    s.images.entries.borrow_mut().insert(
+    s.images.set_entry(
         Arc::from(path),
         Entry::Ready {
             image,

@@ -24,12 +24,12 @@ impl ImagesState {
             let bytes: Arc<[u8]> = match fetched {
                 Fetched::Bytes { bytes, .. } if !bytes.is_empty() => bytes,
                 _ => {
-                    self.entries.borrow_mut().insert(key.clone(), Entry::Failed);
+                    self.set_entry(key.clone(), Entry::Failed);
                     return;
                 }
             };
             let image = self.load(bytes.clone(), px);
-            self.entries.borrow_mut().insert(
+            self.set_entry(
                 key.clone(),
                 Entry::Ready {
                     image,
@@ -59,7 +59,7 @@ impl ImagesState {
                 };
                 self.refreshed.set(self.refreshed.get() + 1);
                 let image = self.load(bytes.clone(), px);
-                self.entries.borrow_mut().insert(
+                self.set_entry(
                     key.clone(),
                     Entry::Ready {
                         image,
@@ -70,7 +70,7 @@ impl ImagesState {
                 );
             }
             Fetched::Gone => {
-                self.entries.borrow_mut().insert(key.clone(), Entry::Failed);
+                self.set_entry(key.clone(), Entry::Failed);
             }
             // Offline, Wolf restarting, or an empty answer: the cached cover stays.
             Fetched::Bytes { .. } | Fetched::Failed => {}
@@ -90,7 +90,7 @@ impl ImagesState {
         self.inflight.borrow_mut().remove(key);
         self.disk_hits.set(self.disk_hits.get() + 1);
         let image = self.load(cached.bytes.clone(), px);
-        self.entries.borrow_mut().insert(
+        self.set_entry(
             key.clone(),
             Entry::Ready {
                 image,
