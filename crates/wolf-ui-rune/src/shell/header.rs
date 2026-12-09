@@ -19,11 +19,12 @@
 use rune::{Color, Cx, El, el, row, text};
 
 use crate::state::{Screen, State};
-use crate::theme::{bp, focus, motion, palette, radius, type_};
+use crate::theme::{bp, palette, type_};
+use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::session;
 
-/// Dioxus `ButtonSize::IconLg`: a 64 pt square. The header controls are never scaled.
+/// Dioxus `ButtonSize::IconLg`: a 64 pt square (the header row's height). Never scaled.
 const CONTROL: f32 = 64.0;
 
 /// Height of the header for a screen. Returns 0 for screens without chrome.
@@ -132,11 +133,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
-/// The shared header control: Dioxus `Button { size: IconLg }` — a 64 pt rounded square, a
-/// `border-input` hairline, `rounded-lg` corners and the app's text-style focus ring.
-///
-/// The primitive `Button` draws icon sizes as circles, which is wrong for these three controls,
-/// so the header (and the End session control it shares) builds its own.
+/// The shared header control: Dioxus `Button { variant: Outline, size: IconLg }` — a 64 pt
+/// rounded square with a `border-input` hairline. It is the shared [`crate::ui::Button`], so the
+/// header looks, focuses and hovers exactly like every other button.
 pub(super) fn icon_button(
     key: &'static str,
     label: &'static str,
@@ -144,31 +143,13 @@ pub(super) fn icon_button(
     content: El,
     on_press: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
-    let c = palette();
-    let mut b = el()
+    Button::new(label)
         .key(key)
-        .role("button")
-        .label(label)
-        .focusable(!disabled)
-        .focus_on_press()
-        .press_on_return()
-        .motion(motion::STATE)
-        .size(CONTROL, CONTROL)
-        .center()
-        .radius(radius::LG)
-        .border(crate::theme::border::HAIRLINE, c.input)
-        .fill(rune::Color::TRANSPARENT)
-        .hover_fill(c.accent)
-        .press_fill(c.accent)
-        .hover_border(c.foreground)
-        .focus_ring(focus::WIDTH, focus::OFFSET, c.ring)
-        .press_scale(0.97)
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::IconLg)
+        .disabled(disabled)
+        .content(content)
         .on_press_tx(on_press)
-        .child(content);
-    if disabled {
-        b = b.disabled(true).layer_opacity(0.5);
-    }
-    b
 }
 
 /// `HiArrowLeft` in the Dioxus header: an outline icon button that goes back one level.
@@ -212,7 +193,14 @@ const COG: &[&str] = &[
 fn back_glyph(color: Color, size: f32) -> El {
     use crate::ui::glyph::bar;
     let (w, h) = (size * 0.46, size * 0.11);
-    let arms = bar(rune::Shape::new(), (size * 0.43, size * 0.37), w, h, -0.66, color);
+    let arms = bar(
+        rune::Shape::new(),
+        (size * 0.43, size * 0.37),
+        w,
+        h,
+        -0.66,
+        color,
+    );
     let arms = bar(arms, (size * 0.43, size * 0.63), w, h, 0.66, color);
     el().size(size, size)
         .a11y_hidden()

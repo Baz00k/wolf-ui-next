@@ -47,7 +47,7 @@ Dioxus behaviour is quoted from `keyboard_action_for_key` (`input/provider.rs`),
 | Gamepad connect | `recover_focus()`: keep a valid focus, else focus the first candidate | Only changed the mode | `GamepadEvent::Connected` runs `focus::recover` (and does so when an action switches devices); `connecting_a_gamepad_restores_focus_when_nothing_is_focused` |
 | Gamepad disconnect | Leaves the input source alone (footer keeps the last glyphs) | Same | Unchanged; asserted |
 | Gamepad connect with a held stick | Reconciles absolute state each tick, so a held stick fires one move at connect | Resets the repeat on connect | Unchanged (a held stick does not fire a stale move) |
-| Mouse hover | `pointermove`: focuses the focusable under the cursor, without scrolling, ignoring gaps, touch and the synthetic moves WebKit sends after scrolling | Not implemented: hover never moved focus | `focus::hover_at` from `input::track_root`'s `on_pointer_move_local`: same rules, plus it ignores moves while a button is held; `hovering_focuses_the_element_under_the_pointer` |
+| Mouse hover | `pointermove`: focuses the focusable under the cursor, without scrolling, ignoring gaps, touch and the synthetic moves WebKit sends after scrolling | Not implemented: hover never moved focus | `input::pointer_moved` → `focus::hover_at` from `input::track_root` and every dialog panel (`ui::dialog::PointerHost`; a modal owns the pointer inside it): same rules, plus it ignores moves while a button is held and zero-distance moves. The target is picked from the presented frame (`Tx::element_at_with`), not the focus snapshot. See "Hover is focus" below |
 | Mouse click | `onpointerdown` sets the source; the browser focuses and clicks the target | Rune focuses + presses a focusable on click; mode mirrored only per screen | Root observer mirrors the pressed element into the shared focus and sets `InputMode::Pointer`; `a_click_activates_the_target_and_keeps_the_shared_focus` |
 | Mouse back side button (button 4) | `onmouseup` with `MouseButton::Fourth` → `navigator.go_back()` (no sound) | Not handled at all | `input::track_root`'s `on_button` on `PointerButton::Back` → `Action::Back`, i.e. exactly Escape including the `back` sound; `the_mouse_back_button_goes_back_like_escape` |
 | Mouse back inside a dialog | Bubbles to `<main>`, so it navigates back a route even with a dialog open | Nothing | The dialog shell handles Back like Escape (dismiss), in `src/ui/dialog.rs`; `ui::dialog::tests::the_mouse_back_button_dismisses_like_escape` |
@@ -64,6 +64,36 @@ Dioxus behaviour is quoted from `keyboard_action_for_key` (`input/provider.rs`),
 | Sounds: menu | `navigate` when the menu handler ran | `navigate` when `focus_filter` handled it | Unchanged |
 | Sound gains | navigate 0.15, select 0.18, back 0.13, overlapping voices, no throttle | Same values, mixed concurrently | Unchanged (`src/audio.rs`) |
 | Idle cost | (Not applicable: the browser app is not measured here) | Gamepad thread blocks in `next_event_blocking(None)`; repeat thread blocks in `recv` when nothing is held | Unchanged; both proven at 0 ms of CPU: `input::gamepad::tests::gamepad_idle_cpu_proof` (10 s) and `input::keyboard::tests::keyboard_repeat_thread_is_idle_when_nothing_is_held` (5 s) |
+
+## Hover is focus, and the cursor hides
+
+Fixed after testing on hardware (`src/ui/interactive.rs`, `src/focus.rs::hover_at`,
+`src/input/mod.rs::{pointer_moved, pointer_cursor}`):
+
+- **One highlight.** Every control is built on `ui::interactive` (Button, `focusable_tx`, cards,
+  dialog rows, the header icon buttons, the app card). It defines rest, focused and disabled once
+  and paints no Rune hover style: hovering focuses, so the hovered look *is* the focus look.
+  Press feedback stays. Disabled controls carry no focus styles at all: Rune hands focus from a
+  control that turns disabled to the modal panel, and a focus-visible ancestor lights the focus
+  styles of its non-focusable descendants (a pending End session showed both buttons focused).
+- **Hover compares with what Rune shows.** A background press blurs Rune's focus while the
+  product still remembers the control; hovering it again now focuses it (it used to be a no-op).
+- **Hover picks from the presented frame.** A library replacing its loading skeleton in the same
+  rect never re-reported layout, so the snapshot had no cards; `hover_at` no longer depends on it.
+- **A mouse click keeps the look.** Rune's pointer press hides the ring; `focus::press_at` shows
+  it again for mouse (not touch) presses.
+- **Cursor.** Any keyboard or gamepad action hides the cursor everywhere (`Cursor::Hidden` on the
+  root, control cursors unset); the next real mouse move shows it. A move to the same point (a
+  compositor re-sending pointer enter after the cursor image changed, or layout moving under a
+  still pointer) neither shows it nor takes focus.
+
+Tests: `input::tests::{a_hovered_button_looks_exactly_like_a_focused_one,
+the_keyboard_hides_the_cursor_until_the_mouse_really_moves, a_mouse_click_keeps_the_hovered_focus_look}`,
+`integration_tests::{hovering_a_card_works_right_after_the_library_replaces_its_skeleton,
+hovering_back_again_after_a_background_click_focuses_it, hovering_a_dialog_row_focuses_it,
+a_pending_end_session_paints_no_focus_on_its_disabled_buttons,
+a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows,
+the_hovered_header_button_looks_exactly_like_the_focused_one}`.
 
 ## Differences that remain
 

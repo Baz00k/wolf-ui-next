@@ -5,8 +5,9 @@
 //! - takes a stable `key` (focus, tests and scenes target elements by it),
 //! - is `.focusable(true)` with a `button` role and an accessible label,
 //! - activates from pointer, touch, Space and Enter,
-//! - shows the shared couch-distance focus ring (3–4 pt, 3–4 pt offset) driven by Rune's own
-//!   focus state, plus a hover wash and a spring press scale.
+//! - is built on [`interactive::interactive`], which defines the rest, focused and disabled
+//!   looks once. Focus is the only highlight: hovering a control focuses it, so nothing paints
+//!   a separate hover style. Press feedback (a spring scale) stays.
 //!
 //! Call [`crate::theme::apply`] once at the top of the root view for the global text colour,
 //! default focus ring, pointer cursor and Return activation.
@@ -17,6 +18,7 @@ pub mod card;
 pub mod dialog;
 pub mod focusable;
 pub mod glyph;
+pub mod interactive;
 pub mod numpad;
 pub mod progress;
 pub mod scene;

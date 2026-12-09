@@ -1472,3 +1472,231 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
         "Down reaches a lobby card that arrived after the grid settled"
     );
 }
+
+// --- Pointer parity: hover is focus, in every state the user reported broken. ---
+
+/// The production root as `main.rs` builds it: `input::track_root` around the routed view, so
+/// pointer moves reach the hover path.
+fn tracked_runtime_at(size: (f32, f32)) -> Runtime<State> {
+    let spec = AppSpec {
+        poll: Some(crate::ui::toast::poll),
+        ..AppSpec::new("integration-tracked", size, state, |s, cx| {
+            input::track_root(crate::screens::view(s, cx))
+        })
+    };
+    let app = App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture);
+    let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+    settle(&mut rt);
+    rt
+}
+
+fn hover(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
+    rt.pointer_move(x, y);
+    settle(rt);
+}
+
+fn element(rt: &Runtime<State>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("{key} is on screen"))
+}
+
+/// Whether `key` paints any focus look: Rune's ring (`focus_visible`) or its focus fill/border,
+/// which `ElementInfo::hover` reports as 1 while they show.
+fn paints_focus(rt: &Runtime<State>, key: &str) -> bool {
+    let e = element(rt, key);
+    e.focus_visible || e.hover > 0.0
+}
+
+/// Item 4: a library whose cards take exactly the loading skeleton's rect (eight placeholders,
+/// eight cards, two rows at four columns) never re-reported its layout, so the focus snapshot
+/// kept the skeleton's header-only targets and hovering a card did nothing until an arrow press.
+#[test]
+fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
+    let mut rt = tracked_runtime_at(WIDE);
+    let profile = fixtures::STRESS_PROFILE_ID;
+    rt.update(|s, tx| {
+        s.domain
+            .profile_apps
+            .insert(profile.to_owned(), Loadable::Loading);
+        crate::screens::navigate(
+            s,
+            tx,
+            Screen::ProfileApps {
+                profile_id: profile.to_owned(),
+            },
+        );
+    });
+    settle(&mut rt);
+
+    let mut data = fixtures::apps_data(profile);
+    data.apps.truncate(8);
+    rt.update(|s, tx| {
+        if crate::domain::apps::store_apps_result(s, profile, Ok(data)) {
+            crate::screens::apps::focus_after_load(s, tx, profile);
+        }
+    });
+    settle(&mut rt);
+    let cards = app_card_keys(&rt.state, profile);
+    assert_eq!(focused(&rt).as_deref(), Some(cards[0].as_str()));
+
+    hover(&mut rt, &cards[5]);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[5].as_str()),
+        "the card under the mouse takes focus without a key press first"
+    );
+    assert!(paints_focus(&rt, &cards[5]));
+}
+
+/// Item 2: after a press on the background (which blurs Rune's focus), hovering the control the
+/// product still remembered as focused was a no-op, so the header Back button showed nothing.
+#[test]
+fn hovering_back_again_after_a_background_click_focuses_it() {
+    let mut rt = tracked_runtime_at(SIZE);
+    enter(&mut rt);
+    hover(&mut rt, "shell/back");
+    assert_eq!(focused(&rt).as_deref(), Some("shell/back"));
+
+    // A click on the empty header between the title and the filter.
+    rt.pointer_move(700.0, 70.0);
+    rt.pointer_down(700.0, 70.0);
+    rt.pointer_up(700.0, 70.0);
+    settle(&mut rt);
+    assert_eq!(focused(&rt), None, "a background press blurs");
+
+    hover(&mut rt, "shell/back");
+    assert_eq!(focused(&rt).as_deref(), Some("shell/back"));
+    assert!(
+        paints_focus(&rt, "shell/back"),
+        "Back shows focus under the mouse"
+    );
+}
+
+/// Hovering a control inside a dialog focuses it too: the modal layer owns the pointer, so the
+/// root never heard those moves.
+#[test]
+fn hovering_a_dialog_row_focuses_it() {
+    let mut rt = tracked_runtime_at(SIZE);
+    enter(&mut rt);
+    enter(&mut rt);
+    assert!(rt.state.dialogs.open.is_some(), "the app dialog is open");
+    let start = focused(&rt).expect("a dialog row is focused");
+    let other = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.focusable && !e.inert)
+        .filter_map(|e| e.key)
+        .find(|key| key.starts_with("dialog/app/") && *key != start)
+        .expect("a second action row");
+
+    hover(&mut rt, &other);
+    assert_eq!(focused(&rt).as_deref(), Some(other.as_str()));
+}
+
+/// Item 3: pressing End session disables both buttons while the request runs. Rune moves focus
+/// off the disabled control onto the modal panel, and every focus-styled descendant of a
+/// focus-visible panel used to paint its focus look: both buttons looked focused.
+#[test]
+fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
+    use crate::shell::session::{CANCEL_KEY, CONFIRM_KEY};
+    let mut rt = tracked_runtime_at(SIZE);
+    enter(&mut rt);
+    rt.update(|s, _| {
+        s.shell.session_opener = Some("shell/session".into());
+        s.shell.session_focus_pending = true;
+        s.shell.session_dialog = true;
+    });
+    settle(&mut rt);
+    key(&mut rt, Key::Right);
+    assert_eq!(focused(&rt).as_deref(), Some(CONFIRM_KEY));
+
+    // What `stop_current_session` does while the request is in flight.
+    rt.update(|s, _| s.domain.stopping_session = true);
+    settle(&mut rt);
+    for key in [CANCEL_KEY, CONFIRM_KEY] {
+        let e = element(&rt, key);
+        assert!(!e.focusable, "{key} is disabled while pending");
+        assert!(!paints_focus(&rt, key), "{key} must not look focused");
+        assert_eq!(e.layer_opacity, crate::theme::opacity::DISABLED);
+    }
+
+    // The same through the mouse: hover then click End session.
+    rt.update(|s, _| s.domain.stopping_session = false);
+    settle(&mut rt);
+    hover(&mut rt, CONFIRM_KEY);
+    assert!(paints_focus(&rt, CONFIRM_KEY));
+    rt.update(|s, _| s.domain.stopping_session = true);
+    settle(&mut rt);
+    for key in [CANCEL_KEY, CONFIRM_KEY] {
+        assert!(!paints_focus(&rt, key), "{key} must not look focused");
+    }
+    // Hovering a disabled control changes nothing.
+    hover(&mut rt, CANCEL_KEY);
+    assert!(!paints_focus(&rt, CANCEL_KEY));
+}
+
+/// Item 3 for the app actions menu: the running row's siblings are disabled and none of them
+/// may keep (or inherit) the focus look.
+#[test]
+fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
+    let mut rt = tracked_runtime_at(SIZE);
+    enter(&mut rt);
+    enter(&mut rt);
+    let Some(Dialog::AppActions { profile_id, app_id }) = rt.state.dialogs.open.clone() else {
+        panic!("the app dialog is open");
+    };
+    let rows: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|key| key.starts_with("dialog/app/"))
+        .collect();
+    assert!(!rows.is_empty());
+    rt.update(move |s, _| {
+        s.domain.pending_app_action = Some(crate::domain::PendingAppAction {
+            profile_id: profile_id.clone(),
+            app_id: app_id.clone(),
+            action: crate::domain::AppAction::Start,
+        });
+    });
+    settle(&mut rt);
+    for key in &rows {
+        if !element(&rt, key).focusable {
+            assert!(
+                !paints_focus(&rt, key),
+                "{key} is disabled and must not look focused"
+            );
+        }
+    }
+}
+
+/// The hovered look of the header icon button is the keyboard focus look, pixel for pixel: the
+/// same subtree captured once focused from the keyboard and once under the mouse.
+#[test]
+fn the_hovered_header_button_looks_exactly_like_the_focused_one() {
+    let capture = |hovered: bool| {
+        let mut rt = tracked_runtime_at(SIZE);
+        enter(&mut rt);
+        if hovered {
+            hover(&mut rt, "shell/back");
+        } else {
+            rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/back"));
+            settle(&mut rt);
+        }
+        assert_eq!(focused(&rt).as_deref(), Some("shell/back"));
+        rt.capture_subtree_pixels("shell/back")
+            .expect("the header button rasterizes")
+            .rgba()
+    };
+    let (focused_px, hovered_px) = (capture(false), capture(true));
+    assert_eq!(focused_px.len(), hovered_px.len());
+    assert!(
+        focused_px == hovered_px,
+        "hovered and keyboard-focused Back must paint the same pixels"
+    );
+}

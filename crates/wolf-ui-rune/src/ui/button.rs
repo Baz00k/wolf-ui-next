@@ -2,7 +2,8 @@
 //!
 //! Port of `crates/wolf-ui/src/components/primitives/button.rs`. Every button is focusable,
 //! has a button role and label, activates on pointer/touch, Space and Enter, and shows the
-//! shared `outline-3 outline-offset-2` focus ring from `theme::apply`.
+//! shared `outline-3 outline-offset-2` focus ring. The states come from
+//! [`super::interactive`]: hovering a button focuses it, so there is no separate hover look.
 //!
 //! ```
 //! ui::Button::new("Play").key("play").on_press(|s: &mut State| s.launch());
@@ -10,9 +11,10 @@
 //!     .on_press_tx(|s: &mut State, tx| { ... });
 //! ```
 
-use rune::{El, Tx, el, text};
+use rune::{El, Tx, text};
 
-use crate::theme::{border, focus, motion, palette, radius, space, type_};
+use super::interactive::{Look, Ring, interactive};
+use crate::theme::{palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -147,30 +149,41 @@ impl Button {
         let c = palette();
         let (height, pad, size_font, corner, icon_only) = metrics(self.size);
         let font = self.font.unwrap_or(size_font);
-        let focus = c.ring;
+        let look = match self.variant {
+            // Dioxus focus-visible:bg-primary/90.
+            ButtonVariant::Default => Look::Solid {
+                fill: c.primary,
+                wash: 0.10,
+            },
+            // Dioxus focus-visible:bg-secondary/80.
+            ButtonVariant::Secondary => Look::Solid {
+                fill: c.secondary,
+                wash: 0.20,
+            },
+            ButtonVariant::Outline => Look::Outline,
+            // Dioxus focus-visible:bg-destructive/90.
+            ButtonVariant::Destructive => Look::Solid {
+                fill: c.destructive,
+                wash: 0.10,
+            },
+            ButtonVariant::Ghost => Look::Ghost,
+        };
+        let key = if self.key.is_empty() {
+            self.label.clone()
+        } else {
+            self.key
+        };
+        let label = self
+            .action_label
+            .clone()
+            .unwrap_or_else(|| self.label.clone());
 
-        let mut b = el()
-            .key(if self.key.is_empty() {
-                self.label.clone()
-            } else {
-                self.key
-            })
-            .role("button")
-            .label(
-                self.action_label
-                    .clone()
-                    .unwrap_or_else(|| self.label.clone()),
-            )
-            .focusable(!self.disabled)
-            .focus_on_press()
-            .press_on_return()
-            .motion(motion::STATE)
+        // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
+        let mut b = interactive(key, label, look, Ring::Control, self.disabled)
             .h(height)
             .center()
             .gap(space::S3)
             .radius(corner)
-            // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
-            .focus_ring(focus::WIDTH, focus::OFFSET, focus)
             .press_scale(0.97);
 
         b = if icon_only {
@@ -181,56 +194,12 @@ impl Button {
             b.px(pad).w_fit().min_w(height)
         };
 
-        // Every Dioxus button carries `border` (1 px), transparent on the filled variants, so
-        // the content box is the same width in every variant.
-        b = b.border(border::HAIRLINE, rune::Color::TRANSPARENT);
-
-        b = match self.variant {
-            // Dioxus focus-visible:bg-primary/90.
-            ButtonVariant::Default => b
-                .fill(c.primary)
-                .focus_fill(c.background.alpha(0.10))
-                .hover_brightness(0.92)
-                .press_brightness(0.82),
-            // Dioxus focus-visible:bg-secondary/80.
-            ButtonVariant::Secondary => b
-                .fill(c.secondary)
-                .focus_fill(c.background.alpha(0.20))
-                .hover(c.foreground.alpha(0.06))
-                .press(c.foreground.alpha(0.12)),
-            // Dioxus `border border-input bg-background`, focus-visible:bg-accent.
-            ButtonVariant::Outline => b
-                .fill(c.background)
-                .border(border::HAIRLINE, c.input)
-                .focus_fill(c.accent)
-                .hover_fill(c.accent)
-                .press_fill(c.accent)
-                .hover_border(c.foreground),
-            // Dioxus focus-visible:bg-destructive/90.
-            ButtonVariant::Destructive => b
-                .fill(c.destructive)
-                .focus_fill(c.background.alpha(0.10))
-                .hover_brightness(0.9)
-                .press_brightness(0.8),
-            // Dioxus `focus-visible:border-foreground focus-visible:bg-accent`.
-            ButtonVariant::Ghost => b
-                .fill(rune::Color::TRANSPARENT)
-                .focus_fill(c.accent)
-                .hover_fill(c.accent)
-                .press_fill(c.accent)
-                .focus_border(c.foreground)
-                .hover_border(c.foreground),
-        };
-
         let color = match self.variant {
             ButtonVariant::Default => c.primary_foreground,
             ButtonVariant::Destructive => c.destructive_foreground,
             _ => c.foreground,
         };
 
-        if self.disabled {
-            b = b.disabled(true).layer_opacity(0.5);
-        }
         if self.autofocus {
             b = b.autofocus();
         }

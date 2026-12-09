@@ -450,7 +450,6 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>, window_width: f32)
         },
         content,
     )
-    .focus_fill(c.accent)
     .offset(0.0, lift)
 }
 
@@ -509,7 +508,6 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
         },
         content,
     )
-    .focus_fill(c.accent)
     .offset(0.0, lift)
 }
 

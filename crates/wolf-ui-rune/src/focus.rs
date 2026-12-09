@@ -451,26 +451,81 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() || p.pressing {
         return;
     }
-    let (x, y) = (p.window_x, p.window_y);
-    let allow_inert = !modal_open(s);
-    match hit(&s.focus.items, x, y, allow_inert) {
-        Some(key) => {
-            if s.focus.current.as_deref() != Some(key) {
-                land_at(s, tx, key.to_owned(), false);
-            }
-        }
-        // A gap between cards keeps the current focus.
-        None if s.focus.snapped => {}
-        None => {
-            // No snapshot yet: the first hover of a screen resolves it after this frame's layout.
-            read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
-                s.focus.store(&s.screen, elements, tx.t());
-                let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) else {
-                    return;
-                };
-                land_at(s, tx, key, false);
-            });
-        }
+    focus_under(s, tx, p.window_x, p.window_y);
+}
+
+/// A mouse press on a control: Rune focuses it on press but hides the ring (a pointer press is
+/// not `:focus-visible`), so the control under the mouse lost the look hovering had just given
+/// it. Show the same focus as hover does. Touch keeps Rune's rule (no ring after a tap).
+pub fn press_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
+    if p.touch() || tx.touch_tap() {
+        return;
+    }
+    focus_under(s, tx, p.window_x, p.window_y);
+}
+
+/// Pick the control under window point (`x`, `y`) and give it the focus (with its ring).
+fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32) {
+    // Controls not built on `ui::interactive` are recognised from the snapshot. Reads run in the
+    // order they are asked, so this one is stored before the pick below resolves.
+    if !s.focus.snapped {
+        refresh(s, tx);
+    }
+    // Settle our own focus request against Rune's commit before comparing with it.
+    s.focus.reconcile(tx);
+    // What Rune shows right now. The pick below runs deferred, with a `Tx` that does not carry
+    // the realized focus, so the comparison is taken here.
+    let shown = tx
+        .focus_visible()
+        .then(|| tx.focused().map(str::to_owned))
+        .flatten();
+    // Hit-test the frame the user is looking at, not the focus snapshot. The snapshot is only
+    // refreshed when a structural box moves or resizes, so it misses controls a build adds or
+    // enables in the same rects: a library replacing its loading skeleton (eight placeholders and
+    // two rows of cards share one rect) left hover finding nothing until an arrow press refreshed
+    // it, and a dialog re-enabling its buttons did the same. A point pick is cheap: Rune keeps the
+    // frame's hit index, and nothing is read while the mouse is still.
+    tx.element_at_with(
+        x,
+        y,
+        rune::Pick::new().interactive(true),
+        move |s: &mut State, picked, tx| {
+            let Some(picked) = picked else {
+                return;
+            };
+            let key = match picked.data::<crate::ui::interactive::FocusTarget>() {
+                Some(target) if target.enabled => target.key.clone(),
+                // A disabled control: hovering it changes nothing.
+                Some(_) => return,
+                // Not built on the shared primitive (scene and test focusables): the snapshot
+                // says whether it is a focus target. A gap between controls picks their
+                // container, which is none, and keeps the current focus.
+                None => {
+                    let Some(key) = picked.key().map(str::to_owned) else {
+                        return;
+                    };
+                    if !s.focus.has(&key, !modal_open(s)) {
+                        return;
+                    }
+                    key
+                }
+            };
+            hover_land(s, tx, key, shown.as_deref());
+        },
+    );
+}
+
+/// Focus the hovered control `key` without scrolling, unless it already shows focus. `shown` is
+/// the control Rune drew the focus ring on when the pointer moved.
+fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
+    // Compare with the focus Rune actually shows, not the product's last-known key. A press on
+    // the background blurs Rune's focus and a pointer press hides its ring, while `current` still
+    // names the control (so the next arrow resumes from it); deduping against `current` made
+    // hovering that control again a no-op, which is how the header Back button stayed unfocused
+    // under the mouse. A request this module made and Rune has not committed yet counts as shown.
+    let asked = s.focus.pending.as_deref() == Some(key.as_str());
+    if shown != Some(key.as_str()) && !asked {
+        land_at(s, tx, key, false);
     }
 }
 

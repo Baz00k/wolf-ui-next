@@ -389,8 +389,8 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
 }
 
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +
-/// label). Built on the shared focusable contract rather than [`crate::ui::Button`] because the
-/// button primitive centres its content, while an action menu reads better left-aligned.
+/// label). The shared Ghost surface rather than [`crate::ui::Button`] because the button
+/// primitive centres its content, while an action menu reads better left-aligned.
 fn action_row(
     key: impl Into<String>,
     label: &str,
@@ -400,36 +400,18 @@ fn action_row(
     autofocus: bool,
     on_press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    use crate::ui::interactive::{Look, Ring, interactive};
     let c = palette();
-    let mut row = rune::el()
-        .key(key)
-        .role("button")
-        .label(label.to_owned())
-        .focusable(!disabled)
-        .focus_on_press()
-        .press_on_return()
-        .motion(crate::theme::motion::STATE)
+    // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
+    // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The border takes no layout
+    // space, so the row's 64 pt height and px-4 text inset stay put.
+    let mut row = interactive(key, label.to_owned(), Look::Ghost, Ring::Control, disabled)
         .w_full()
         .h(64.0)
         .px(space::S4)
         .items_center()
         .gap(space::S3)
         .radius(crate::theme::radius::LG)
-        // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
-        // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The ring alone leaves
-        // the selected row unfilled and without the 1 pt inner edge. The border takes no layout
-        // space, so the row's 64 pt height and px-4 text inset stay put.
-        .border(crate::theme::border::HAIRLINE, rune::Color::TRANSPARENT)
-        .focus_border(c.foreground)
-        .focus_ring(
-            crate::theme::focus::WIDTH,
-            crate::theme::focus::OFFSET,
-            c.ring,
-        )
-        .focus_fill(c.accent)
-        .hover(c.foreground.alpha(0.06))
-        .hover_fill(c.accent)
-        .press_fill(c.accent)
         .press_scale(0.985)
         .child(if loading {
             crate::ui::spinner(20.0, c.foreground)
@@ -444,9 +426,6 @@ fn action_row(
         );
     if autofocus {
         row = row.autofocus();
-    }
-    if disabled {
-        row = row.disabled(true).layer_opacity(0.5);
     }
     row.on_press_tx(on_press)
 }
