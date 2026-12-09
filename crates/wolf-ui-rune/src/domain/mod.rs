@@ -21,8 +21,6 @@ pub mod apps;
 pub mod device;
 pub mod events;
 pub mod image_pulls;
-#[cfg(test)]
-mod live_tests;
 pub mod loadable;
 pub mod pairing;
 pub mod profiles;
@@ -162,7 +160,6 @@ impl DomainState {
     }
 
     /// Whether this session is streaming a game (a lobby) rather than Wolf UI.
-    #[cfg(test)]
     pub fn in_lobby(&self) -> bool {
         self.joined_lobby.is_some()
     }

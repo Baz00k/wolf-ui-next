@@ -15,6 +15,8 @@ mod input;
 #[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
+mod live_tests;
+#[cfg(test)]
 mod mock_wolf;
 mod permissions;
 mod preferences;

@@ -203,3 +203,86 @@ fn an_unchanged_refresh_does_not_rebuild_the_view() {
     }
     assert_eq!(views(), views_before);
 }
+
+/// Two minutes on the apps screen, on Rune's frame clock (one-second frames; replies land in
+/// real time between them). Returns the Wolf API requests made in that window.
+fn two_idle_minutes(rt: &mut Runtime<State>, wolf: &MockWolf) -> Vec<String> {
+    let before = wolf.log().len();
+    for _ in 0..120 {
+        rt.frame(1.0);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    rt.frame(0.001);
+    wolf.log().split_off(before)
+}
+
+fn on_alices_apps(wolf: &MockWolf) -> Runtime<State> {
+    let mut rt = app(wolf);
+    navigate(
+        &mut rt,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string(),
+        },
+    );
+    assert!(pump(&mut rt, apps_ready));
+    settle(&mut rt);
+    rt
+}
+
+/// One refresh = the profiles list (apps), the lobby list, and one image check per Docker app.
+fn refreshes(requests: &[String]) -> usize {
+    requests
+        .iter()
+        .filter(|r| r.as_str() == "GET /api/v1/profiles")
+        .count()
+}
+
+#[test]
+fn an_apps_screen_nobody_sees_makes_no_requests() {
+    // Visible, on Wolf UI: the 15 s refresh the player benefits from.
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    let visible = two_idle_minutes(&mut rt, &wolf);
+    eprintln!(
+        "IDLE visible: {} requests, {} refreshes in 120 s",
+        visible.len(),
+        refreshes(&visible)
+    );
+    assert!((7..=8).contains(&refreshes(&visible)), "{visible:?}");
+
+    // The window is hidden or covered.
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    rt.set_live_visible(false);
+    let hidden = two_idle_minutes(&mut rt, &wolf);
+    eprintln!("IDLE hidden: {} requests", hidden.len());
+    assert_eq!(hidden, Vec::<String>::new());
+    assert_eq!(wolf.event_streams(), 1);
+
+    // The player launched a game: Wolf streams the lobby and says so on the event stream. The
+    // window itself is never told.
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    wolf.push_event(
+        "wolf::core::events::JoinLobbyEvent",
+        &format!(r#"{{"lobby_id":"game","moonlight_session_id":"{SESSION_ID}"}}"#),
+    );
+    assert!(pump(&mut rt, |s| s.domain.in_lobby()));
+    let in_game = two_idle_minutes(&mut rt, &wolf);
+    eprintln!("IDLE in game: {} requests", in_game.len());
+    assert_eq!(in_game, Vec::<String>::new());
+
+    // Back on Wolf UI after the game: one catch-up refresh right away, then the timer.
+    wolf.push_event(
+        "wolf::core::events::LeaveLobbyEvent",
+        &format!(r#"{{"lobby_id":"game","moonlight_session_id":"{SESSION_ID}"}}"#),
+    );
+    assert!(pump(&mut rt, |s| !s.domain.in_lobby()));
+    assert!(
+        wolf.wait(|| wolf.count("GET /api/v1/profiles") > 1),
+        "the stale library refreshes on return: {:?}",
+        wolf.log()
+    );
+    assert_eq!(wolf.event_streams(), 1);
+}
