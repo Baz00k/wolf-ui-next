@@ -6,7 +6,7 @@
 //! `None` and the thread sleeps indefinitely; a missing `/dev/input` or a gilrs init error just
 //! ends the thread with a log line.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs};
 use rune::AppHandle;
@@ -85,8 +85,9 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
 
 pub(crate) struct Reader {
     gilrs: Gilrs,
-    active: Option<GamepadId>,
-    pad: PadState,
+    /// Held directions and repeats, one entry per connected pad. Co-op sessions have several
+    /// pads, and one pad's events must never touch another pad's held state.
+    pads: Pads<GamepadId>,
 }
 
 impl Reader {
@@ -96,8 +97,7 @@ impl Reader {
                 log_connected_gamepads(&gilrs);
                 Some(Self {
                     gilrs,
-                    active: None,
-                    pad: PadState::default(),
+                    pads: Pads::default(),
                 })
             }
             Err(error) => {
@@ -109,19 +109,13 @@ impl Reader {
         }
     }
 
-    /// `None` blocks until the next event; `Some` wakes for a held direction's repeat deadline.
+    /// `None` blocks until the next event; `Some` wakes for the earliest held direction's repeat
+    /// deadline across every pad.
     fn wait_duration(&self) -> Option<Duration> {
-        self.active?;
-        self.pad.wait_duration()
+        self.pads.wait_duration()
     }
 
-    /// The family of the pad that last produced an event, [`GamepadFamily::Generic`] before one.
-    fn family(&self) -> GamepadFamily {
-        self.active
-            .map_or(GamepadFamily::Generic, |id| family_of(&self.gilrs, id))
-    }
-
-    /// Block for one event (or the repeat deadline), then return at most one action.
+    /// Block for one event (or the earliest repeat deadline), then return at most one action.
     pub(crate) fn pump(&mut self, timeout: Option<Duration>) -> Option<GamepadEvent> {
         if let Some(event) = self.gilrs.next_event_blocking(timeout)
             && let Some(out) = self.handle_event(event)
@@ -129,11 +123,9 @@ impl Reader {
             return Some(out);
         }
 
-        let family = self.family();
-        self.pad
-            .repeat
-            .tick()
-            .map(|action| GamepadEvent::Action(action, family))
+        // The repeat belongs to the pad that armed it, so its glyph family follows that pad.
+        let (id, action) = self.pads.tick()?;
+        Some(GamepadEvent::Action(action, family_of(&self.gilrs, id)))
     }
 
     fn handle_event(&mut self, event: Event) -> Option<GamepadEvent> {
@@ -145,15 +137,16 @@ impl Reader {
 
         if event.event == EventType::Disconnected {
             tracing::debug!(target: "wolf-ui-input", "disconnected id={:?}", event.id);
-            if self.active == Some(event.id) {
-                self.active = None;
-                self.pad = PadState::default();
-            }
+            // Dropping this pad's entry disarms its repeat and clears its held directions. It does
+            // not matter whether this pad was the last one to act: another pad's press must not
+            // keep a disconnected pad repeating forever.
+            self.pads.remove(event.id);
             return Some(GamepadEvent::Disconnected);
         }
 
-        self.active = Some(event.id);
-        let action = PadEvent::from_gilrs(event.event).and_then(|pad| self.pad.apply(pad))?;
+        let action = self
+            .pads
+            .apply(event.id, PadEvent::from_gilrs(event.event)?)?;
         Some(GamepadEvent::Action(
             action,
             family_of(&self.gilrs, event.id),
@@ -161,11 +154,10 @@ impl Reader {
     }
 
     /// Re-read the gamepad's absolute state after connect so a stick already held does not
-    /// repeat a stale direction.
+    /// repeat a stale direction. Only this pad's entry is replaced.
     fn reconcile(&mut self, id: GamepadId) -> GamepadFamily {
-        self.active = Some(id);
         let gamepad = self.gilrs.gamepad(id);
-        self.pad = PadState {
+        let state = PadState {
             repeat: DirectionRepeat::default(),
             dpad: HeldDirections {
                 up: gamepad.is_pressed(Button::DPadUp)
@@ -182,7 +174,9 @@ impl Reader {
                 y: gamepad.value(Axis::LeftStickY),
             },
         };
-        classify_gamepad(gamepad.name())
+        let family = classify_gamepad(gamepad.name());
+        self.pads.set(id, state);
+        family
     }
 }
 
@@ -205,6 +199,94 @@ impl PadEvent {
             EventType::AxisChanged(axis, value, _) => Some(Self::Axis(axis, value)),
             _ => None,
         }
+    }
+}
+
+/// The held state of every connected pad, keyed by pad id.
+///
+/// One pad's events only ever touch that pad's entry: another pad's centred stick, a button press
+/// or a connect reconciliation cannot clear a direction this pad is holding. A disconnected pad's
+/// entry is dropped, which disarms its repeat no matter which pad produced the last event.
+///
+/// Generic over the key because gilrs offers no public `GamepadId` constructor, so tests drive the
+/// same code with plain integers.
+struct Pads<K> {
+    pads: Vec<(K, PadState)>,
+}
+
+impl<K> Default for Pads<K> {
+    fn default() -> Self {
+        Self { pads: Vec::new() }
+    }
+}
+
+impl<K: Copy + PartialEq> Pads<K> {
+    /// Apply one event to that pad's state, adding an empty entry for a pad seen for the first
+    /// time.
+    fn apply(&mut self, id: K, event: PadEvent) -> Option<Action> {
+        self.entry(id).apply(event)
+    }
+
+    /// Replace one pad's state on connect reconciliation.
+    fn set(&mut self, id: K, state: PadState) {
+        match self.pads.iter_mut().find(|(pad, _)| *pad == id) {
+            Some((_, slot)) => *slot = state,
+            None => self.pads.push((id, state)),
+        }
+    }
+
+    /// Forget everything a pad was holding: its entry carries both the held directions and the
+    /// armed repeat.
+    fn remove(&mut self, id: K) {
+        self.pads.retain(|(pad, _)| *pad != id);
+    }
+
+    /// The shortest sleep until any pad's next repeat, `None` when no pad repeats.
+    fn wait_duration(&self) -> Option<Duration> {
+        self.wait_duration_at(Instant::now())
+    }
+
+    fn wait_duration_at(&self, now: Instant) -> Option<Duration> {
+        self.pads
+            .iter()
+            .filter_map(|(_, pad)| pad.wait_duration_at(now))
+            .min()
+    }
+
+    /// Repeat the earliest due direction and name the pad that owns it.
+    fn tick(&mut self) -> Option<(K, Action)> {
+        self.tick_at(Instant::now())
+    }
+
+    fn tick_at(&mut self, now: Instant) -> Option<(K, Action)> {
+        let mut earliest: Option<(Duration, usize)> = None;
+
+        for (index, (_, pad)) in self.pads.iter().enumerate() {
+            let Some(wait) = pad.wait_duration_at(now) else {
+                continue;
+            };
+            if earliest.is_none_or(|(best, _)| wait < best) {
+                earliest = Some((wait, index));
+            }
+        }
+
+        // Only the pad whose repeat is due ticks; another due pad is one `pump` away, and the
+        // caller then waits zero because its deadline has already passed.
+        let (_, index) = earliest?;
+        let action = self.pads[index].1.repeat.tick_at(now)?;
+        Some((self.pads[index].0, action))
+    }
+
+    fn entry(&mut self, id: K) -> &mut PadState {
+        let index = match self.pads.iter().position(|(pad, _)| *pad == id) {
+            Some(index) => index,
+            None => {
+                self.pads.push((id, PadState::default()));
+                self.pads.len() - 1
+            }
+        };
+
+        &mut self.pads[index].1
     }
 }
 
@@ -251,11 +333,11 @@ impl PadState {
             .update(self.dpad.direction().or_else(|| self.stick.direction()))
     }
 
-    fn wait_duration(&self) -> Option<Duration> {
+    fn wait_duration_at(&self, now: Instant) -> Option<Duration> {
         if !self.repeat.is_repeating() {
             return None;
         }
-        self.repeat.wait_duration()
+        self.repeat.wait_duration_at(now)
     }
 }
 
@@ -716,6 +798,103 @@ pub(crate) mod tests {
                 eprintln!("gilrs unavailable here (handled by Reader::new): {error}");
             }
         }
+    }
+
+    /// The co-op bug: pad 1 holds Down (repeat armed), pad 2 presses a button, then pad 1
+    /// disconnects. One shared `PadState`, reset only when the disconnecting pad was the active
+    /// one, left Down repeating every 175 ms forever.
+    #[test]
+    fn disconnecting_a_pad_that_held_a_direction_stops_its_repeat() {
+        let mut pads = Pads::<u32>::default();
+        let after_deadline = Instant::now() + Duration::from_secs(1);
+
+        assert_eq!(
+            pads.apply(1, PadEvent::Pressed(Button::DPadDown)),
+            Some(Action::Down)
+        );
+        assert_eq!(
+            pads.apply(2, PadEvent::Pressed(Button::South)),
+            Some(Action::Confirm)
+        );
+        assert!(pads.wait_duration().is_some(), "pad 1 repeats Down");
+
+        pads.remove(1);
+
+        assert_eq!(
+            pads.wait_duration(),
+            None,
+            "a disconnected pad must not leave a repeat armed"
+        );
+        assert_eq!(
+            pads.tick_at(after_deadline),
+            None,
+            "a disconnected pad must never act again"
+        );
+    }
+
+    /// Pad 2's centred stick is its own state: it must not clear the direction pad 1 still holds
+    /// on its stick.
+    #[test]
+    fn another_pads_centred_stick_does_not_cancel_a_held_direction() {
+        let mut pads = Pads::<u32>::default();
+
+        assert_eq!(
+            pads.apply(1, PadEvent::Axis(Axis::LeftStickY, -0.9)),
+            Some(Action::Down)
+        );
+        assert_eq!(pads.apply(2, PadEvent::Axis(Axis::LeftStickY, 0.0)), None);
+
+        assert!(
+            pads.wait_duration().is_some(),
+            "pad 1 still holds Down after pad 2's centred stick"
+        );
+        assert_eq!(
+            pads.tick_at(Instant::now() + Duration::from_secs(1)),
+            Some((1, Action::Down)),
+        );
+    }
+
+    /// A direction held on any pad repeats, and each repeat names the pad that holds it.
+    #[test]
+    fn both_pads_repeat_their_own_held_direction() {
+        let mut pads = Pads::<u32>::default();
+        let at = Instant::now() + Duration::from_secs(1);
+
+        assert_eq!(
+            pads.apply(1, PadEvent::Pressed(Button::DPadDown)),
+            Some(Action::Down)
+        );
+        assert_eq!(
+            pads.apply(2, PadEvent::Pressed(Button::DPadLeft)),
+            Some(Action::Left)
+        );
+
+        assert_eq!(pads.tick_at(at), Some((1, Action::Down)));
+        assert_eq!(pads.tick_at(at), Some((2, Action::Left)));
+        assert_eq!(pads.tick_at(at), None, "both repeats were just rescheduled");
+    }
+
+    /// Connect reconciliation replaces only the reconnected pad's state.
+    #[test]
+    fn reconciling_a_pad_leaves_the_other_pads_held_direction_alone() {
+        let mut pads = Pads::<u32>::default();
+
+        assert_eq!(
+            pads.apply(1, PadEvent::Pressed(Button::DPadDown)),
+            Some(Action::Down)
+        );
+
+        let mut fresh = PadState::default();
+        assert_eq!(
+            fresh.apply(PadEvent::Pressed(Button::DPadRight)),
+            Some(Action::Right)
+        );
+        pads.set(2, fresh);
+
+        assert!(pads.wait_duration().is_some(), "pad 1's Down is still held");
+        let at = Instant::now() + Duration::from_secs(1);
+        assert_eq!(pads.tick_at(at), Some((1, Action::Down)));
+        assert_eq!(pads.tick_at(at), Some((2, Action::Right)));
     }
 
     fn process_cpu_nanos() -> Option<u128> {
