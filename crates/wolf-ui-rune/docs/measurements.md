@@ -409,3 +409,82 @@ session (`MEASURE_RENDER_NODE`, `scripts/measure-wolf.sh`).
 - Dev Wolf caveat: after the host reboot Wolf served `/api/v1/profiles` bodies over 64 KiB
   NUL-padded past byte 65,494 (both apps showed "Profiles unavailable"). The dev seed's Stress
   profile was trimmed from 20 to 15 apps (63 KB) for these runs; see the report.
+
+## Image cache (2026-12-09)
+
+Persistent icon/cover cache (`src/image_cache.rs`; README "Image cache"). Artifacts:
+`/tmp/wolf-rune-proof/image-cache/` (`runs2/` is the table below, `rounds.sh` and `summary.py`
+reproduce it).
+
+### Where the time went before
+
+Fetch, through the dev Wolf socket (`curl --unix-socket … /api/v1/utils/get-icon`, 5 runs):
+
+| icon | bytes | fetch |
+| --- | ---: | ---: |
+| `icons/orange.png` (local file in Wolf's state folder) | 546 | 0.4–1.4 ms |
+| `https://raw.githubusercontent.com/…/test_ball_icon.png` | 9,821 | **66–290 ms** |
+
+Wolf's `get-icon` (`state/utils.cpp` `get_icon`) re-downloads every `http(s)` icon with curl on
+every request and sends no `ETag`, `Last-Modified` or `Cache-Control`. Wolf's own docs and the GoW
+default config use URLs for covers, so every Wolf UI open pays one internet download per cover.
+
+Decode + downscale + mips (release build, Rune's `ImageCache::load_scaled`, median of 6, off the
+UI thread on Rune's decoder threads, in parallel across covers):
+
+| source | bytes | 267 px target | 534 px target (2× scale) |
+| --- | ---: | ---: | ---: |
+| dev seed icon | 546 | 0.35 ms | 0.35 ms |
+| 600×800 test ball | 9,821 | 2.3 ms | 6.1 ms |
+| 600×900 cover, 256 colours | 411,704 | 4.8 ms | 6.6 ms |
+| 600×900 cover, full colour | 2,537,496 | 9.3 ms | 10.8 ms |
+| 1200×1800 cover | 9,983,310 | 30.5 ms | 32.1 ms |
+
+Reading back a 200×267 RGBA buffer from disk costs ~0.03 ms. Caching decoded pixels would save at
+most ~10 ms per typical cover, all of it already off the UI thread, while storing 190–1,140 KB per
+cover per display scale. **The cache stores the source bytes.** They are the slow part, don't
+depend on the session's resolution, and are what revalidation compares.
+
+### Where it persists
+
+Wolf's docker runner bind-mounts `HOST_APPS_STATE_FOLDER/<paired client>/<app title>` at the
+fixed path `/home/retro` in every app container (`sessions/common.cpp`, created by
+`state/sessions.hpp` `create_stream_session`). No admin setup is needed, and it survives the
+container (`WOLF_STOP_CONTAINER_ON_EXIT` removes the container, not the folder). This image runs
+as root (`UNAME=root`), and the GoW entrypoint's `gosu root` sets `HOME=/root`, which is *not*
+that mount. So the cache defaults to `/home/retro/.cache/wolf-ui/images`, with `XDG_CACHE_HOME`
+and `WOLF_UI_CACHE_DIR` overrides and `WOLF_UI_IMAGE_CACHE=false` to turn it off.
+
+### Cold vs warm open, Wolf's compositor, GPU render node
+
+`scripts/measure-wolf.sh` (`MEASURE_RENDER_NODE=/dev/dri/renderD129`, AMD Raphael iGPU, live dev
+Wolf API). The app starts with `WOLF_UI_STARTUP_TRACE=5 WOLF_UI_STARTUP_TRACE_PROFILE=alice`, which
+opens Alice's apps grid as soon as services start (the harness has no input). New mark:
+`images.apps_grid_settled`, the first moment the grid has drawn every image it asked for. Alice's
+grid has one local cover (Steam, `icons/blue.png`) and one remote cover (Broken Pull, the GitHub
+test ball). `MEASURE_APP_HOME` bind-mounts a host dir at `/home/retro`, as Wolf does: a fresh
+empty dir for **cold**, the same dir every round for **warm**; **off** is
+`WOLF_UI_IMAGE_CACHE=false` (the code path before this change). Seven interleaved rounds.
+
+| config | process start → apps grid fully loaded | apps list loaded → all covers drawn |
+| --- | ---: | ---: |
+| off (no cache, the previous behaviour) | 103.7 ms (97.0–131.1) | 82.2 ms (73.2–97.0) |
+| cold (empty cache) | 110.8 ms (106.9–272.1) | 87.9 ms (86.0–217.0) |
+| **warm (cache present)** | **43.1 ms (40.8–133.1)** | **20.5 ms (14.6–42.3)** |
+
+Medians (range). Round 5 stalled both cold and warm (host load from other builds; first frame
+55/91 ms instead of ~20). A cold open costs the same as no cache (the extra disk miss is ~0.1 ms
+on the blocking pool); a warm open draws the grid ~60 ms sooner here. That is the GitHub download
+Wolf repeats on every open: it scales with every remote cover and with the uplink, and a warm
+grid no longer depends on Wolf's internet access at all. What remains in the warm 20 ms is
+the disk read, decode and the UI thread being free (it is busy with Rune's GPU device setup at
+the same time). The cold and warm final frames are pixel-identical (`compare -metric AE` = 0;
+`cold-apps-grid.png`, `warm-apps-grid.png`).
+
+Every warm open still makes one background `get-icon` per cached path (the revalidation), after
+the grid is drawn; an unchanged answer does nothing else (no decode, no write, no commit). Idle
+work is unchanged: nothing polls, and the two blocking-pool threads exit after 10 s.
+
+End-to-end corrupt file: truncating the ball's cache file to 5,000 bytes gave `WARN dropping
+corrupt image cache entry`, a normal fetch (grid at 299.5 ms, a slow GitHub download), and a
+rewritten 9,965-byte entry. The next open was warm again (39.7 ms).
