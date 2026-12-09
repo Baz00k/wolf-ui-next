@@ -94,7 +94,7 @@ fn a_missing_image_cover_is_grayed_once_per_source() {
         Resolved::Ready(px) => px,
         _ => panic!("green fixture did not resolve"),
     };
-    let dimmed = s.images.dimmed(&pixels);
+    let dimmed = s.images.dimmed(GREEN, &pixels);
     let (w, h, rgba) = dimmed.to_rgba().expect("dimmed copy is an RGBA image");
     assert_eq!((w, h), pixels.size());
     for px in rgba.as_chunks::<4>().0.iter().take(64) {
@@ -104,8 +104,58 @@ fn a_missing_image_cover_is_grayed_once_per_source() {
     // Grayscale then brightness(0.4): the green fixture lands dark.
     assert!(rgba[1] < 60, "brightness(0.4): {}", rgba[1]);
     // A focus rebuild asks again; the cached handle is reused, not rescanned.
-    let again = s.images.dimmed(&pixels);
+    let again = s.images.dimmed(GREEN, &pixels);
     assert_eq!(again.signature(), dimmed.signature(), "one copy per source");
+}
+
+#[test]
+fn the_same_unavailable_cover_dims_its_pixels_once() {
+    let s = fixture_state();
+    // Three view builds of the same card: resolve once per frame, but the grayscale loop runs
+    // only for the first one.
+    for _ in 0..3 {
+        let _ = cover_unavailable(&s, Some(GREEN), COVER, "Game");
+    }
+    let evals = s.images.dim_evals.get();
+    println!("3 cover builds -> {evals} dim pass(es)");
+    assert_eq!(evals, 1, "one grayscale pass per source, not per rebuild");
+}
+
+#[test]
+fn replacing_or_evicting_a_cover_drops_its_dimmed_variant() {
+    let s = fixture_state();
+    let _ = cover_unavailable(&s, Some(GREEN), COVER, "Game");
+    assert_eq!(s.images.dimmed.borrow().len(), 1, "variant cached");
+
+    let key: Arc<str> = Arc::from(GREEN);
+    let green = std::fs::read(crate::dev::fixtures::image_file(GREEN).expect("green fixture"))
+        .expect("green bytes");
+    // Wolf now serves different bytes for the same path: the old decode is replaced, and its
+    // grayscale copy goes with it before the new pixels are drawn.
+    s.images.finish_fetch(
+        &key,
+        267.0,
+        fetched(GREEN, blue_bytes()),
+        Some(content_hash(&green)),
+    );
+    assert!(
+        s.images.dimmed.borrow().is_empty(),
+        "a replaced source evicts its dimmed variant"
+    );
+
+    // Drawing the still-pending swap re-creates one variant; a gone icon then evicts it too.
+    let _ = cover_unavailable(&s, Some(GREEN), COVER, "Game");
+    assert_eq!(s.images.dimmed.borrow().len(), 1);
+    s.images.finish_fetch(
+        &key,
+        267.0,
+        Fetched::Gone,
+        Some(content_hash(&blue_bytes())),
+    );
+    assert!(
+        s.images.dimmed.borrow().is_empty(),
+        "an evicted source entry drops its dimmed variant"
+    );
 }
 
 #[test]
