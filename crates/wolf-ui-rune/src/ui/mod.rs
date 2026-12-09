@@ -31,7 +31,7 @@ pub use badge::{BadgeVariant, badge, badge_with_icon};
 #[allow(unused_imports)]
 pub use button::{Button, ButtonSize, ButtonVariant};
 #[allow(unused_imports)]
-pub use card::{card, card_trigger, card_trigger_tx};
+pub use card::{card, card_trigger};
 #[allow(unused_imports)]
 pub use dialog::DialogShell;
 #[allow(unused_imports)]
@@ -39,10 +39,7 @@ pub use focusable::focusable_tx;
 #[allow(unused_imports)]
 pub use numpad::numpad;
 #[allow(unused_imports)]
-pub use progress::{
-    ProgressTone, progress, progress_panel, pulse, skeleton, skeleton_line, skeleton_still,
-    spinner, spinner_keyed,
-};
+pub use progress::{ProgressTone, progress, pulse, skeleton_still, spinner, spinner_keyed};
 #[allow(unused_imports)]
 pub use status_alert::{StatusAlertVariant, status_alert};
 #[allow(unused_imports)]

@@ -32,7 +32,7 @@ use crate::ui::icon::{Icon, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge_with_icon,
-    card_trigger_tx, pulse, skeleton_still, status_alert,
+    card_trigger, pulse, skeleton_still, status_alert,
 };
 
 /// Per-screen state owned by this view.
@@ -423,7 +423,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
     }
 
     let lift = crate::focus::focus_lift(s, &key);
-    card_trigger_tx(
+    card_trigger(
         key,
         label,
         move |s: &mut State, tx: &mut Tx| {
@@ -486,7 +486,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     }
 
     let lift = crate::focus::focus_lift(s, &key);
-    card_trigger_tx(
+    card_trigger(
         key,
         label,
         move |s: &mut State, tx: &mut Tx| {

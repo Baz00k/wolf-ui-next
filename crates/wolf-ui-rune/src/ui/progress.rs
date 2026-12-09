@@ -4,9 +4,9 @@
 //! spinner and skeleton animate on Rune's shared render clock (a repeating keyframe sequence,
 //! display-rate paced, reduced-motion aware); nothing polls while the screen is idle.
 
-use rune::{Beat, Color, Easing, El, Sequence, Shape, col, el, row, text};
+use rune::{Beat, Color, Easing, El, Sequence, Shape, el};
 
-use crate::theme::{border, motion, palette, radius, space, type_};
+use crate::theme::{motion, palette, radius};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProgressTone {
@@ -16,42 +16,6 @@ pub enum ProgressTone {
 }
 
 impl ProgressTone {
-    fn border(self) -> Color {
-        let c = palette();
-        match self {
-            ProgressTone::Primary => c.primary.alpha(0.3),
-            // Dioxus `border-yellow-300/30`.
-            ProgressTone::Warning => c.warning_text.alpha(0.3),
-        }
-    }
-
-    fn panel_fill(self) -> Color {
-        let c = palette();
-        match self {
-            ProgressTone::Primary => c.primary.alpha(0.1),
-            // Dioxus `bg-yellow-300/10` (not the badge's yellow-400/10).
-            ProgressTone::Warning => c.progress_warning_soft,
-        }
-    }
-
-    fn label_color(self) -> Color {
-        let c = palette();
-        match self {
-            ProgressTone::Primary => c.foreground,
-            // Dioxus `truncate text-yellow-100`.
-            ProgressTone::Warning => c.warning_text_soft,
-        }
-    }
-
-    fn value_color(self) -> Color {
-        let c = palette();
-        match self {
-            ProgressTone::Primary => c.foreground,
-            // Dioxus `shrink-0 tabular-nums text-yellow-200`.
-            ProgressTone::Warning => c.warning_value,
-        }
-    }
-
     fn fill(self) -> Color {
         let c = palette();
         match self {
@@ -81,46 +45,6 @@ pub fn progress(value: u8, tone: ProgressTone) -> El {
                 .radius(radius::FULL)
                 .fill(tone.fill())
                 .motion(motion::STATE),
-        )
-}
-
-/// Labelled progress row: `Installing…` and `42 %` above the bar.
-pub fn progress_panel(label: impl Into<String>, progress_value: u8, tone: ProgressTone) -> El {
-    let value = progress_value.min(100);
-    let label = label.into();
-    col()
-        .key(format!("progress-panel-{label}"))
-        .w_full()
-        .radius(radius::LG)
-        .border(border::HAIRLINE, tone.border())
-        .fill(tone.panel_fill())
-        .px(space::S4)
-        .py(space::S3)
-        .child(
-            row()
-                .key("progress-heading")
-                .w_full()
-                .justify_between()
-                .gap(space::S4)
-                .child(
-                    text(label)
-                        .key("label")
-                        .font(type_::PROGRESS)
-                        .color(tone.label_color())
-                        .truncate(),
-                )
-                .child(
-                    text(format!("{value}%"))
-                        .key("value")
-                        .font(type_::PROGRESS)
-                        .color(tone.value_color()),
-                ),
-        )
-        .child(
-            el().key("bar")
-                .w_full()
-                .mt(space::S2)
-                .child(progress(value, tone)),
         )
 }
 
@@ -195,19 +119,10 @@ pub fn skeleton_still(width: f32, height: f32) -> El {
         .fill(c.muted)
 }
 
-/// A pulsing placeholder block, sized to stand in for the content it replaces.
-pub fn skeleton(width: f32, height: f32) -> El {
-    pulse(skeleton_still(width, height))
-}
-
-/// A skeleton that fills its parent's width.
-pub fn skeleton_line(height: f32) -> El {
-    pulse(skeleton_still(1.0, height).w_full())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::col;
 
     #[test]
     fn progress_clamps_to_100() {
@@ -242,43 +157,6 @@ mod tests {
         assert_eq!(bar.rect[3], 6.0, "h-1.5");
         assert_eq!(bar.radius, radius::FULL, "rounded-full");
         assert_eq!(bar.fill, c.track, "bg-background/80 track");
-    }
-
-    #[test]
-    fn warning_panel_uses_the_yellow_ramp() {
-        let c = palette();
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            col()
-                .size(500.0, 200.0)
-                .child(progress_panel("Updating", 42, ProgressTone::Warning))
-        }
-        let mut rt = rune::Runtime::new((), view, (520.0, 220.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        let elements = rt.elements();
-        let panel = elements
-            .iter()
-            .find(|e| {
-                e.key
-                    .as_deref()
-                    .is_some_and(|k| k.starts_with("progress-panel"))
-            })
-            .expect("panel");
-        assert_eq!(panel.border_color, Some(c.warning_text.alpha(0.3)));
-        assert_eq!(panel.fill, c.progress_warning_soft);
-        let label = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("label"))
-            .expect("label");
-        assert_eq!(
-            label.text_color,
-            Some(c.warning_text_soft),
-            "text-yellow-100"
-        );
-        let value = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("value"))
-            .expect("value");
-        assert_eq!(value.text_color, Some(c.warning_value), "text-yellow-200");
     }
 
     #[test]
@@ -327,7 +205,8 @@ mod tests {
         }
         fn view(s: &S, _: &mut rune::Cx<S>) -> El {
             if s.show {
-                el().size(200.0, 80.0).child(skeleton(100.0, 16.0))
+                el().size(200.0, 80.0)
+                    .child(pulse(skeleton_still(100.0, 16.0)))
             } else {
                 el()
             }

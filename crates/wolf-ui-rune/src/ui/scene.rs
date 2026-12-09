@@ -12,15 +12,14 @@ use crate::theme::{palette, radius, space, type_};
 use super::icon::{Icon, icon};
 use super::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, DialogShell, ProgressTone, StatusAlertVariant,
-    ToastKind, badge, card_trigger, numpad, progress, progress_panel, skeleton, skeleton_line,
-    spinner, spinner_keyed, status_alert,
+    ToastKind, badge, card_trigger, numpad, progress, pulse, skeleton_still, spinner,
+    spinner_keyed, status_alert,
 };
 
 /// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
 /// and hover so both states are visible in a single still.
 pub fn showcase(s: &mut State) {
     s.screen = Screen::Primitives;
-    s.toasts.clear();
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -48,7 +47,6 @@ pub fn showcase(s: &mut State) {
 /// shows the button ring and the card ring in separate stills (one focus system, one target).
 pub fn showcase_button(s: &mut State) {
     s.screen = Screen::Primitives;
-    s.toasts.clear();
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -70,7 +68,6 @@ pub fn showcase_button(s: &mut State) {
 /// in proof stills.
 pub fn showcase_plain(s: &mut State) {
     s.screen = Screen::Primitives;
-    s.toasts.clear();
     rune::scene_hover("showcase-button-hover");
     rune::scene_focus("showcase-card-focus", true);
 }
@@ -80,7 +77,6 @@ pub fn showcase_plain(s: &mut State) {
 /// (`bottom-16`).
 pub fn showcase_toasts(s: &mut State) {
     s.screen = Screen::PrimitivesToasts;
-    s.toasts.clear();
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -112,7 +108,6 @@ pub fn showcase_toasts(s: &mut State) {
 /// message and an action slot, at the Dioxus `max-w-2xl` width.
 pub fn showcase_status(s: &mut State) {
     s.screen = Screen::PrimitivesStatus;
-    s.toasts.clear();
     rune::scene_focus("status/retry", true);
 }
 
@@ -120,14 +115,12 @@ pub fn showcase_status(s: &mut State) {
 /// card) at their real sizes, so the pulse and the reserved caption row are provable.
 pub fn showcase_skeletons(s: &mut State) {
     s.screen = Screen::PrimitivesSkeletons;
-    s.toasts.clear();
 }
 
 /// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and
 /// the spinner (Dioxus's only indeterminate loading state).
 pub fn showcase_progress(s: &mut State) {
     s.screen = Screen::PrimitivesProgress;
-    s.toasts.clear();
 }
 
 pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
@@ -345,7 +338,7 @@ fn persona_skeleton(index: usize) -> El {
                         .justify_center()
                         .pt(space::S16)
                         .child(
-                            skeleton(crate::images::AVATAR, crate::images::AVATAR)
+                            skeleton_block(crate::images::AVATAR, crate::images::AVATAR)
                                 .radius(radius::FULL)
                                 .mb(space::S6),
                         ),
@@ -357,7 +350,7 @@ fn persona_skeleton(index: usize) -> El {
                         .items_center()
                         .px(space::S6)
                         .pb(space::S12)
-                        .child(skeleton(160.0, 40.0).radius(radius::MD)),
+                        .child(skeleton_block(160.0, 40.0).radius(radius::MD)),
                 ),
         )
 }
@@ -374,7 +367,7 @@ fn app_skeleton() -> El {
                 .radius(radius::XL)
                 .layer_opacity(0.7)
                 .child(
-                    skeleton(288.0, 384.0)
+                    skeleton_block(288.0, 384.0)
                         .radius(radius::XL)
                         .border(1.0, c.border)
                         .child(
@@ -385,8 +378,8 @@ fn app_skeleton() -> El {
                                 .items_start()
                                 .justify_between()
                                 .gap(space::S3)
-                                .child(skeleton(64.0, 20.0).radius(radius::FULL))
-                                .child(skeleton(112.0, 28.0).radius(radius::FULL)),
+                                .child(skeleton_block(64.0, 20.0).radius(radius::FULL))
+                                .child(skeleton_block(112.0, 28.0).radius(radius::FULL)),
                         )
                         .child(
                             col()
@@ -396,7 +389,7 @@ fn app_skeleton() -> El {
                                 .h_full()
                                 .items_center()
                                 .justify_center()
-                                .child(skeleton(144.0, 144.0).radius(radius::XL)),
+                                .child(skeleton_block(144.0, 144.0).radius(radius::XL)),
                         ),
                 ),
         )
@@ -429,16 +422,6 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .max_w(900.0)
         .gap(space::S6)
-        .child(progress_panel(
-            "Installing image…",
-            62,
-            ProgressTone::Primary,
-        ))
-        .child(progress_panel(
-            "Updating Wolf UI image",
-            42,
-            ProgressTone::Warning,
-        ))
         .child(
             col()
                 .key("bare-bars")
@@ -475,7 +458,7 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Progress",
-        "Dioxus Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms; panel rounded-lg border px-4 py-3, text-sm font-bold",
+        "Dioxus Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms",
         body,
     )
 }
@@ -549,11 +532,6 @@ fn left_column() -> El {
                 .child(card("showcase-card-focus", "Elden Ring", 1))
                 .child(card("showcase-card-3", "Celeste", 2)),
         )
-        .child(progress_panel(
-            "Installing image…",
-            62,
-            ProgressTone::Primary,
-        ))
         .child(status_alert(
             Some("Connection lost".into()),
             "Wolf UI will retry automatically. You can also pick another profile.",
@@ -620,8 +598,8 @@ fn right_column() -> El {
                         .key("loading-lines")
                         .grow(1.0)
                         .gap(space::S2)
-                        .child(skeleton_line(10.0))
-                        .child(skeleton_line(10.0)),
+                        .child(pulse(skeleton_still(1.0, 10.0).w_full()))
+                        .child(pulse(skeleton_still(1.0, 10.0).w_full())),
                 ),
         )
 }
@@ -637,7 +615,7 @@ fn card(key: &str, title: &str, hue: usize) -> El {
     el().key(format!("{key}-cell")).w(150.0).child(card_trigger(
         key,
         format!("Launch {title}"),
-        |_: &mut State| {},
+        |_: &mut State, _: &mut rune::Tx| {},
         col()
             .key("poster")
             .w_full()
@@ -704,4 +682,9 @@ pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
                 .color(c.foreground),
         )
         .child(rows)
+}
+
+/// A pulsing placeholder block, as the product's loading skeletons draw them.
+fn skeleton_block(width: f32, height: f32) -> El {
+    pulse(skeleton_still(width, height))
 }

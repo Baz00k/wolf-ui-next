@@ -101,10 +101,6 @@ impl Toasts {
         id
     }
 
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-
     pub fn messages(&self) -> &[ToastMessage] {
         &self.items
     }
