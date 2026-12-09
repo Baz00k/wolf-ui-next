@@ -1,5 +1,5 @@
 //! Full-screen-ish status alert: the error/info card used for recoverable failures and empty
-//! states (`crates/wolf-ui/src/components/primitives/status_alert.rs`).
+//! states.
 
 use rune::{El, col, text};
 

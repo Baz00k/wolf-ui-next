@@ -80,7 +80,7 @@ fn newest_toast_sits_above_the_older_one_and_ends_64pt_up() {
             .position(|e| e.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("{key}"))
     };
-    // Dioxus `flex-col-reverse`: the first-pushed toast is closest to the bottom edge.
+    // The first-pushed toast is closest to the bottom edge.
     assert!(index("wolf-toast-1") < index("wolf-toast-0"));
     let oldest = elements
         .iter()

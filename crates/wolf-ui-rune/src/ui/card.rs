@@ -1,9 +1,8 @@
 //! Card shell, its parts, the focusable grid trigger and the responsive card grid.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/{card,card_grid}.rs`. The trigger is the
-//! product-critical one: a poster card must read as focused from a couch. It gets a 3 pt ring
-//! at a 4 pt offset, the accent fill, a spring `press_scale`, and a keyboard/gamepad press
-//! path identical to the pointer path.
+//! The trigger is the product-critical one: a poster card must read as focused from a couch. It
+//! gets a 3 pt ring at a 4 pt offset, the accent fill, a spring press scale, and one press path
+//! shared by keyboard, gamepad and pointer.
 
 use rune::{El, Tx, el};
 
@@ -13,8 +12,8 @@ use crate::theme::{border, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
 ///
-/// Dioxus `Card` is `border-2`, and a CSS border takes layout space: content starts 2 pt inside
-/// the card's outer edge. `border_layout` gives Rune the same inset.
+/// The border takes layout space, so content starts 2 pt inside the card's outer edge;
+/// `border_layout` gives Rune the same inset.
 pub fn card(key: impl Into<String>, content: El) -> El {
     let c = palette();
     el().key(key)
@@ -27,8 +26,8 @@ pub fn card(key: impl Into<String>, content: El) -> El {
 }
 
 /// The focus/press behaviour shared by every grid card: the shared interactive surface with the
-/// card look and the couch-distance `outline-3 outline-offset-4` ring clear of the poster.
-/// Confirm on a card is Dioxus `CardTrigger`'s default `Select`; its name says whose card it is.
+/// card look and a ring set clear of the poster for couch distance. Confirm on a card is a
+/// select; the card's name says whose card it is.
 fn trigger_base<S: PointerHost>(
     key: impl Into<String>,
     action_label: impl Into<String>,

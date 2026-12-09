@@ -1,19 +1,19 @@
 //! Modal dialog shell, its header parts and the close affordance.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/dialog.rs` plus the `ActionDialog` card
-//! wrapper (`card.rs` + `action_dialog.rs`). Rune owns the modal stack: mounting the layer traps
-//! focus, makes the background inert, and returns focus to the opener on unmount. The panel
-//! swallows presses so clicking inside never closes it by accident.
+//! Rune owns the modal stack: mounting the layer traps focus, makes the background inert, and
+//! returns focus to the opener on unmount. The panel swallows presses so clicking inside never
+//! closes it by accident.
 //!
-//! Dioxus layout, reproduced here section by section rather than through a uniform panel padding:
+//! The layout, section by section:
 //!
-//! * card `rounded-xl` (11.2), `border-2 border-border`, `bg-card`, `max-w-lg` default,
-//! * header `px-8 py-6` with a `border-b-2 border-border/70` rule, title `text-3xl` truncating,
-//! * body `px-4 py-4` (dialogs that widen it pass their own padding),
-//! * footer `border-t-2 border-border/70 p-4`.
+//! * card: 512 pt wide by default, 11.2 pt corners, 2 pt border, card fill,
+//! * header: 32 pt horizontal and 24 pt vertical padding, a soft rule under it, a truncating
+//!   title,
+//! * body: 16 pt padding (dialogs that widen it pass their own padding),
+//! * footer: a soft rule above, 16 pt padding.
 //!
-//! Dioxus dialogs have no header close button; the footer Cancel button (with its X glyph) and
-//! Escape are the dismissals. Keeping the same chrome is what makes the screenshots line up.
+//! The footer Cancel button (with its X glyph) and Escape are the dismissals; there is no header
+//! close button.
 //!
 //! ```ignore
 //! DialogShell::new("dialog", "Launch game?", body)
@@ -32,24 +32,24 @@ use crate::theme::{border, palette, radius, space, type_};
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::icon::{Icon, icon};
 
-/// Tailwind `max-w-md` (28rem): the PIN keypad dialog.
+/// 448 pt wide: the PIN keypad dialog.
 pub const WIDTH_MD: f32 = 448.0;
-/// Tailwind `max-w-lg` (32rem): action menus and confirmations.
+/// 512 pt wide: action menus and confirmations.
 pub const WIDTH_LG: f32 = 512.0;
-/// Tailwind `max-w-xl` (36rem): the End session confirmation.
+/// 576 pt wide: the End session confirmation.
 pub const WIDTH_XL: f32 = 576.0;
 
-/// Body padding from Dioxus `CardContent` (`px-4 py-4`).
+/// Body padding `[x, y]`.
 pub const BODY_PAD: [f32; 2] = [space::S4, space::S4];
-/// The roomier `px-8 py-6` body of a question or confirmation.
+/// The roomier body padding of a question or confirmation.
 pub const BODY_PAD_WIDE: [f32; 2] = [space::S8, space::S6];
 
 /// Pointer moves and presses over a dialog, forwarded to the app state.
 ///
 /// An open modal owns the pointer inside it, so the window-wide handlers on the root
-/// (`input::track_root`) never hear a move or press over a dialog: hovering a dialog's controls
-/// used to leave focus where it was. Every dialog panel forwards them here instead; the app's
-/// state routes them to the same paths as the root.
+/// (`input::track_root`) never hear a move or press over a dialog. Every dialog panel forwards
+/// them here instead; the app's state routes them to the same paths as the root. Without this,
+/// hovering a dialog's controls leaves focus where it was.
 pub trait PointerHost: 'static {
     fn pointer_moved(&mut self, _p: rune::PointerEvent, _tx: &mut Tx) {}
     fn pointer_pressed(&mut self, _button: PointerButton, _p: rune::PointerEvent, _tx: &mut Tx) {}
@@ -108,7 +108,7 @@ impl<S: PointerHost> DialogShell<S> {
         self
     }
 
-    /// Body padding `[x, y]` (a Dioxus `class` override on `CardContent`).
+    /// Body padding `[x, y]`.
     pub fn body_pad(mut self, body_pad: [f32; 2]) -> Self {
         self.body_pad = body_pad;
         self
@@ -199,9 +199,9 @@ impl<S: PointerHost> DialogShell<S> {
             .gap(space::S1)
             .px(space::S8)
             .py(space::S6)
-            // Dioxus `border-b-2 border-border/70`: the token already carries the `/70` alpha.
-            // `Color::alpha` replaces alpha instead of multiplying, so the pre-multiplied
-            // `border_soft` is the match (the raw border would draw a near-white rule).
+            // The rule uses the pre-multiplied soft border: `Color::alpha` replaces alpha
+            // instead of multiplying, so applying 70 % to the raw border would draw a near-white
+            // rule.
             .border_sides([0.0, 0.0, 2.0, 0.0], c.border_soft)
             .child(title);
         if let Some(description) = self.description {
@@ -279,8 +279,8 @@ pub fn icon_label(glyph: El, label: &str, color: rune::Color) -> El {
         )
 }
 
-/// Dioxus `DialogCancelButton`: Ghost/Xl, grows, the muted X glyph. A Cancel is a pointer
-/// "back", so it plays the Back blip, not Select. Finish it with `on_press_tx`.
+/// A Ghost/Xl Cancel that grows, with the muted X glyph. Cancel is a pointer "back", so it
+/// plays the Back blip, not Select. Finish it with `on_press_tx`.
 pub fn cancel_button(key: impl Into<String>, disabled: bool) -> Button {
     let muted = palette().muted_foreground;
     Button::new("Cancel")
@@ -393,7 +393,7 @@ mod tests {
             .iter()
             .find(|e| e.key.as_deref() == Some("dialog-title"))
             .expect("title");
-        // Header px-8 leaves the title 32 pt from the card edge.
+        // The header's horizontal padding leaves the title 32 pt from the card edge.
         assert!(
             (title.rect[0] - heading.rect[0] - space::S8).abs() < 1.0,
             "title is inset by px-8: title {:?} heading {:?}",

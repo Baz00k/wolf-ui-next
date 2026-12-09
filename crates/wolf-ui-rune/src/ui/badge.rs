@@ -1,4 +1,4 @@
-//! Badge: a small uppercase status pill (`crates/wolf-ui/src/components/primitives/badge.rs`).
+//! Badge: a small uppercase status pill.
 
 use rune::{El, el, text};
 
@@ -13,8 +13,7 @@ pub enum BadgeVariant {
     Warning,
     /// Over a poster image: a dark veil without a border.
     Overlay,
-    /// Warning ink and border over the poster veil: Dioxus's `PullBadge`
-    /// (`Badge Warning` with `bg-black/55`).
+    /// Warning ink and border over the poster veil.
     WarningOverlay,
 }
 
@@ -24,9 +23,7 @@ impl BadgeVariant {
         match self {
             BadgeVariant::Neutral => (c.background_half, c.border, c.muted_foreground),
             BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
-            // Dioxus `border-yellow-400/30 bg-yellow-400/10 text-yellow-300`.
             BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
-            // Dioxus `border-transparent bg-black/55 text-muted-foreground backdrop-blur-sm`.
             BadgeVariant::Overlay => (
                 c.overlay_badge,
                 rune::Color::TRANSPARENT,
@@ -40,14 +37,14 @@ impl BadgeVariant {
 /// What a badge draws before its label.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
-    /// A 14 pt icon in the badge's ink (`h-3.5 w-3.5`, `gap-1.5`), as a `currentColor` Heroicon
-    /// does in Dioxus.
+    /// A 14 pt icon in the badge's ink.
     Icon(Icon),
-    /// An 8 pt status dot (`h-2 w-2 rounded-full`, `gap-2`).
+    /// An 8 pt status dot.
     Dot(rune::Color),
 }
 
-/// Dioxus `Badge` padding, `px-3 py-1`. The app card's status pills are larger.
+/// Compact badge padding: 12 pt horizontal, 4 pt vertical. The app card's status pills are
+/// larger.
 pub const COMPACT: (f32, f32) = (space::S3, space::S1);
 
 /// A non-interactive uppercase pill. Not focusable: badges never take gamepad focus.
@@ -191,7 +188,7 @@ mod tests {
             assert_eq!(pill.fill, fill, "{variant:?} fill");
             assert_eq!(pill.border_color, border, "{variant:?} border");
             assert_eq!(pill.radius, radius::FULL, "{variant:?} radius");
-            // py-1 (4) + text-sm line-height 20 + py-1.
+            // 4 pt padding + 20 pt text line + 4 pt padding.
             assert_eq!(pill.rect[3], 28.0, "{variant:?} height");
             let label = rt
                 .elements()

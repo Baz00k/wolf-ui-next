@@ -1,13 +1,13 @@
-//! Shared primitives (button, card, badge, dialog shell, toast, progress, numpad...).
-//! OWNER: theme agent.
+//! Shared primitives: button, card, badge, dialog shell, toast, progress, numpad.
 //!
 //! Every interactive primitive:
 //! - takes a stable `key` (focus, tests and scenes target elements by it),
 //! - is `.focusable(true)` with a `button` role and an accessible label,
 //! - activates from pointer, touch, Space and Enter,
 //! - is built on [`interactive::interactive`], which defines the rest, focused and disabled
-//!   looks once. Focus is the only highlight: hovering a control focuses it, so nothing paints
-//!   a separate hover style. Press feedback (a spring scale) stays.
+//!   looks once. Focus is the only highlight: hovering a control focuses it, so no control
+//!   paints a separate hover style. Press feedback (a spring scale) answers the press, not a
+//!   state.
 //!
 //! Call [`crate::theme::apply`] once at the top of the root view for the global text colour,
 //! default focus ring, pointer cursor and Return activation.
@@ -36,10 +36,10 @@ pub use status_alert::{StatusAlertVariant, status_alert};
 
 #[cfg(test)]
 mod tests {
-    /// Guard for the launch regression (rune#4540): `El::rotate` on anything but a leaf `Shape`
-    /// makes the first frame wait ~1.3 s for the GPU on software Vulkan. Draw tilted strokes as
-    /// vector lines instead. The spinner's `Beat::rotate` is the one
-    /// allowed turn: it never shows on the first screen (profiles loads with skeletons).
+    /// `El::rotate` on anything but a leaf `Shape` makes the first frame wait ~1.3 s for the GPU
+    /// on software Vulkan (rune#4540), so draw tilted strokes as vector lines instead. The
+    /// spinner's `Beat::rotate` is the one allowed turn: it never shows on the first screen
+    /// (profiles loads with skeletons).
     #[test]
     fn no_element_rotation_outside_the_spinner() {
         let mut offenders = Vec::new();

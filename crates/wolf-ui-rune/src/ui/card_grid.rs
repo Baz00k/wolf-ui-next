@@ -1,6 +1,6 @@
-//! The Dioxus `CardGrid` track math the profiles and apps grids share:
-//! `repeat(auto-fit | auto-fill, minmax(min(100%, 14rem), 18rem))`, `sm:minmax(18rem, 22rem)`,
-//! with `gap-4 p-2`, `sm:gap-6 sm:p-4` and `md:gap-8 md:p-5`.
+//! The auto-repeating track math the profiles and apps grids share: tracks from
+//! `minmax(14rem, 18rem)`, from `minmax(18rem, 22rem)` above `sm:`, with the grid's gap and
+//! padding following the breakpoints.
 //!
 //! Every size is a plain rem (16 pt), so the grid does not follow the couch scale. Each screen
 //! builds its own rows from these numbers: profiles collapses the tracks no card occupies
@@ -11,9 +11,9 @@ use crate::theme::{bp, space};
 /// The grid's spacing and track bounds at one window width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CardGrid {
-    /// `gap-4 sm:gap-6 md:gap-8`.
+    /// The gap between tracks.
     pub gap: f32,
-    /// The grid's own padding, `p-2 sm:p-4 md:p-5`.
+    /// The grid's own padding.
     pub pad: f32,
     /// One track's `minmax()` bounds.
     min_track: f32,

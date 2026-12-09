@@ -1,12 +1,11 @@
 //! The launcher's icons: one variant per mark the app draws, in Heroicons' own path data.
 //!
-//! The Dioxus app got its icons from `dioxus-free-icons` (`hi_solid_icons`). Each [`Icon`] below
-//! carries the exact `d` strings of the same Heroicons icon, so the Rune port draws the same
-//! shapes instead of hand-built bars and boxes: the 20×20 `fill_rule="evenodd"` solid paths.
+//! Each [`Icon`] carries the exact `d` strings of a Heroicons solid icon: the 20×20
+//! `fill_rule="evenodd"` paths.
 //!
 //! Draw icons with [`icon`]: it renders inside the box it is given, never past it, so a glyph
-//! cannot be clipped by its own element. That is what the old hand-drawn Back arrow got wrong:
-//! two round-capped bars met at slightly different points, leaving a blunt, half-clipped tip.
+//! cannot be clipped by its own element. Hand-built strokes fail this: two round-capped bars met
+//! at slightly different points leave a blunt, half-clipped tip.
 
 use rune::{Color, El, FillRule, Shape, el};
 
@@ -97,7 +96,7 @@ impl Icon {
 struct Spec {
     /// The width and height of the SVG view box (20 for solid Heroicons).
     view: f32,
-    /// One SVG `d` per `<path>` in the Dioxus icon.
+    /// One SVG `d` per `<path>` of the icon.
     paths: &'static [&'static str],
 }
 
@@ -126,9 +125,9 @@ fn paint(spec: Spec, color: Color) -> Shape {
     shape
 }
 
-// Heroicons solid 20×20 paths, copied verbatim from `dioxus-free-icons` `hi_solid_icons`.
-// Multi-subpath icons rely on the even-odd rule for their cut-outs (the cog hub, the play wedge,
-// the X centre) exactly as the SVGs' `fill_rule="evenodd"` does.
+// Heroicons solid 20×20 paths, copied verbatim. Multi-subpath icons rely on the even-odd rule
+// for their cut-outs (the cog hub, the play wedge, the X centre), as the SVGs'
+// `fill_rule="evenodd"` does.
 
 const ARROW_LEFT: &[&str] = &[
     "M9.70711 16.7071C9.31658 17.0976 8.68342 17.0976 8.29289 16.7071L2.29289 10.7071C1.90237 10.3166 1.90237 9.68342 2.29289 9.29289L8.29289 3.29289C8.68342 2.90237 9.31658 2.90237 9.70711 3.29289C10.0976 3.68342 10.0976 4.31658 9.70711 4.70711L5.41421 9H17C17.5523 9 18 9.44772 18 10C18 10.5523 17.5523 11 17 11L5.41421 11L9.70711 15.2929C10.0976 15.6834 10.0976 16.3166 9.70711 16.7071Z",
@@ -230,9 +229,8 @@ mod tests {
     }
 
     /// Heroicons keep every mark inside its own view box. Drawing them at their view box, scaled
-    /// to the requested size, must therefore never paint past the icon element: the old
-    /// hand-drawn Back arrow is the regression this guards against, and a new icon whose path
-    /// leaves the box fails here instead of showing up clipped on a TV.
+    /// to the requested size, must therefore never paint past the icon element: a new icon whose
+    /// path leaves the box fails here instead of showing up clipped on a TV.
     #[test]
     fn every_icon_paints_inside_its_box() {
         for &icon in Icon::ALL {

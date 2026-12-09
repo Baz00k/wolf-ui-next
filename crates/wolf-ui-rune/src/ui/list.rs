@@ -1,6 +1,6 @@
 //! Grouped list rows for settings-style pages: a section (a heading and a card of rows), and
 //! rows that are one focus target each, with a title, a wrapping description and a trailing
-//! value, switch, status or action label. OWNER: settings agent.
+//! value, switch, status or action label.
 //!
 //! A row is the whole hit and focus target, built on [`super::focusable_tx`], so A / Enter /
 //! Space / click / tap do one thing and the shared ring is the focus look. A busy row stays
