@@ -28,7 +28,7 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, profile_id: &str) -> El {
     );
     pin::pin_dialog(
         "Profile PIN required",
-        Some(description),
+        description,
         |s: &mut State, tx: &mut Tx| {
             close(s, tx);
         },

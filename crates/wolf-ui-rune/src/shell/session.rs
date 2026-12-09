@@ -12,7 +12,7 @@ use rune::{El, Tx, row, text, tok::TextStyle};
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
 use crate::theme::{bp, palette, space};
-use crate::ui::dialog::{WIDTH_XL, cancel_content, dialog_with_footer_sized_centered};
+use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, WIDTH_XL, cancel_button};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
@@ -94,15 +94,8 @@ pub fn dialog(s: &State) -> Option<El> {
     let failed = s.shell.session_failed;
     let confirm_label = if failed { "Retry" } else { "End session" };
 
-    let cancel = Button::new("Cancel")
-        .key(CANCEL_KEY)
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Xl)
-        .grow()
+    let cancel = cancel_button(CANCEL_KEY, pending)
         .autofocus(true)
-        .disabled(pending)
-        .sound(crate::audio::Sound::Back)
-        .content(cancel_content())
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             close(s, tx);
         });
@@ -146,34 +139,30 @@ pub fn dialog(s: &State) -> Option<El> {
     }
 
     Some(
-        dialog_with_footer_sized_centered(
-            "shell/session-dialog",
-            "End session?",
-            None,
-            WIDTH_XL,
-            [space::S8, space::S6],
-            |s: &mut State, tx: &mut Tx| {
-                if !s.domain.stopping_session {
-                    close(s, tx);
-                }
-            },
-            body,
-            Some(
+        DialogShell::new("shell/session-dialog", "End session?", body)
+            .width(WIDTH_XL)
+            .body_pad(BODY_PAD_WIDE)
+            .center_heading()
+            .footer(
                 row()
                     .key("shell/session-footer")
                     .w_full()
                     .gap(space::S3)
                     .child(cancel)
                     .child(confirm),
-            ),
-        )
-        // Start on Cancel like the Dioxus dialog, once layout exists.
-        .on_layout_tx(|s: &mut State, _rect, tx: &mut Tx| {
-            if s.shell.session_dialog && s.shell.session_focus_pending {
-                s.shell.session_focus_pending = false;
-                crate::focus::focus_key(s, tx, CANCEL_KEY);
-            }
-        }),
+            )
+            .modal(|s: &mut State, tx: &mut Tx| {
+                if !s.domain.stopping_session {
+                    close(s, tx);
+                }
+            })
+            // Start on Cancel like the Dioxus dialog, once layout exists.
+            .on_layout_tx(|s: &mut State, _rect, tx: &mut Tx| {
+                if s.shell.session_dialog && s.shell.session_focus_pending {
+                    s.shell.session_focus_pending = false;
+                    crate::focus::focus_key(s, tx, CANCEL_KEY);
+                }
+            }),
     )
 }
 

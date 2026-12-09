@@ -34,10 +34,7 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, request: &PairRequest) -> El 
     );
     pin::pin_dialog(
         "Pair device",
-        Some(format!(
-            "Enter the PIN Moonlight shows on {}.",
-            request.client_ip
-        )),
+        format!("Enter the PIN Moonlight shows on {}.", request.client_ip),
         |s: &mut State, tx: &mut Tx| {
             super::close(s, tx);
         },

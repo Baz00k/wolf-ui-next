@@ -45,7 +45,7 @@ use crate::domain::apps::{AppFilter, app_cards};
 use crate::domain::{AppAction, AppCardData, LobbyAction};
 use crate::state::{Screen, State};
 use crate::theme::{palette, space, type_};
-use crate::ui::dialog::cancel_button;
+use crate::ui::dialog::{DialogShell, cancel_button};
 use wolf_api::lobbies::Lobby;
 
 /// Dioxus icon colours from `app_action_dialog.rs` / `lobby_action_dialog.rs`
@@ -379,18 +379,16 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
 /// Fallback dialog when the app or lobby behind an open id disappeared (library refreshed).
 pub(crate) fn unavailable(title: &str, message: &str) -> El {
     let c = palette();
-    crate::ui::dialog_with_footer(
-        "dialog",
-        title,
-        None,
-        dismiss,
-        rune::text(message.to_owned())
-            .key("dialog-missing-message")
-            .font(type_::BODY)
-            .color(c.muted_foreground)
-            .wrap(),
-        Some(cancel_button("dialog-missing-cancel", false, dismiss)),
-    )
+    let message = rune::text(message.to_owned())
+        .key("dialog-missing-message")
+        .font(type_::BODY)
+        .color(c.muted_foreground)
+        .wrap();
+    let footer = cancel_button("dialog-missing-cancel", false)
+        .on_press_tx(|s: &mut State, _tx: &mut Tx| dismiss(s));
+    DialogShell::new("dialog", title, message)
+        .footer(footer)
+        .modal(|s: &mut State, _tx: &mut Tx| dismiss(s))
 }
 
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +

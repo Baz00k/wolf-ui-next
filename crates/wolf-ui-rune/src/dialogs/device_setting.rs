@@ -11,7 +11,7 @@ use rune::{Cx, El, Tx, col};
 use crate::domain::device::{DeviceChoice, DeviceSetting};
 use crate::state::State;
 use crate::theme::{palette, space};
-use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
+use crate::ui::dialog::{DialogShell, cancel_button};
 
 use super::action_row;
 
@@ -55,16 +55,12 @@ pub(super) fn view(s: &State, _cx: &mut Cx<State>, setting: DeviceSetting) -> El
             .checked(current),
         );
     }
-    dialog_with_footer_sized(
-        "dialog",
-        setting.title(),
-        Some(setting.description().to_string()),
-        WIDTH_LG,
-        [space::S4, space::S4],
-        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
-        body,
-        Some(cancel_button("dialog/device/cancel", false, super::dismiss)),
-    )
+    let footer = cancel_button("dialog/device/cancel", false)
+        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
+    DialogShell::new("dialog", setting.title(), body)
+        .description(setting.description())
+        .footer(footer)
+        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
 }
 
 fn pick(s: &mut State, tx: &mut Tx, choice: DeviceChoice) {

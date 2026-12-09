@@ -725,6 +725,97 @@ fn dialog_widths_match_the_dioxus_max_widths() {
     );
 }
 
+// The open dialog's heading (which step is showing).
+fn title(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("dialog-title"))
+        .and_then(|e| e.text)
+}
+
+/// Long enough for a step change or a dialog's exit to finish animating.
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..4 {
+        rt.frame(0.25);
+    }
+}
+
+/// The mouse's back side button, pressed over `(x, y)`.
+fn mouse_back(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    rt.button_down(x, y, rune::PointerButton::Back);
+    rt.button_up(x, y, rune::PointerButton::Back);
+    settle(rt);
+}
+
+fn panel_centre(rt: &Runtime<State>) -> (f32, f32) {
+    let [x, y, w, h] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("dialog-panel"))
+        .expect("dialog panel")
+        .rect;
+    (x + w / 2.0, y + h / 2.0)
+}
+
+fn open_lobby(rt: &mut Runtime<State>, lobby_id: &str) {
+    let lobby_id = lobby_id.to_string();
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(rt);
+    rt.update(move |s, tx| open(s, tx, Dialog::LobbyActions { lobby_id }));
+    settle(rt);
+}
+
+#[test]
+fn the_mouse_back_button_closes_the_profile_pin_gate() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| {
+        open(
+            s,
+            tx,
+            Dialog::ProfilePin {
+                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
+            },
+        )
+    });
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("Profile PIN required"));
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "mouse Back dismisses the PIN gate like Escape"
+    );
+    assert!(focused(&rt, OPENER));
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+}
+
+#[test]
+fn mouse_back_on_the_owner_pin_returns_to_stop() {
+    let mut state = fixture_state();
+    let mut lobby = state.domain.lobbies[0].clone();
+    lobby.id = "bob-lobby".to_string();
+    lobby.name = "Bob's lobby".to_string();
+    lobby.started_by_profile_id = fixtures::PIN_PROFILE_ID.to_string();
+    lobby.pin_required = false;
+    state.domain.lobbies.push(lobby);
+    let mut rt = runtime(state);
+    open_lobby(&mut rt, "bob-lobby");
+    rt.click("dialog/lobby/stop");
+    settle(&mut rt);
+    assert_eq!(title(&rt).as_deref(), Some("PIN required"));
+
+    let centre = panel_centre(&rt);
+    mouse_back(&mut rt, centre);
+    assert_eq!(title(&rt).as_deref(), Some("Bob's lobby"));
+    assert!(focused(&rt, "dialog/lobby/stop"));
+}
+
 #[test]
 fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
     let mut state = fixture_state();

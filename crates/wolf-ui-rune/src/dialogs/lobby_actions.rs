@@ -11,8 +11,7 @@ use wolf_api::lobbies::Lobby;
 use crate::domain::LobbyAction;
 use crate::state::State;
 use crate::theme::space;
-use crate::ui::dialog::WIDTH_LG;
-use crate::ui::dialog::{cancel_button, dialog_with_footer_sized};
+use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
 use super::{DialogStep, PinStep, action_row, icon_ready, icon_stop, lobby, pin};
@@ -70,18 +69,13 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .gap(space::S3)
         .child(join)
         .child(stop);
-    let footer = cancel_button("dialog/lobby/cancel", disabled, super::dismiss);
+    let footer = cancel_button("dialog/lobby/cancel", disabled)
+        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
 
-    dialog_with_footer_sized(
-        "dialog",
-        lobby.name.clone(),
-        Some("Select lobby action".to_string()),
-        WIDTH_LG,
-        [space::S4, space::S4],
-        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
-        body,
-        Some(footer),
-    )
+    DialogShell::new("dialog", lobby.name.clone(), body)
+        .description("Select lobby action")
+        .footer(footer)
+        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
 }
 
 /// Join/stop, asking for a PIN first when the flow needs one.
@@ -110,7 +104,7 @@ fn lobby_pin(s: &State, action: LobbyAction) -> El {
     let footer = pin::buttons(s, action.submit_label(), back.clone(), super::submit_pin);
     pin::pin_dialog(
         "Lobby PIN required",
-        Some(action.pin_description().to_string()),
+        action.pin_description(),
         back,
         pin::body(s),
         footer,
@@ -122,7 +116,7 @@ fn owner_pin(s: &State) -> El {
     let footer = pin::buttons(s, "Stop", back.clone(), super::submit_pin);
     pin::pin_dialog(
         "PIN required",
-        Some("Enter the profile PIN to stop it".to_string()),
+        "Enter the profile PIN to stop it",
         back,
         pin::body(s),
         footer,

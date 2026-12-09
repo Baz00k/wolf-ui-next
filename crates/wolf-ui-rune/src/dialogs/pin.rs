@@ -12,10 +12,10 @@
 use rune::{Color, El, Key, KeyEvent, Tx, col, row, text, tok::TextStyle};
 
 use crate::state::State;
-use crate::theme::{palette, radius, space, type_};
-use crate::ui::dialog::{PointerHost, WIDTH_MD, cancel_content, dialog_panel_sized};
+use crate::theme::{palette, radius, space};
+use crate::ui::dialog::{DialogShell, WIDTH_MD, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
-use crate::ui::{Button, ButtonSize, ButtonVariant, numpad};
+use crate::ui::{Button, ButtonSize, numpad};
 
 /// Dioxus `MAX_PIN_DIGITS`.
 pub const MAX_PIN_DIGITS: usize = 8;
@@ -150,43 +150,21 @@ fn display(len: usize) -> El {
         )
 }
 
-/// The PIN modal: `ui::dialog_panel_sized` (the same card, heading, close affordance and spacing
-/// as `ui::dialog`) with [`on_key`] installed on the modal panel itself. The handler must sit on
-/// the modal element: `El::on_key` handlers live on the focused element or its ancestors, and
-/// Rune's modal membership stops at the panel (the scrim outside it is not a member).
+/// The PIN modal: the shared dialog shell at `max-w-md` with [`on_key`] on its panel, so digits
+/// typed on a keyboard land wherever focus is inside the keypad.
 pub(super) fn pin_dialog(
     title: &str,
-    description: Option<String>,
-    dismiss: impl Fn(&mut State, &mut Tx) + Clone + 'static,
+    description: impl Into<String>,
+    back: impl Fn(&mut State, &mut Tx) + 'static,
     body: El,
     footer: El,
 ) -> El {
-    let c = palette();
-    let dismiss_sound = dismiss.clone();
-    let panel = dialog_panel_sized(
-        "dialog",
-        title,
-        description,
-        WIDTH_MD,
-        [space::S4, space::S4],
-        |_: &mut State| {},
-        body,
-        Some(footer),
-    )
-    .on_key(on_key)
-    .modal_tx(true, move |s: &mut State, tx: &mut Tx| {
-        dismiss_sound(s, tx);
-        s.play_sound(crate::audio::Sound::Back);
-    });
-    rune::el()
-        .key("dialog-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .padding(space::S5)
-        .fill(c.scrim)
-        .child(panel)
+    DialogShell::new("dialog", title, body)
+        .description(description)
+        .width(WIDTH_MD)
+        .on_key(on_key)
+        .footer(footer)
+        .modal(back)
 }
 
 /// Cancel / submit pair. Cancel is the muted Ghost button with its X glyph; submit is primary
@@ -231,15 +209,7 @@ pub(super) fn buttons_for(
 ) -> El {
     let c = palette();
     let busy = state == Submit::Busy;
-    let cancel = Button::new("Cancel")
-        .key("dialog-pin-cancel")
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::Xl)
-        .grow()
-        .disabled(busy)
-        .sound(crate::audio::Sound::Back)
-        .content(cancel_content())
-        .on_press_tx(on_cancel);
+    let cancel = cancel_button("dialog-pin-cancel", busy).on_press_tx(on_cancel);
     let glyph = if busy {
         crate::ui::spinner(20.0, c.primary_foreground)
     } else {
@@ -250,7 +220,7 @@ pub(super) fn buttons_for(
         .size(ButtonSize::Xl)
         .grow()
         .disabled(state == Submit::Waiting)
-        .content(action_label(glyph, submit_label, c.primary_foreground))
+        .content(icon_label(glyph, submit_label, c.primary_foreground))
         .on_press_tx(on_submit);
     row()
         .key("dialog-pin-footer")
@@ -258,19 +228,4 @@ pub(super) fn buttons_for(
         .gap(space::S3)
         .child(cancel)
         .child(submit)
-}
-
-fn action_label(icon: El, label: &str, color: Color) -> El {
-    row()
-        .key("content")
-        .items_center()
-        .gap(space::S3)
-        .child(icon)
-        .child(
-            text(label.to_owned())
-                .key("label")
-                .font(type_::BUTTON_XL)
-                .color(color)
-                .a11y_hidden(),
-        )
 }

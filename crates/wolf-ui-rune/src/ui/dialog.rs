@@ -2,9 +2,8 @@
 //!
 //! Port of `crates/wolf-ui/src/components/primitives/dialog.rs` plus the `ActionDialog` card
 //! wrapper (`card.rs` + `action_dialog.rs`). Rune owns the modal stack: mounting the layer traps
-//! focus, makes the background inert, and returns focus to the opener on unmount. The scrim
-//! dismisses on press and Escape; the panel swallows presses so clicking inside never closes it
-//! by accident.
+//! focus, makes the background inert, and returns focus to the opener on unmount. The panel
+//! swallows presses so clicking inside never closes it by accident.
 //!
 //! Dioxus layout, reproduced here section by section rather than through a uniform panel padding:
 //!
@@ -16,19 +15,16 @@
 //! Dioxus dialogs have no header close button; the footer Cancel button (with its X glyph) and
 //! Escape are the dismissals. Keeping the same chrome is what makes the screenshots line up.
 //!
-//! ```
-//! if s.dialogs.confirm_open {
-//!     ui::dialog(
-//!         "confirm",
-//!         "Launch game?",
-//!         Some("Starts a new Wolf session.".into()),
-//!         |s: &mut State| s.dialogs.confirm_open = false,
-//!         ui::Button::new("Launch").key("confirm-launch").on_press(|s: &mut State| { ... }),
-//!     )
-//! }
+//! ```ignore
+//! DialogShell::new("dialog", "Launch game?", body)
+//!     .description("Starts a new Wolf session")
+//!     .footer(footer)
+//!     .modal(|s: &mut State, _tx: &mut Tx| s.confirm_open = false)
 //! ```
 
-use rune::{El, col, el, row, text};
+use std::rc::Rc;
+
+use rune::{El, KeyEvent, PointerButton, Tx, col, el, row, text};
 
 use crate::audio::Sound;
 use crate::theme::{border, palette, radius, space, type_};
@@ -44,7 +40,9 @@ pub const WIDTH_LG: f32 = 512.0;
 pub const WIDTH_XL: f32 = 576.0;
 
 /// Body padding from Dioxus `CardContent` (`px-4 py-4`).
-const BODY_PAD: [f32; 2] = [space::S4, space::S4];
+pub const BODY_PAD: [f32; 2] = [space::S4, space::S4];
+/// The roomier `px-8 py-6` body of a question or confirmation.
+pub const BODY_PAD_WIDE: [f32; 2] = [space::S8, space::S6];
 
 /// Pointer moves and presses over a dialog, forwarded to the app state.
 ///
@@ -53,343 +51,223 @@ const BODY_PAD: [f32; 2] = [space::S4, space::S4];
 /// used to leave focus where it was. Every dialog panel forwards them here instead; the app's
 /// state routes them to the same paths as the root.
 pub trait PointerHost: 'static {
-    fn pointer_moved(&mut self, _p: rune::PointerEvent, _tx: &mut rune::Tx) {}
-    fn pointer_pressed(
-        &mut self,
-        _button: rune::PointerButton,
-        _p: rune::PointerEvent,
-        _tx: &mut rune::Tx,
-    ) {
-    }
+    fn pointer_moved(&mut self, _p: rune::PointerEvent, _tx: &mut Tx) {}
+    fn pointer_pressed(&mut self, _button: PointerButton, _p: rune::PointerEvent, _tx: &mut Tx) {}
 
     /// A pointer action the dialog performs itself (a scrim dismissal) requests a UI sound here.
     /// The app's state plays it; test and scene states ignore it.
     fn play_sound(&mut self, _sound: Sound) {}
 }
 
-/// [`dialog`] with a pinned footer row (actions).
-pub fn dialog_with_footer<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    dismiss: impl Fn(&mut S) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    let c = palette();
-    let key = key.into();
-    // The mouse's back side button means Back here too: an open modal owns the presses inside
-    // it, so the dialog carries the handler on its panel and Back dismisses like Escape.
-    let back_dismiss = dismiss.clone();
-    let sound_dismiss = dismiss.clone();
-    let back = move |s: &mut S, button: rune::PointerButton, _tx: &mut rune::Tx| {
-        if button != rune::PointerButton::Back {
-            return false;
-        }
-        back_dismiss(s);
-        s.play_sound(Sound::Back);
-        true
-    };
-    // A pointer/touch dismissal (a scrim press) is a "back" action; Escape is consumed by
-    // `input::dispatch` before the modal sees it, so it never plays a second Back here.
-    let dismiss_with_sound = move |s: &mut S| {
-        sound_dismiss(s);
-        s.play_sound(Sound::Back);
-    };
-    let panel = dialog_panel_sized(
-        key.clone(),
-        title,
-        description,
-        WIDTH_LG,
-        BODY_PAD,
-        dismiss.clone(),
-        body,
-        footer,
-    )
-    .modal(true, dismiss_with_sound)
-    .on_button(back.clone());
-    dialog_scrim(key, panel, c, back)
-}
-
-/// [`dialog_with_footer`] with an explicit max width and body padding (a Dioxus `class` override
-/// such as `max-w-xl` / `px-8 py-6` on `CardContent`). The dismissal gets [`Tx`] so a step inside
-/// the dialog (a PIN prompt, the "Protect lobby?" question) can back out to where it came from
-/// and move focus, exactly like Dioxus's nested prompts.
-#[allow(clippy::too_many_arguments)]
-pub fn dialog_with_footer_sized<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    width: f32,
-    body_pad: [f32; 2],
-    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    dialog_with_footer_sized_opts(
-        key,
-        title,
-        description,
-        width,
-        body_pad,
-        false,
-        dismiss,
-        body,
-        footer,
-    )
-}
-
-/// [`dialog_with_footer_sized`] with a centred heading. The End session confirmation centres its
-/// title (and its copy, which the caller aligns) in the Dioxus app.
-#[allow(clippy::too_many_arguments)]
-pub fn dialog_with_footer_sized_centered<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    width: f32,
-    body_pad: [f32; 2],
-    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    dialog_with_footer_sized_opts(
-        key,
-        title,
-        description,
-        width,
-        body_pad,
-        true,
-        dismiss,
-        body,
-        footer,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn dialog_with_footer_sized_opts<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    width: f32,
-    body_pad: [f32; 2],
-    center_heading: bool,
-    dismiss: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    let c = palette();
-    let key = key.into();
-    let back_dismiss = dismiss.clone();
-    let sound_dismiss = dismiss.clone();
-    let back = move |s: &mut S, button: rune::PointerButton, tx: &mut rune::Tx| {
-        if button != rune::PointerButton::Back {
-            return false;
-        }
-        back_dismiss(s, tx);
-        s.play_sound(Sound::Back);
-        true
-    };
-    let dismiss_with_sound = move |s: &mut S, tx: &mut rune::Tx| {
-        sound_dismiss(s, tx);
-        s.play_sound(Sound::Back);
-    };
-    let panel = dialog_panel_sized_with(
-        key.clone(),
-        title,
-        description,
-        width,
-        body_pad,
-        center_heading,
-        |_: &mut S| {},
-        body,
-        footer,
-    )
-    .modal_tx(true, dismiss_with_sound)
-    .on_button(back.clone());
-    dialog_scrim(key, panel, c, back)
-}
-
-fn dialog_scrim<S: PointerHost>(
+/// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
+/// on a scrim as a modal layer; [`DialogShell::panel`] is the bare card for stories.
+pub struct DialogShell<S> {
     key: String,
-    panel: El,
-    c: &crate::theme::Palette,
-    back: impl Fn(&mut S, rune::PointerButton, &mut rune::Tx) -> bool + 'static,
-) -> El {
-    el().key(key)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .center()
-        .padding(space::S5)
-        .fill(c.scrim)
-        .on_button(back)
-        .child(panel)
-}
-
-/// The dialog card without a scrim or modal behaviour, for stories, side panels and the PIN
-/// dialog (which installs its own key handler on the panel).
-pub fn dialog_panel<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    dismiss: impl Fn(&mut S) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    dialog_panel_sized(
-        key,
-        title,
-        description,
-        WIDTH_LG,
-        BODY_PAD,
-        dismiss,
-        body,
-        footer,
-    )
-}
-
-/// [`dialog_panel`] with an explicit max width (`max-w-md` … `max-w-xl`).
-#[allow(clippy::too_many_arguments)]
-pub fn dialog_panel_sized<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
-    description: Option<String>,
-    width: f32,
-    body_pad: [f32; 2],
-    dismiss: impl Fn(&mut S) + Clone + 'static,
-    body: El,
-    footer: Option<El>,
-) -> El {
-    dialog_panel_sized_with(
-        key,
-        title,
-        description,
-        width,
-        body_pad,
-        false,
-        dismiss,
-        body,
-        footer,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn dialog_panel_sized_with<S: PointerHost>(
-    key: impl Into<String>,
-    title: impl Into<String>,
+    title: String,
     description: Option<String>,
     width: f32,
     body_pad: [f32; 2],
     center_heading: bool,
-    _dismiss: impl Fn(&mut S) + Clone + 'static,
+    on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
     body: El,
     footer: Option<El>,
-) -> El {
-    let c = palette();
-    let title = title.into();
-    let key = key.into();
-    let dialog_label = title.clone();
-
-    let mut title_el = text(title)
-        .key("dialog-title")
-        .font(type_::DIALOG_TITLE)
-        .color(c.card_foreground)
-        .truncate();
-    if center_heading {
-        title_el = title_el.align(rune::Align::Center);
-    }
-    let mut header = col()
-        .key("dialog-heading")
-        .w_full()
-        .min_w(0.0)
-        .gap(space::S1)
-        .px(space::S8)
-        .py(space::S6)
-        // Dioxus `border-b-2 border-border/70`: the token already carries the `/70` alpha.
-        // `Color::alpha` replaces alpha instead of multiplying, so the pre-multiplied
-        // `border_soft` is the match (the raw border would draw a near-white rule).
-        .border_sides([0.0, 0.0, 2.0, 0.0], c.border_soft)
-        .child(title_el);
-    if let Some(description) = description {
-        let mut description_el = text(description)
-            .key("dialog-description")
-            .font(type_::LABEL)
-            .color(c.muted_foreground)
-            .text_case(rune::TextCase::Uppercase)
-            .wrap();
-        if center_heading {
-            description_el = description_el.align(rune::Align::Center);
-        }
-        header = header.child(description_el);
-    }
-
-    let body = col()
-        .key("dialog-body")
-        .w_full()
-        .px(body_pad[0])
-        .py(body_pad[1])
-        .child(body);
-
-    let mut panel = col()
-        .key(format!("{key}-panel"))
-        .on_pointer_move_local(|s: &mut S, p, tx| s.pointer_moved(p, tx))
-        .on_any_press(|s: &mut S, button, p, tx| s.pointer_pressed(button, p, tx))
-        .role("dialog")
-        .label(dialog_label)
-        .w_full()
-        .max_w(width)
-        .radius(radius::XL)
-        .border(border::THICK, c.border)
-        .fill(c.card)
-        .child(header)
-        .child(body);
-    if let Some(footer) = footer {
-        panel = panel.child(
-            el().key("dialog-footer")
-                .w_full()
-                .px(space::S4)
-                .py(space::S4)
-                .border_sides([border::THICK, 0.0, 0.0, 0.0], c.border_soft)
-                .child(footer),
-        );
-    }
-    panel
 }
 
-/// The visible half of Dioxus `DialogCancelButton`: the muted X glyph and its label. Pair with
-/// [`Button`] (`Ghost` + `Xl` + grow) for the footer dismissal.
-pub fn cancel_content() -> El {
-    let c = palette();
+impl<S: PointerHost> DialogShell<S> {
+    /// A `max-w-lg` card keyed `key` (the scrim) / `<key>-panel` (the card).
+    pub fn new(key: impl Into<String>, title: impl Into<String>, body: El) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            description: None,
+            width: WIDTH_LG,
+            body_pad: BODY_PAD,
+            center_heading: false,
+            on_key: None,
+            body,
+            footer: None,
+        }
+    }
+
+    /// The muted uppercase line under the title.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Max width (`WIDTH_MD` … `WIDTH_XL`).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Body padding `[x, y]` (a Dioxus `class` override on `CardContent`).
+    pub fn body_pad(mut self, body_pad: [f32; 2]) -> Self {
+        self.body_pad = body_pad;
+        self
+    }
+
+    /// Centre the title and description (the End session confirmation).
+    pub fn center_heading(mut self) -> Self {
+        self.center_heading = true;
+        self
+    }
+
+    /// A key handler on the modal panel itself. `El::on_key` handlers live on the focused element
+    /// or its ancestors, and Rune's modal membership stops at the panel, so this is the one place
+    /// a dialog-wide key (a PIN digit) can be heard.
+    pub fn on_key(mut self, on_key: fn(&mut S, &KeyEvent, &mut Tx) -> bool) -> Self {
+        self.on_key = Some(on_key);
+        self
+    }
+
+    /// The pinned action row.
+    pub fn footer(mut self, footer: El) -> Self {
+        self.footer = Some(footer);
+        self
+    }
+
+    /// The card as a modal over a scrim. `back` is every way out that is not a footer button:
+    /// Escape when it reaches the modal, a scrim press, and the mouse's back side button (an open
+    /// modal owns the presses inside it, so the root's Back handler never hears them). Pointer
+    /// dismissals play the Back blip; Escape is consumed by `input::dispatch` before the modal
+    /// sees it, so it never plays a second one here.
+    pub fn modal(self, back: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        let c = palette();
+        let key = self.key.clone();
+        let back = Rc::new(back);
+        let mouse_back = {
+            let back = back.clone();
+            move |s: &mut S, button: PointerButton, tx: &mut Tx| {
+                if button != PointerButton::Back {
+                    return false;
+                }
+                back(s, tx);
+                s.play_sound(Sound::Back);
+                true
+            }
+        };
+        let panel = self
+            .panel()
+            .modal_tx(true, move |s: &mut S, tx: &mut Tx| {
+                back(s, tx);
+                s.play_sound(Sound::Back);
+            })
+            .on_button(mouse_back.clone());
+        el().key(key)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .center()
+            .padding(space::S5)
+            .fill(c.scrim)
+            .on_button(mouse_back)
+            .child(panel)
+    }
+
+    /// The card alone, with no scrim or modal behaviour.
+    pub fn panel(self) -> El {
+        let c = palette();
+        let dialog_label = self.title.clone();
+
+        let mut title = text(self.title)
+            .key("dialog-title")
+            .font(type_::DIALOG_TITLE)
+            .color(c.card_foreground)
+            .truncate();
+        if self.center_heading {
+            title = title.align(rune::Align::Center);
+        }
+        let mut header = col()
+            .key("dialog-heading")
+            .w_full()
+            .min_w(0.0)
+            .gap(space::S1)
+            .px(space::S8)
+            .py(space::S6)
+            // Dioxus `border-b-2 border-border/70`: the token already carries the `/70` alpha.
+            // `Color::alpha` replaces alpha instead of multiplying, so the pre-multiplied
+            // `border_soft` is the match (the raw border would draw a near-white rule).
+            .border_sides([0.0, 0.0, 2.0, 0.0], c.border_soft)
+            .child(title);
+        if let Some(description) = self.description {
+            let mut description = text(description)
+                .key("dialog-description")
+                .font(type_::LABEL)
+                .color(c.muted_foreground)
+                .text_case(rune::TextCase::Uppercase)
+                .wrap();
+            if self.center_heading {
+                description = description.align(rune::Align::Center);
+            }
+            header = header.child(description);
+        }
+
+        let body = col()
+            .key("dialog-body")
+            .w_full()
+            .px(self.body_pad[0])
+            .py(self.body_pad[1])
+            .child(self.body);
+
+        let mut panel = col()
+            .key(format!("{}-panel", self.key))
+            .on_pointer_move_local(|s: &mut S, p, tx| s.pointer_moved(p, tx))
+            .on_any_press(|s: &mut S, button, p, tx| s.pointer_pressed(button, p, tx))
+            .role("dialog")
+            .label(dialog_label)
+            .w_full()
+            .max_w(self.width)
+            .radius(radius::XL)
+            .border(border::THICK, c.border)
+            .fill(c.card)
+            .child(header)
+            .child(body);
+        if let Some(on_key) = self.on_key {
+            panel = panel.on_key(on_key);
+        }
+        if let Some(footer) = self.footer {
+            panel = panel.child(
+                el().key("dialog-footer")
+                    .w_full()
+                    .px(space::S4)
+                    .py(space::S4)
+                    .border_sides([border::THICK, 0.0, 0.0, 0.0], c.border_soft)
+                    .child(footer),
+            );
+        }
+        panel
+    }
+}
+
+/// A footer button's content: a 20 pt glyph and its `BUTTON_XL` label, both in `color`.
+pub fn icon_label(glyph: El, label: &str, color: rune::Color) -> El {
     row()
-        .key("dialog-cancel-content")
+        .key("content")
         .items_center()
         .gap(space::S3)
-        .child(icon(Icon::X, 20.0, c.muted_foreground))
+        .child(glyph)
         .child(
-            text("Cancel")
+            text(label.to_owned())
                 .key("label")
                 .font(type_::BUTTON_XL)
-                .color(c.muted_foreground)
+                .color(color)
                 .a11y_hidden(),
         )
 }
 
-/// Builder convenience: the shared Ghost/Xl Cancel button with the Dioxus X glyph.
-pub fn cancel_button<S: 'static>(
-    key: impl Into<String>,
-    disabled: bool,
-    on_press: impl Fn(&mut S) + 'static,
-) -> El {
+/// Dioxus `DialogCancelButton`: Ghost/Xl, grows, the muted X glyph. A Cancel is a pointer
+/// "back", so it plays the Back blip, not Select. Finish it with `on_press_tx`.
+pub fn cancel_button(key: impl Into<String>, disabled: bool) -> Button {
+    let muted = palette().muted_foreground;
     Button::new("Cancel")
         .key(key)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Xl)
         .grow()
         .disabled(disabled)
-        // A Cancel is a pointer "back": the Back blip, not Select.
-        .sound(crate::audio::Sound::Back)
-        .content(cancel_content())
-        .on_press(on_press)
+        .sound(Sound::Back)
+        .content(icon_label(icon(Icon::X, 20.0, muted), "Cancel", muted))
 }
 
 #[cfg(test)]
@@ -405,14 +283,8 @@ mod tests {
 
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         if s.open {
-            dialog_with_footer(
-                "dlg",
-                "Title",
-                None,
-                |s: &mut S| s.open = false,
-                el().size(10.0, 10.0),
-                None,
-            )
+            DialogShell::new("dlg", "Title", el().size(10.0, 10.0))
+                .modal(|s: &mut S, _: &mut rune::Tx| s.open = false)
         } else {
             el().key("root").size(100.0, 100.0)
         }

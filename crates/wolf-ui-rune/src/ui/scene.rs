@@ -11,8 +11,8 @@ use crate::theme::{palette, radius, space, type_};
 
 use super::icon::{Icon, icon};
 use super::{
-    BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone, StatusAlertVariant, ToastKind,
-    badge, card_trigger, dialog_panel, numpad, progress, progress_panel, skeleton, skeleton_line,
+    BadgeVariant, Button, ButtonSize, ButtonVariant, DialogShell, ProgressTone, StatusAlertVariant,
+    ToastKind, badge, card_trigger, numpad, progress, progress_panel, skeleton, skeleton_line,
     spinner, spinner_keyed, status_alert,
 };
 
@@ -569,13 +569,10 @@ fn right_column() -> El {
         .w(380.0)
         .gap(space::S4)
         .child(
-            el().key("showcase-dialog")
-                .radius(radius::R2XL)
-                .child(dialog_panel(
+            el().key("showcase-dialog").radius(radius::R2XL).child(
+                DialogShell::<State>::new(
                     "showcase-panel",
                     "Enter PIN",
-                    Some("4-digit profile PIN".into()),
-                    |_: &mut State| {},
                     col()
                         .key("pin-display")
                         .w_full()
@@ -590,8 +587,10 @@ fn right_column() -> El {
                                 .font(type_::NUMPAD)
                                 .color(c.foreground),
                         ),
-                    None,
-                )),
+                )
+                .description("4-digit profile PIN")
+                .panel(),
+            ),
         )
         .child(
             el().key("showcase-numpad")

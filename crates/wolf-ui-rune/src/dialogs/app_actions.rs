@@ -12,8 +12,8 @@ use rune::{Cx, El, Tx, col, row, text, tok::TextStyle};
 use crate::domain::apps::{app_actions, docker_image};
 use crate::domain::{AppAction, AppCardData};
 use crate::state::State;
-use crate::theme::{palette, space, type_};
-use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
+use crate::theme::{palette, space};
+use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
@@ -60,18 +60,13 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
         ));
     }
 
-    let footer = cancel_button("dialog/app/cancel", pending.is_some(), super::dismiss);
+    let footer = cancel_button("dialog/app/cancel", pending.is_some())
+        .on_press_tx(|s: &mut State, _tx: &mut Tx| super::dismiss(s));
 
-    dialog_with_footer_sized(
-        "dialog",
-        card.title.clone(),
-        Some("Select action".to_string()),
-        WIDTH_LG,
-        [space::S4, space::S4],
-        |s: &mut State, _tx: &mut Tx| super::dismiss(s),
-        body,
-        Some(footer),
-    )
+    DialogShell::new("dialog", card.title.clone(), body)
+        .description("Select action")
+        .footer(footer)
+        .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
 }
 
 fn action_button(
@@ -146,7 +141,7 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .key("dialog/protect/add")
         .size(ButtonSize::Xl)
         .grow()
-        .content(action_content(
+        .content(icon_label(
             icon(Icon::LockClosed, 20.0, c.primary_foreground),
             "Add PIN",
             c.primary_foreground,
@@ -163,20 +158,15 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .child(no_pin)
         .child(add_pin);
 
-    dialog_with_footer_sized(
-        "dialog",
-        "Protect lobby?",
-        None,
-        WIDTH_LG,
-        [space::S8, space::S6],
-        back_to_actions_tx,
-        text("Add a PIN so other players must enter it before joining this co-op lobby.")
-            .key("dialog-protect-copy")
-            .font(PROTECT_BODY)
-            .color(c.muted_foreground)
-            .wrap(),
-        Some(footer),
-    )
+    let copy = text("Add a PIN so other players must enter it before joining this co-op lobby.")
+        .key("dialog-protect-copy")
+        .font(PROTECT_BODY)
+        .color(c.muted_foreground)
+        .wrap();
+    DialogShell::new("dialog", "Protect lobby?", copy)
+        .body_pad(BODY_PAD_WIDE)
+        .footer(footer)
+        .modal(back_to_actions_tx)
 }
 
 /// The co-op lobby PIN keypad ("Choose lobby PIN").
@@ -184,7 +174,7 @@ fn coop_pin(s: &State) -> El {
     let footer = pin::buttons(s, "Create", back_to_protect_tx, super::submit_pin);
     pin::pin_dialog(
         "Choose lobby PIN",
-        Some("Players need this PIN to join".to_string()),
+        "Players need this PIN to join",
         back_to_protect_tx,
         pin::body(s),
         footer,
@@ -252,19 +242,4 @@ fn action_icon(action: AppAction) -> El {
         AppAction::Download => (Icon::Download, icon_update()),
     };
     icon(mark, 20.0, color)
-}
-
-fn action_content(icon: El, label: &str, color: rune::Color) -> El {
-    row()
-        .key("content")
-        .items_center()
-        .gap(space::S3)
-        .child(icon)
-        .child(
-            text(label.to_owned())
-                .key("label")
-                .font(type_::BUTTON_XL)
-                .color(color)
-                .a11y_hidden(),
-        )
 }
