@@ -152,6 +152,15 @@ impl FocusState {
         self.current.as_deref()
     }
 
+    /// Test seam: the geometry snapshot's keyed rects, in tree order.
+    #[cfg(test)]
+    pub fn item_rects(&self) -> Vec<(String, [f32; 4])> {
+        self.items
+            .iter()
+            .map(|item| (item.key.clone(), item.rect))
+            .collect()
+    }
+
     /// The authored label of `key` from the last element snapshot, when it is a current focusable.
     /// The footer uses it as the Confirm hint (Dioxus reads the same thing from `data-actions`).
     pub fn label_of(&self, key: &str) -> Option<&str> {
@@ -659,6 +668,38 @@ pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
     s.focus.set_pending(key.clone(), true, tx.t());
     tx.focus_when_shown(key, true);
+}
+
+/// Move focus to `key` after a change that re-ordered keyed controls without moving any box (a
+/// card grid being sorted), and rebuild the geometry snapshot from the new order. Returns nothing:
+/// the screen brings the view back to its own anchor (the grid asks for offset 0).
+///
+/// [`focus_key`] would reveal `key` from the snapshot taken *before* the re-order, which still
+/// describes where that control sat in the old order. Worse, when the snapshot does not contain
+/// `key` at all (a library that landed after the skeleton left the snapshot describing the
+/// skeleton), `focus_key` defers the reveal until after the handler: its scroll glide is queued
+/// after the screen's own `scroll_to_instant`, so the grid travels to the card's old position —
+/// typically the bottom of the list. This asks for the focus without any reveal, drops the stale
+/// rects, and reads the new order from the commit this change produces.
+///
+/// A keyed re-order moves no box, so no `on_layout` observer fires and the next arrow press would
+/// otherwise move from the old order's geometry.
+pub fn request_after_reorder(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
+    request_when_shown(s, tx, key);
+    refresh_after_commit(s, tx);
+}
+
+/// Drop the current geometry and read it again on the next frame, once the change that asked has
+/// committed and laid out. `Tx::read_elements` runs before this change's view commit, so a read
+/// taken now still describes the layout being replaced; a read queued *from* a read is deferred to
+/// the next frame (`Tx::read_elements` document), which is where the new order exists.
+fn refresh_after_commit(s: &mut State, tx: &mut Tx) {
+    s.focus.invalidate();
+    read_elements_on_screen(s, tx, |s, _elements, tx| {
+        read_elements_on_screen(s, tx, |s, elements, tx| {
+            s.focus.store(&s.screen, elements, tx.t());
+        });
+    });
 }
 
 /// `focus-visible:-top-1` (Dioxus `CardTrigger`): the 4 pt lift a focused card takes. Views add

@@ -89,6 +89,17 @@ Rune (`FocusState::store` → `reveal_target` → `reveal_offset`, `focus::land`
 - One deviation, for tall cards: when the element plus padding cannot fit the viewport, the
   padding shrinks to half the free space (Rune's own reveal clamp) so the whole card stays
   visible. The JS would let the bottom padding clip the top of such a card.
+- **Re-sorts do not reveal from the old order.** Changing the apps sort re-orders keyed cards
+  without moving any box, so no `on_layout` fires and the geometry snapshot still describes the
+  previous order. The screen calls `focus::request_after_reorder` (focus the new first card
+  without a reveal) then `scroll_to_instant(0,0)`; `focus` drops the stale rects and reads the
+  new order one frame after the commit. Revealing the first card from the pre-sort snapshot was
+  the real-server bug: when the snapshot was the loading skeleton (a library that landed in the
+  same-size grid), the deferred reveal ran *after* the scroll-to-top and glided the grid to the
+  first card's old position at the bottom. Regression tests:
+  `a_pointer_press_on_the_sort_control_returns_to_the_top`,
+  `enter_on_the_focused_sort_control_returns_to_the_top`,
+  `the_sort_action_from_a_focused_card_returns_to_the_top`.
 - After the spring settles nothing is scheduled: `--frames 150` on a static apps screen reports
   `animating frames 0 / at-rest frames 149`, and `a_settled_reveal_costs_no_frames` plus the
   screen idle tests assert no frame and no wake after a reveal.
