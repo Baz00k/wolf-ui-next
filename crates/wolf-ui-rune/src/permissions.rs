@@ -13,10 +13,10 @@
 //! | `update` | Updating the Wolf UI image |
 //! | `pairing` | Approving new Moonlight clients by PIN |
 //!
-//! Unset or empty: nothing, and the profiles screen has no settings cog, like the original Wolf
-//! UI. Unknown names are logged and skipped. `WOLF_UI_SETTINGS_ENABLED=true` (the flag this
-//! replaced) still works and means `device,sounds,update`; pairing changes who can stream from
-//! the server, so it is never turned on by anything but its own name.
+//! Unset or empty: nothing, and the profiles screen has no settings cog. Unknown names are logged
+//! and skipped. `WOLF_UI_SETTINGS_ENABLED=true` (the older single flag) still works and means
+//! `device,sounds,update`; pairing changes who can stream from the server, so it is never turned
+//! on by anything but its own name.
 //!
 //! Each capability is a grant token that only [`Permissions`] can make. The settings page draws a
 //! section only from its token, and the actions behind a section take the token as an argument,
@@ -24,7 +24,7 @@
 
 /// The capability list.
 pub const SETTINGS_ENV: &str = "WOLF_UI_SETTINGS";
-/// The single on/off flag `WOLF_UI_SETTINGS` replaced.
+/// The older single on/off flag, still honoured.
 pub const LEGACY_SETTINGS_ENABLED_ENV: &str = "WOLF_UI_SETTINGS_ENABLED";
 
 /// Changing this device's Wolf client settings is allowed.

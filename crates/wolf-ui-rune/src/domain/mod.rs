@@ -1,8 +1,9 @@
-//! Product logic ported from `crates/wolf-ui/src/domain` without Dioxus.
+//! Product logic for the launcher: what Wolf's data means, which requests screens make, and
+//! which outcomes the UI reports.
 //!
 //! Everything here is plain Rust over [`State`]: async loads write through
 //! [`crate::api::Api`] and land in [`DomainState`], live Wolf events arrive on one listener for
-//! the whole run ([`events`]), and finished actions are reported as an [`Outcome`] for the UI
+//! the whole run ([`events`]), and finished actions arrive as an [`Outcome`] for the UI
 //! layer to turn into toasts, focus and dialog changes. Nothing here reaches into screens,
 //! dialogs or toasts. Screens render [`Loadable`] states instead of guessing.
 //!
@@ -82,7 +83,7 @@ pub enum Outcome {
     SessionStopped(Result<(), String>),
 }
 
-/// All domain data for one app run. The only Dioxus-era context values that survive are these.
+/// All domain data for one app run, outliving the screen that loaded it.
 pub struct DomainState {
     /// Profile list plus whether it is loading or failed.
     pub profiles: Loadable<ProfilesData>,

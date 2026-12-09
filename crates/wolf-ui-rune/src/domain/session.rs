@@ -1,5 +1,4 @@
-//! The Moonlight stream session this UI runs inside. Ported from
-//! `crates/wolf-ui/src/domain/session.rs` without Dioxus.
+//! The Moonlight stream session this UI runs inside.
 
 use super::Outcome;
 use crate::state::State;

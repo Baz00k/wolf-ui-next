@@ -1,5 +1,4 @@
-//! This device's Wolf client settings: controller type, mouse and scroll speed. OWNER: settings
-//! agent.
+//! This device's Wolf client settings: controller type, mouse and scroll speed.
 //!
 //! Wolf identifies the Moonlight client behind this Wolf UI by `WOLF_SESSION_ID` (the same id
 //! `app_actions` uses to find this session). Two values exist per setting:

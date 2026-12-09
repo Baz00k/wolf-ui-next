@@ -1,8 +1,7 @@
-//! Icon / cover image loading from the Wolf API with caching. OWNER: images agent.
+//! Icon / cover image loading from the Wolf API with caching.
 //!
-//! Mirrors `crates/wolf-ui/src/domain/image_loader.rs`: a path (relative icon path or an
-//! absolute http(s) URL) is turned into bytes by `wolf_api::utils().icon(path)` and decoded into
-//! drawable pixels, at the size it will be drawn.
+//! A path (a relative icon path or an absolute http(s) URL) is turned into bytes by
+//! `wolf_api::utils().icon(path)` and decoded into drawable pixels, at the size it will be drawn.
 //!
 //! How it works:
 //!
@@ -31,8 +30,8 @@
 //! - Headless dev runs (`--scene`, tests) have no API: `ImagesState::fixtures` reads
 //!   `fixtures/images/<file name of path>` instead, and waits for the decode so a snapshot is
 //!   deterministic. Release builds have no fixture mode.
-//! - A missing icon, an API error, a corrupt payload, or an empty path renders the Dioxus app's
-//!   fallback: a monogram tile in the element's size, never a blank hole.
+//! - A missing icon, an API error, a corrupt payload, or an empty path renders the fallback: a
+//!   monogram tile in the element's size, never a blank hole.
 //! - Nothing polls. A resting window costs zero frames; it keeps the decoded pixels (~277 KiB per
 //!   200×266 icon, mips included) and drops its atlas pages as Rune normally does.
 
@@ -50,11 +49,11 @@ mod fetch;
 #[cfg(test)]
 pub use fetch::finish_fetch_for_test;
 
-/// Profile avatar diameter in the Dioxus app (`h-44 w-44`, a circle).
+/// Profile avatar diameter in points (a circle).
 pub const AVATAR: f32 = 176.0;
-/// App cover card size in the Dioxus app (`aspect-[3/4]` at one grid column).
+/// App cover card size in points (3:4, one grid column).
 pub const COVER: (f32, f32) = (200.0, 267.0);
-/// Corner radius of a cover card (`rounded-lg`).
+/// Corner radius of a cover card.
 pub const COVER_RADIUS: f32 = 8.0;
 /// Every icon decodes at the largest card size that can show it (the cover height), whatever slot
 /// asks first. Wolf configs usually reuse one icon for a profile avatar and its app cover, so one
@@ -113,9 +112,8 @@ pub struct ImagesState {
     /// The persistent byte cache, resolved from the environment on the first API fetch (`None`:
     /// turned off). Never used in fixture mode.
     disk: OnceCell<Option<Arc<DiskCache>>>,
-    /// Grayscale + dim variants for app cards whose image is not installed (Dioxus
-    /// `grayscale brightness-40`). One entry per source image signature: a focus rebuild must
-    /// never rescan the pixels.
+    /// Grayscale + dim variants for app cards whose image is not installed. One entry per source
+    /// image signature: a focus rebuild must never rescan the pixels.
     dimmed: RefCell<HashMap<(u64, u64), rune::Pixels>>,
     /// Decodes handed to `ImageCache` (fixture or API bytes). Proof for the dedupe tests.
     loads: Cell<usize>,
@@ -292,7 +290,7 @@ fn preload(s: &State, paths: &[&str], scale: f32) {
     }
 }
 
-/// Draws an icon or cover at `size` points, `radius` (8 pt, the Dioxus `rounded-lg`).
+/// Draws an icon or cover at `size` points with 8 pt corners.
 ///
 /// Image while loading, monogram when the icon is missing or broken. `label` is the
 /// accessibility name (the profile or app title).
@@ -300,19 +298,19 @@ pub fn icon(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El 
     tile(s, path, size, label, COVER_RADIUS)
 }
 
-/// A round profile avatar, `diameter` points across (`h-44 w-44 rounded-full`).
+/// A round profile avatar, `diameter` points across.
 pub fn avatar(s: &State, path: Option<&str>, diameter: f32, label: &str) -> El {
     tile(s, path, (diameter, diameter), label, diameter * 0.5)
 }
 
-/// An app cover (`aspect-[3/4]`, `rounded-lg`), cover-fit like `object-cover`.
+/// An app cover (3:4, rounded corners), cover-fit.
 pub fn cover(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
     icon(s, path, size, label)
 }
 
-/// An app cover for an app whose Docker image is not installed: the Dioxus card draws it with
-/// `grayscale brightness-40`. The filter runs once per source image and is cached; a focus or
-/// hover rebuild reuses the same handle.
+/// An app cover for an app whose Docker image is not installed, drawn grayscale and dimmed. The
+/// filter runs once per source image and is cached; a focus or hover rebuild reuses the same
+/// handle.
 pub fn cover_unavailable(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
     let (w, h) = size;
     match resolve(s, path, w.max(h), s.zoom.device_scale()) {

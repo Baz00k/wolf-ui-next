@@ -1,4 +1,4 @@
-//! Wolf UI on Rune — spike for issue #45. See ../README.md for the agent conventions.
+//! Wolf UI: the launcher shown in a Moonlight session, built on Rune.
 
 mod api;
 mod audio;
@@ -34,7 +34,7 @@ use state::State;
 
 fn main() {
     init_logging();
-    // Wayland app_id, matching the Dioxus build, so compositor window rules can find us.
+    // Wayland app_id, so compositor window rules can find us.
     rune::set_app_id("wolf-ui");
 
     let app = app(AppSpec {

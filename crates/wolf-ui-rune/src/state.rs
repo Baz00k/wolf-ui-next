@@ -1,5 +1,5 @@
 //! The single app state. Each feature owns its own sub-state struct in its own module;
-//! this file only wires them together. Add fields to YOUR sub-state, not here.
+//! this file only wires them together. Add fields to the owning sub-state, not here.
 //!
 //! The wiring that needs every layer lives here too: [`poll`] (the app's one poll hook) and
 //! [`react`] (what each finished domain action means on screen), so `domain` never reaches up
@@ -11,7 +11,7 @@ use crate::api::Api;
 use crate::domain::Outcome;
 use crate::ui::toast::ToastKind;
 
-/// Which full screen is showing. Mirrors the Dioxus app's routes.
+/// Which full screen is showing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
     #[default]
@@ -69,8 +69,8 @@ fn start_services(handle: AppHandle<State>) {
     handle.update(move |s, tx| {
         tx.instant();
         // Fullscreen is requested at window creation (`App::full_screen` in main.rs: winit sends
-        // xdg_toplevel.set_fullscreen before the first commit); asking again here only cost Wolf's
-        // compositor an extra configure and a full repaint.
+        // xdg_toplevel.set_fullscreen before the first commit), so asking again here would only
+        // make Wolf's compositor do an extra configure and full repaint.
         s.api = Some(api);
         s.preferences = crate::preferences::PreferencesState::load_from_env();
         crate::domain::on_services_started(s);
@@ -106,7 +106,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
                 let message = error_message(action, error);
                 s.toasts.push(tx, ToastKind::Error, message, None);
             }
-            // Dioxus dismisses the action menu whatever the result.
+            // The action menu closes whatever the result.
             crate::dialogs::app_action_complete(s, tx, &profile_id, &app_id);
             true
         }
@@ -170,14 +170,14 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
         } => {
             use crate::domain::image_pulls::{PullKind, PullOutcome, pull_message};
             if let Some(message) = pull_message(kind, &title, outcome) {
-                // Dioxus has no success tone for pulls: they report with the default (info) one.
+                // Pulls have no success tone: they report with the default (info) one.
                 let toast = if outcome == PullOutcome::Failed {
                     ToastKind::Error
                 } else {
                     ToastKind::Info
                 };
                 if kind == PullKind::StartupUpdate {
-                    // `ToastOptions::default().persistent()` in Dioxus: no auto-hide.
+                    // A startup update stays up until the player restarts, so no auto-hide.
                     s.toasts.push_with(tx, toast, message, None, None);
                 } else {
                     s.toasts.push(tx, toast, message, None);

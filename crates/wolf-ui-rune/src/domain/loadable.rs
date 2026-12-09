@@ -1,7 +1,7 @@
 //! The async-data shape every screen renders: nothing yet, loading, ready, or an error message.
 
-/// Ported from the Dioxus app's `use_resource(...)` states: screens can always tell loading,
-/// empty/ready and failed apart, instead of drawing a blank screen on error.
+/// Screens can always tell loading, empty/ready and failed apart, instead of drawing a blank
+/// screen on error.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Loadable<T> {
     #[default]

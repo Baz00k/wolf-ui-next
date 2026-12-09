@@ -1,55 +1,40 @@
-//! UI sounds (navigate / select / back). Port of `crates/wolf-ui/assets/ui-sounds.js`.
+//! UI sounds (navigate / select / back) for the launcher's own controls.
 //!
-//! ## Backend choice
+//! ## Backend
 //!
-//! Two options were on the table: Rune's own `rune-media` (`AudioOutput` + `AudioClip`), or
-//! `rodio`/`cpal` with `lewton`/`symphonia` decoding.
+//! Playback runs on `rune-media`, which already comes in with `rune`'s default features
+//! (`audio-decode`, `ogg-audio`), so it adds no crate. Its `AudioOutput` `dlopen`s
+//! `libpulse-simple.so.0` (PulseAudio, or PipeWire through `pipewire-pulse`) and falls back to
+//! `libasound.so.2`: nothing is linked at build time, the container's `PULSE_SERVER`/socket setup
+//! just works, and a missing daemon is a normal error rather than a start-up failure.
 //!
-//! **Chosen: `rune-media`.** It is already in the process through `rune`'s default features
-//! (`audio-decode`, `ogg-audio`), so it adds no crate and no compile time. Referencing
-//! `AudioClip` does pull the Ogg/Vorbis decoder (symphonia) into the binary, which the linker had
-//! stripped: +7.4 MiB on an unstripped debug build, nothing on the scale of a webview.
-//! `AudioOutput` on Linux `dlopen`s `libpulse-simple.so.0` first (PulseAudio, and PipeWire via
-//! `pipewire-pulse`) and falls back to `libasound.so.2`; nothing is linked at build time, the
-//! container's `PULSE_SERVER`/socket setup just works, and a missing daemon returns a normal
-//! error instead of breaking the build. `AudioClip` decodes the Ogg Vorbis blips with symphonia,
-//! also already compiled.
+//! `cpal`/`rodio` would keep an OS stream callback running for as long as the stream is open,
+//! waking every period (typically ~10 ms) to render silence. That is a small but permanent CPU
+//! burn under a launcher that sits idle for hours in every streaming session, and it needs an
+//! extra thread and timer to close the device again after going quiet.
 //!
-//! **Why not `rodio`/`cpal`:** `cpal` keeps an OS stream callback running for as long as the
-//! stream is open, waking every period (typically ~10 ms) to render silence. That is a slow but
-//! permanent CPU burn under a launcher that sits idle for hours under every streaming session, and
-//! it needs an extra thread + timer to close the device after going quiet. It also links ALSA
-//! directly (needs `libasound2-dev`) and pulls its own decoder stack. `lewton` is small, but
-//! symphonia is already here.
+//! ## Idle cost
 //!
-//! In pull mode rune's worker calls our render callback every ~5 ms while the stream is open,
-//! even when it renders silence (measured 0.6 % of one core over 15 s in this VM). So we close
-//! the stream (dropping `AudioOutput`, whose `Drop` is explicitly non-blocking) 2 s after the last
-//! sound instead of leaving it open; the next input reopens it in ~10-30 ms, on the audio thread
-//! only. When closed, no thread is waking at all.
-//!
-//! ## Lifecycle and idle cost
+//! The device is opened lazily by the audio thread on the first sound, and the stream is dropped
+//! [`QUIET_AFTER`] after the last one, so a quiet launcher has no thread waking at all. Reopening
+//! takes a few tens of milliseconds, on the audio thread, so it is not felt as input latency.
 //!
 //! - `start` spawns one `wolf-ui-audio` thread. It decodes the three embedded Ogg files once
 //!   (~19 KB, a few milliseconds) and then sleeps on an `mpsc` `recv()`. Nothing touches the UI
 //!   thread and nothing opens an audio device at startup.
 //! - `play` only sends an enum down an unbounded channel; it never blocks and never allocates more
-//!   than a channel node. With no audio device, or before `start` ran (headless), it is a no-op;
-//!   device-open failures are logged once and not retried.
-//! - The device is opened lazily on the first sound, by the audio thread. Mixing happens inside
-//!   `AudioOutput`'s pull callback (the device thread drives us), so no extra thread spins while a
-//!   sound plays.
-//! - When no sound has been requested for [`QUIET_AFTER`], the audio thread drops the `AudioOutput`
-//!   and goes back to a blocking `recv()`: zero threads waking, zero audio streaming.
-//! - A failed device open is remembered for the process lifetime (one warning, then silence), so an
-//!   audio-less VM cannot pay the open cost on every keypress.
+//!   than a channel node. Headless, with interface sounds off, or with no usable device, it does
+//!   nothing.
+//! - Mixing happens inside `AudioOutput`'s pull callback, so no extra thread spins while a sound
+//!   plays.
+//! - A failed device open is remembered for the process lifetime (one warning, then silence), so
+//!   an audio-less VM cannot pay the open cost on every keypress.
 //!
-//! ## Behaviour ported from `ui-sounds.js`
+//! ## Behaviour
 //!
-//! Gains are the JS values (navigate 0.15, select 0.18, back 0.13). WebAudio starts a new
-//! `AudioBufferSourceNode` per `play`, so voices overlap with no throttling; we do the same by
-//! mixing every active voice. Sources are 44.1 kHz mono (navigation/select) and stereo (back); we
-//! resample once at load to 48 kHz stereo.
+//! Every `play` starts its own voice, so sounds overlap with no throttling: fast input is heard as
+//! fast input. The sources are 44.1 kHz mono (navigate/select) and stereo (back); [`load`]
+//! resamples them to 48 kHz stereo once, with the gain folded in, so playback is a sum per frame.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -69,7 +54,7 @@ const CHANNELS: usize = 2;
 /// How long the output stream may stay open with no sound before it is closed again.
 const QUIET_AFTER: Duration = Duration::from_secs(2);
 
-// Mirrors `SOUND_GAINS` in `crates/wolf-ui/assets/ui-sounds.js`.
+// Per-sound gain, applied once at load so the loudest blip stays well below full scale.
 const NAVIGATE_GAIN: f32 = 0.15;
 const SELECT_GAIN: f32 = 0.18;
 const BACK_GAIN: f32 = 0.13;
@@ -192,8 +177,8 @@ fn service_loop(rx: Receiver<Sound>) {
                     Ok(sound) => sound,
                     Err(RecvTimeoutError::Timeout) => {
                         if let Some(out) = output.take() {
-                            // Drop closes the stream off the UI thread; log the proof that samples
-                            // reached the device before it does.
+                            // Dropping closes the stream off the UI thread; log how many frames
+                            // the device heard before that.
                             info!(
                                 heard_frames = out.heard_frames(),
                                 "UI sound output closed after quiet"
@@ -291,7 +276,7 @@ fn load(bytes: &[u8], gain: f32) -> Result<Loaded, rune_media::AudioClipError> {
     let src_frames = clip.total_frames();
     let src = clip.samples();
 
-    // Resample to 48 kHz stereo once, applying the JS gain, so playback costs no per-frame work
+    // Resample to 48 kHz stereo once, applying the gain, so playback costs no per-frame work
     // beyond a sum.
     let out_frames = if src_rate == u64::from(SAMPLE_RATE) {
         src_frames as usize
@@ -328,7 +313,7 @@ fn load(bytes: &[u8], gain: f32) -> Result<Loaded, rune_media::AudioClipError> {
     Ok(Loaded { samples, frames })
 }
 
-/// One playing instance of a sound. WebAudio starts a fresh source per `play`; we mirror that.
+/// One playing instance of a sound; every `play` gets its own, so voices overlap.
 struct Voice {
     sound: usize,
     frame: usize,
@@ -347,7 +332,7 @@ impl Mixer {
         }
     }
 
-    /// Start a new voice. No throttling and full overlap, matching `ui-sounds.js`.
+    /// Start a new voice. No throttling and full overlap.
     fn play(&mut self, sound: Sound) {
         let index = sound.index();
         if self.sounds[index].is_some() {
@@ -440,7 +425,7 @@ mod tests {
         let select = load(SELECT_OGG, SELECT_GAIN).unwrap();
         let back = load(BACK_OGG, BACK_GAIN).unwrap();
 
-        // ffprobe on the originals: 0.111 s, 0.111 s, 0.191 s (before ogg trimming).
+        // The original files are 0.111 s, 0.111 s and 0.191 s before ogg trimming.
         for (name, loaded, want) in [
             ("navigate", &nav, 0.110),
             ("select", &select, 0.110),
@@ -484,7 +469,7 @@ mod tests {
     }
 
     /// End-to-end: open a real output, mix all three sounds through it, and confirm the device
-    /// accepted their frames. Ignored because a CI VM may have no audio device (and it sleeps 1 s).
+    /// accepted their frames. Ignored because a CI VM may have no audio device.
     /// Run with `PULSE_SERVER=unix:/tmp/sockets/pulse-socket cargo test plays_all_sounds -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs an audio device; run explicitly"]
@@ -511,8 +496,8 @@ mod tests {
             mixer.lock().unwrap().play(sound);
         }
         output.play();
-        // 3 s, not 1: the shared build VM can starve the audio thread, and PulseAudio only
-        // confirms a write once its 20 ms ring drains.
+        // PulseAudio confirms a write only once its 20 ms ring drains, and a busy build VM can
+        // starve the audio thread; give both time.
         thread::sleep(Duration::from_secs(3));
 
         let accepted = output.accepted_frames();

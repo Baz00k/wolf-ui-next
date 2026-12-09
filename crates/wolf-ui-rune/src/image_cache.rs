@@ -1,5 +1,5 @@
 //! Persistent icon/cover cache: the raw bytes Wolf's `get-icon` returned, kept across sessions so
-//! a reopened Wolf UI draws covers without waiting on the network. OWNER: images agent.
+//! a reopened Wolf UI draws covers without waiting on the network.
 //!
 //! Where it lives (first match wins):
 //!
@@ -11,9 +11,9 @@
 //! `WOLF_UI_IMAGE_CACHE=false` (or `0`/`no`/`off`) turns it off.
 //!
 //! What is stored: the source bytes, not decoded pixels. Fetching is the slow part (Wolf downloads
-//! every `http(s)` icon again on every request: 66–290 ms for the dev seed's GitHub cover) while
-//! decoding runs off the UI thread in 0.4–10 ms for real cover sizes. Bytes also don't depend on
-//! the session's resolution, and they are what revalidation compares.
+//! every `http(s)` icon again on every request) while decoding runs off the UI thread in
+//! milliseconds. Bytes also don't depend on the session's resolution, and they are what
+//! revalidation compares.
 //!
 //! File format (one file per icon path, named by the path's BLAKE3 hash):
 //! `WUIC` + version byte + 3 zero bytes, the payload's BLAKE3 hash (32 bytes), the icon path's

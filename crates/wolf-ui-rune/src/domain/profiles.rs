@@ -1,5 +1,4 @@
 //! Profiles screen data: the Wolf profile list plus the multi-user lobbies shown on it.
-//! Ported from `crates/wolf-ui/src/domain/profiles.rs` without Dioxus.
 
 use wolf_api::events::WolfEvent;
 use wolf_api::lobbies::Lobby;
@@ -8,7 +7,7 @@ use wolf_api::types::Profile;
 
 use crate::state::State;
 
-/// Shown when the profile list cannot be fetched. Same wording as the Dioxus app.
+/// Shown when the profile list cannot be fetched.
 pub const PROFILES_LOAD_ERROR: &str =
     "Profiles could not be loaded. Check that Wolf is running, then try again.";
 

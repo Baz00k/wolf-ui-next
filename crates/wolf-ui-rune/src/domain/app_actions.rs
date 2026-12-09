@@ -1,6 +1,5 @@
 //! Lobby actions behind the app and lobby dialogs: start / connect / stop an app, join or stop a
-//! lobby with an optional PIN, create co-op lobbies. Ported from
-//! `crates/wolf-ui/src/domain/app_actions.rs` without Dioxus.
+//! lobby with an optional PIN, create co-op lobbies.
 //!
 //! Every operation sets `pending_*` in state, runs the request off the UI thread, then clears it
 //! and pushes a toast on failure. Success reloads the affected data instead of polling.
@@ -165,7 +164,7 @@ pub fn run_app_action(
 }
 
 /// The domain half of a finished app action: clear the busy state and reload the library on
-/// success. The UI reports a failure and dismisses the action menu either way, like Dioxus.
+/// success. The UI reports a failure and dismisses the action menu either way.
 fn finish_app_action(
     s: &mut State,
     action: AppAction,
@@ -535,7 +534,7 @@ fn fallback_session() -> wolf_api::sessions::Session {
     }
 }
 
-/// App dialog error text, matching the Dioxus app.
+/// App dialog error text.
 pub fn error_message(action: AppAction, error: &ActionError) -> String {
     match error {
         ActionError::Timeout => format!("{} timed out. Try again.", action.label()),
@@ -546,7 +545,7 @@ pub fn error_message(action: AppAction, error: &ActionError) -> String {
     }
 }
 
-/// Lobby dialog error text, matching the Dioxus app.
+/// Lobby dialog error text.
 pub fn lobby_error_message(action: LobbyAction, error: &ActionError) -> String {
     match error {
         ActionError::InvalidPin => INCORRECT_PIN_MESSAGE.to_string(),
@@ -673,9 +672,8 @@ mod tests {
         );
     }
 
-    /// Wolf accepts the connection and never answers. Connect and Stop used to stringify the
-    /// timeout as "Wolf API request timed out", which the copy never matched, so they said
-    /// "failed" where Start said "timed out".
+    /// Wolf accepts the connection and never answers. A timeout must read as one for every action,
+    /// instead of being stringified into a generic failure.
     #[test]
     fn a_stop_that_times_out_says_it_timed_out() {
         let client = silent_wolf();
@@ -738,7 +736,7 @@ mod tests {
         assert_eq!(session_id(&s), Err(ActionError::NoSession));
     }
 
-    /// The domain half: the busy flag clears and the failure is reported, not swallowed.
+    /// The domain half: the busy flag clears and the failure goes back to the caller.
     #[test]
     fn a_finished_app_action_clears_the_busy_state_and_reports_the_result() {
         let mut s = crate::state::State::default();
