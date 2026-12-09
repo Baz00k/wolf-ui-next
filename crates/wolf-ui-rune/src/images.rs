@@ -1131,10 +1131,9 @@ mod tests {
             ..AppSpec::new(
                 "icons-live",
                 (400.0, 600.0),
-                || {
-                    let mut s = State::default();
-                    s.screen = Screen::Images;
-                    s
+                || State {
+                    screen: Screen::Images,
+                    ..Default::default()
                 },
                 live_view,
             )

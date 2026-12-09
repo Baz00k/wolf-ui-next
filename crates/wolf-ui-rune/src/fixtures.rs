@@ -150,6 +150,36 @@ pub fn wolf_ui_image() -> WolfUiImageState {
     }
 }
 
+/// The stream this fixture device receives (settings page summary line).
+pub fn stream_summary() -> crate::domain::device::StreamSummary {
+    crate::domain::device::StreamSummary {
+        width: 1920,
+        height: 1080,
+        refresh_hz: 60,
+        audio_channels: 2,
+        client_ip: "192.168.1.20".to_string(),
+    }
+}
+
+/// A streaming device on Wolf's defaults: automatic controller, default mouse and scroll speed.
+pub fn device() -> crate::domain::device::DeviceState {
+    use crate::domain::device::{
+        ControllerSetting, ControllerType, DeviceValues, Speed, SpeedPreset,
+    };
+    let defaults = DeviceValues {
+        controller: ControllerSetting::Uniform(ControllerType::Automatic),
+        mouse: Speed::Preset(SpeedPreset::Default),
+        scroll: Speed::Preset(SpeedPreset::Default),
+    };
+    crate::domain::device::DeviceState {
+        client_id: "fixture-session-1".to_string(),
+        stream: stream_summary(),
+        saved: defaults,
+        active: defaults,
+        saving: None,
+    }
+}
+
 /// Fill the whole domain: 4 profiles (one with a PIN), a ready stress profile with 12 mixed
 /// apps, a running lobby, an image pull in progress, and the update screen data.
 pub fn fill(s: &mut State) {
@@ -159,6 +189,10 @@ pub fn fill(s: &mut State) {
     }
     fill_pull(s);
     s.domain.wolf_ui_image.set_ready(wolf_ui_image());
+    s.domain
+        .device
+        .state
+        .set_ready(crate::domain::device::Device::Streaming(device()));
     s.domain.session_id = Ok("fixture-session-1".to_string());
     s.domain.settings_enabled = true;
     s.domain.auto_update_enabled = false;

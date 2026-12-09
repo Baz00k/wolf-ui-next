@@ -19,6 +19,7 @@ pub mod dialog;
 pub mod focusable;
 pub mod icon;
 pub mod interactive;
+pub mod list;
 pub mod numpad;
 pub mod progress;
 pub mod scene;

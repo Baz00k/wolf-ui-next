@@ -144,8 +144,12 @@ pub fn start(handle: AppHandle<State>) {
     handle.update(move |s, _tx| s.audio.service = Some(service));
 }
 
-/// Fire-and-forget; silently does nothing headless or without an audio device.
+/// Fire-and-forget; silently does nothing headless, without an audio device, or when the player
+/// turned interface sounds off in settings.
 pub fn play(s: &State, sound: Sound) {
+    if !s.preferences.values.ui_sounds {
+        return;
+    }
     if let Some(service) = &s.audio.service {
         service.play(sound);
     }

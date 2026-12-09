@@ -60,7 +60,7 @@ impl Default for ShellState {
 pub fn has_chrome(screen: &Screen) -> bool {
     matches!(
         screen,
-        Screen::Profiles | Screen::ProfileApps { .. } | Screen::SettingsImageUpdates
+        Screen::Profiles | Screen::ProfileApps { .. } | Screen::Settings
     )
 }
 
@@ -68,10 +68,7 @@ pub fn has_chrome(screen: &Screen) -> bool {
 pub fn can_go_back(s: &State) -> bool {
     s.dialogs.open.is_some()
         || s.shell.session_dialog
-        || matches!(
-            s.screen,
-            Screen::ProfileApps { .. } | Screen::SettingsImageUpdates
-        )
+        || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
 }
 
 /// The app frame around a routed screen body: black background, safe-area insets, header,
@@ -170,7 +167,7 @@ pub(crate) fn content_key(screen: &Screen) -> String {
     match screen {
         Screen::Profiles => "shell/content/profiles".to_owned(),
         Screen::ProfileApps { profile_id } => format!("shell/content/apps/{profile_id}"),
-        Screen::SettingsImageUpdates => "shell/content/image-updates".to_owned(),
+        Screen::Settings => "shell/content/settings".to_owned(),
         _ => "shell/content/scene".to_owned(),
     }
 }

@@ -44,6 +44,8 @@ pub enum Icon {
     LockClosed,
     /// Heroicons solid `HiCube` — the apps screen's coverless card fallback.
     Cube,
+    /// Heroicons solid `HiChevronRight` — a settings row that opens a picker.
+    ChevronRight,
 }
 
 impl Icon {
@@ -64,6 +66,7 @@ impl Icon {
         Icon::UserGroup,
         Icon::LockClosed,
         Icon::Cube,
+        Icon::ChevronRight,
     ];
 
     /// The Heroicons data this variant draws.
@@ -84,6 +87,7 @@ impl Icon {
             Icon::UserGroup => Spec::solid(USER_GROUP),
             Icon::LockClosed => Spec::solid(LOCK_CLOSED),
             Icon::Cube => Spec::solid(CUBE),
+            Icon::ChevronRight => Spec::solid(CHEVRON_RIGHT),
         }
     }
 }
@@ -170,6 +174,10 @@ const LOGOUT: &[&str] = &[
 
 const X: &[&str] = &[
     "M4.29289 4.29289C4.68342 3.90237 5.31658 3.90237 5.70711 4.29289L10 8.58579L14.2929 4.29289C14.6834 3.90237 15.3166 3.90237 15.7071 4.29289C16.0976 4.68342 16.0976 5.31658 15.7071 5.70711L11.4142 10L15.7071 14.2929C16.0976 14.6834 16.0976 15.3166 15.7071 15.7071C15.3166 16.0976 14.6834 16.0976 14.2929 15.7071L10 11.4142L5.70711 15.7071C5.31658 16.0976 4.68342 16.0976 4.29289 15.7071C3.90237 15.3166 3.90237 14.6834 4.29289 14.2929L8.58579 10L4.29289 5.70711C3.90237 5.31658 3.90237 4.68342 4.29289 4.29289Z",
+];
+
+const CHEVRON_RIGHT: &[&str] = &[
+    "M7.29289 14.7071C6.90237 14.3166 6.90237 13.6834 7.29289 13.2929L10.5858 10L7.29289 6.70711C6.90237 6.31658 6.90237 5.68342 7.29289 5.29289C7.68342 4.90237 8.31658 4.90237 8.70711 5.29289L12.7071 9.29289C13.0976 9.68342 13.0976 10.3166 12.7071 10.7071L8.70711 14.7071C8.31658 15.0976 7.68342 15.0976 7.29289 14.7071Z",
 ];
 
 const CHECK: &[&str] = &[

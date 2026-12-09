@@ -973,8 +973,10 @@ mod tests {
 
     #[test]
     fn empty_profile_list_shows_the_info_alert() {
-        let mut s = State::default();
-        s.screen = Screen::Profiles;
+        let mut s = State {
+            screen: Screen::Profiles,
+            ..Default::default()
+        };
         s.domain.profiles.set_ready(ProfilesData::default());
         let mut rt = Runtime::new(s, view, (1280.0, 720.0), Env::new(true, 1.0));
         settle(&mut rt);

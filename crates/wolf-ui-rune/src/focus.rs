@@ -905,11 +905,34 @@ fn center(rect: [f32; 4]) -> (f32, f32) {
     (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
 }
 
+/// Whether the spans `[a, a + a_len]` and `[b, b + b_len]` share more than a point.
+fn spans_overlap(a: f32, a_len: f32, b: f32, b_len: f32) -> bool {
+    a < b + b_len && b < a + a_len
+}
+
+/// Centre-to-centre travel, except that a candidate sharing the origin's span across the
+/// direction of travel counts as straight ahead (no sideways drift). Without that, a wide row's
+/// centre sits far from a small control above it: Down from the header Back button skipped the
+/// first full-width settings row for the second (its centre is closer to the 60° cone), and Up
+/// from a row preferred the header over a control right above it.
 fn direction_delta(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> Option<(f32, f32)> {
     let (cx, cy) = center(current);
     let (nx, ny) = center(cand);
-    let dx = nx - cx;
-    let dy = ny - cy;
+    let mut dx = nx - cx;
+    let mut dy = ny - cy;
+    match dir {
+        NavDirection::Up | NavDirection::Down
+            if spans_overlap(current[0], current[2], cand[0], cand[2]) =>
+        {
+            dx = 0.0;
+        }
+        NavDirection::Left | NavDirection::Right
+            if spans_overlap(current[1], current[3], cand[1], cand[3]) =>
+        {
+            dy = 0.0;
+        }
+        _ => {}
+    }
     let min_h = current[2].min(cand[2]) * 0.25;
     let min_v = current[3].min(cand[3]) * 0.25;
     let ahead = match dir {

@@ -36,7 +36,7 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => pad_top + type_::profile_page_title(width).size,
         Screen::ProfileApps { .. } => pad_top + CONTROL,
-        Screen::SettingsImageUpdates => pad_top + CONTROL + 24.0,
+        Screen::Settings => pad_top + CONTROL + 24.0,
         _ => 0.0,
     }
 }
@@ -55,7 +55,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
     let pad = match &s.screen {
         Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0, 64.0, 64.0),
-        Screen::ProfileApps { .. } | Screen::SettingsImageUpdates => {
+        Screen::ProfileApps { .. } | Screen::Settings => {
             bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0)
         }
         _ => 0.0,
@@ -114,7 +114,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // drawn twice and the grid gets the whole body height.
             .child(crate::screens::apps::filter_control(s))
             .child(session::control(s, width)),
-        Screen::SettingsImageUpdates => row()
+        Screen::Settings => row()
             .key("shell/header/row")
             .w_full()
             .h_full()
@@ -182,7 +182,7 @@ fn settings_button(width: f32) -> El {
         false,
         icon(Icon::Cog, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
-            crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
+            crate::screens::navigate(s, tx, Screen::Settings);
         },
     )
 }

@@ -145,36 +145,31 @@ pub const SCENES: &[Scene] = &[
     ("primitives-status", crate::ui::scene::showcase_status),
     ("primitives-skeletons", crate::ui::scene::showcase_skeletons),
     ("primitives-progress", crate::ui::scene::showcase_progress),
-    // Settings (settings agent): the Dioxus sidebar + image-updates content layout. Dioxus has no
-    // settings index (`/settings` replaces itself with `/settings/image-updates`), so this one
-    // screen is also the state entering settings shows, with its sidebar item autofocused.
+    // Settings (settings agent): one column of sections (`docs/settings-design.md`). `settings`
+    // is what the cog opens (Controller type focused); the rest are its states.
+    ("settings", crate::screens::settings::scene_settings),
+    ("settings-loading", crate::screens::settings::scene_loading),
     (
-        "settings-image-updates",
-        crate::screens::image_updates::scene_image_updates,
+        "settings-device-error",
+        crate::screens::settings::scene_device_error,
     ),
     (
-        "settings-image-updates-missing",
-        crate::screens::image_updates::scene_image_updates_missing,
+        "settings-not-streaming",
+        crate::screens::settings::scene_not_streaming,
+    ),
+    ("settings-picker", crate::screens::settings::scene_picker),
+    ("settings-changed", crate::screens::settings::scene_changed),
+    (
+        "settings-update-pulling",
+        crate::screens::image_updates::scene_pulling,
     ),
     (
-        "settings-image-updates-downloaded",
-        crate::screens::image_updates::scene_image_updates_downloaded,
+        "settings-update-downloaded",
+        crate::screens::image_updates::scene_downloaded,
     ),
     (
-        "settings-image-updates-pulling",
-        crate::screens::image_updates::scene_image_updates_pulling,
-    ),
-    (
-        "settings-image-updates-failed",
-        crate::screens::image_updates::scene_image_updates_failed,
-    ),
-    (
-        "settings-image-updates-loading",
-        crate::screens::image_updates::scene_image_updates_loading,
-    ),
-    (
-        "settings-image-updates-unavailable",
-        crate::screens::image_updates::scene_image_updates_unavailable,
+        "settings-update-failed",
+        crate::screens::image_updates::scene_lookup_failed,
     ),
     // Apps library (apps agent): the stress profile's 12 apps plus every loadable state and a
     // seeded scrolled grid. `apps-covers` proves the cover-image path with real fixture icons.
