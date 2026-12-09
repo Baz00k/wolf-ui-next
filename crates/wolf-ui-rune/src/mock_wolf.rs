@@ -104,6 +104,10 @@ impl MockWolf {
         self.lock().profiles = body.to_string();
     }
 
+    pub fn set_lobbies(&self, body: &str) {
+        self.lock().lobbies = body.to_string();
+    }
+
     /// Stop answering: requests are still logged as they arrive, so a test can count what the
     /// app sends while earlier requests are in flight. [`MockWolf::release`] answers them all.
     pub fn hold(&self) {
@@ -122,6 +126,13 @@ impl MockWolf {
         for stream in &mut shared.streams {
             let _ = stream.write_all(frame.as_bytes());
             let _ = stream.flush();
+        }
+    }
+
+    /// End every open event stream, as a Wolf restart does. The app reconnects on its own.
+    pub fn end_event_streams(&self) {
+        for stream in &self.lock().streams {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 

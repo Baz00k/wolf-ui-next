@@ -434,3 +434,77 @@ fn an_unsuccessful_profiles_response_offers_a_focused_retry() {
     settle(&mut rt);
     assert_eq!(focused(&rt).as_deref(), Some(alice_card.as_str()));
 }
+
+/// Events sent while the stream was down are lost. When it reconnects, the lobby lists are
+/// fetched again: a lobby created meanwhile shows on Profiles and marks its game as playing, and
+/// a lobby this session streams is followed again.
+#[test]
+fn a_reconnected_event_stream_resyncs_the_lobbies() {
+    let wolf = MockWolf::start();
+    let mut rt = on_alices_apps(&wolf);
+    let revision = rt.state.domain.apps_revision;
+    let mut lobbies = crate::dev::fixtures::lobbies();
+    lobbies[0].connected_sessions.push(SESSION_ID.to_string());
+    wolf.set_lobbies(&serde_json::json!({ "success": true, "lobbies": lobbies }).to_string());
+
+    wolf.end_event_streams();
+    assert!(
+        wolf.wait(|| wolf.event_streams() == 2),
+        "the stream reconnects"
+    );
+    assert!(
+        pump(&mut rt, |s| s
+            .domain
+            .lobbies
+            .iter()
+            .any(|lobby| lobby.id == "fixture-lobby-coop")),
+        "the lobby created while disconnected shows: {:?}",
+        wolf.log()
+    );
+    assert!(
+        rt.state
+            .domain
+            .apps_ready(ALICE)
+            .is_some_and(|data| data.lobbies.len() == 2),
+        "the loaded library hears about it too"
+    );
+    assert_ne!(rt.state.domain.apps_revision, revision, "its cards rebuild");
+    assert_eq!(
+        rt.state.domain.joined_lobby.as_deref(),
+        Some("fixture-lobby-coop"),
+        "this session streams that lobby"
+    );
+}
+
+/// The settings page lists pair requests; one that arrived while the stream was down is listed
+/// once it reconnects.
+#[test]
+fn a_reconnected_event_stream_resyncs_pair_requests_on_settings() {
+    let wolf = MockWolf::start();
+    let mut rt = app(&wolf);
+    navigate(&mut rt, Screen::Settings);
+    assert!(pump(&mut rt, |s| {
+        s.domain.pairing.requests.data.ready().is_some()
+    }));
+    wolf.set_pending(
+        r#"{"success":true,"requests":[{"client_ip":"192.168.1.77","pair_secret":"s"}]}"#,
+    );
+
+    wolf.end_event_streams();
+    assert!(
+        wolf.wait(|| wolf.event_streams() == 2),
+        "the stream reconnects"
+    );
+    assert!(
+        pump(&mut rt, |s| {
+            s.domain
+                .pairing
+                .requests
+                .data
+                .ready()
+                .is_some_and(|requests| requests.iter().any(|r| r.client_ip == "192.168.1.77"))
+        }),
+        "the missed request is listed: {:?}",
+        wolf.log()
+    );
+}

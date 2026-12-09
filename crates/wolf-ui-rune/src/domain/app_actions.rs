@@ -275,12 +275,13 @@ pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     );
 }
 
-/// Removes a lobby from every place it is listed after it stopped.
+/// Removes a lobby from every place it is listed after it stopped: the same change as Wolf's
+/// stop event, so the library's cached cards rebuild too.
 fn remove_lobby(s: &mut State, lobby_id: &str) {
-    s.domain.lobbies.retain(|lobby| lobby.id != lobby_id);
-    for data in s.domain.loaded_apps_mut() {
-        data.lobbies.retain(|lobby| lobby.id != lobby_id);
-    }
+    crate::domain::events::apply_lobby_event(
+        s,
+        &wolf_api::events::WolfEvent::LobbyStopped(lobby_id.to_owned()),
+    );
 }
 
 /// The lobby dialog's local PIN check before stopping a profile's lobby.
@@ -791,5 +792,22 @@ mod tests {
         for data in s.domain.loaded_apps() {
             assert!(data.lobbies.is_empty());
         }
+    }
+
+    #[test]
+    fn a_stopped_lobby_rebuilds_the_app_cards() {
+        let mut s = State::default();
+        crate::dev::fixtures::fill(&mut s);
+        let revision = s.domain.apps_revision;
+
+        remove_lobby(&mut s, "fixture-lobby-arcade");
+
+        assert_ne!(
+            s.domain.apps_revision, revision,
+            "the card that showed Playing is rebuilt"
+        );
+        let revision = s.domain.apps_revision;
+        remove_lobby(&mut s, "fixture-lobby-arcade");
+        assert_eq!(s.domain.apps_revision, revision, "nothing left to rebuild");
     }
 }
