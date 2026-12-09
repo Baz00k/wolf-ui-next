@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Wolf UI on Rune (issue #45 spike).
+# The Rune launcher image for Wolf UI.
 #
 # Same GoW runtime base image and entrypoint conventions as the root Dockerfile,
 # but the app is built from the standalone `crates/wolf-ui-rune` workspace and
@@ -97,11 +97,14 @@ FROM ${BASE_APP_IMAGE} AS runtime
 
 # What Rune needs at runtime: libudev (gilrs), libxkbcommon + libwayland-client
 # (dlopened), a Vulkan loader and Mesa (lavapipe/llvmpipe keeps a GPU-less host
-# working). No X11, GTK, client-side-decoration, D-Bus or accessibility
-# libraries: the Wolf-only build never links or dlopens them. `ldd` on the
-# stripped binary lists only libudev, libcap, libgcc_s, libm and libc.
-# The base-app image already ships all of these, but declare them so a newer
-# image does not silently lose the spike.
+# working), the PulseAudio and ALSA client libraries rune-media dlopens for UI
+# sounds, and the DejaVu Sans Mono font the theme's mono slot names (the Bai
+# Jamjuree text font is embedded in the binary; DejaVu is not). No X11, GTK,
+# client-side-decoration, D-Bus or accessibility libraries: the Wolf-only build
+# never links or dlopens them. `ldd` on the stripped binary lists only libudev,
+# libcap, libgcc_s, libm and libc; the audio libraries are loaded at the first
+# sound, not at startup. The base-app image already ships all of these, but
+# declare them so a newer image does not silently lose them.
 RUN <<_INSTALL_RUNTIME_DEPS
 set -e
 if command -v apt-get >/dev/null; then
@@ -109,6 +112,9 @@ if command -v apt-get >/dev/null; then
     apt-get update -y
     apt-get install -y --no-install-recommends \
         ca-certificates \
+        fonts-dejavu-mono \
+        libasound2t64 \
+        libpulse0 \
         libudev1 \
         libvulkan1 \
         libwayland-client0 \
@@ -117,9 +123,12 @@ if command -v apt-get >/dev/null; then
     rm -rf /var/lib/apt/lists/*
 elif command -v dnf >/dev/null; then
     dnf install -y --setopt=install_weak_deps=False \
+        alsa-lib \
         ca-certificates \
+        dejavu-sans-mono-fonts \
         libvulkan \
         mesa-vulkan-drivers \
+        pulseaudio-libs \
         systemd-libs \
         wayland-client \
         libxkbcommon
