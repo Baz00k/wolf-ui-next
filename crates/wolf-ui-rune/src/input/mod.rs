@@ -744,6 +744,36 @@ mod tests {
         assert_eq!(rt.state.audio.take_requested(), vec![Sound::Select]);
     }
 
+    /// A disabled control is inert: clicking it must not sound like it did something.
+    #[test]
+    fn clicking_a_disabled_button_requests_no_sound() {
+        fn view(_s: &State, _cx: &mut Cx<State>) -> El {
+            track_root(
+                row().size(320.0, 240.0).child(
+                    crate::ui::Button::new("Off")
+                        .key("off")
+                        .disabled(true)
+                        .build(),
+                ),
+            )
+        }
+        let app = App::new(AppSpec::new(
+            "disabled-sound-test",
+            (320.0, 240.0),
+            State::default,
+            view,
+        ));
+        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
+        rt.frame(0.0);
+        let (x, y) = rt.find("off").expect("button");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.audio.take_requested(), Vec::<Sound>::new());
+    }
+
     /// Keyboard Confirm still sounds through `dispatch` only; the press handler must not add a
     /// second blip on top of it.
     #[test]

@@ -103,8 +103,11 @@ pub fn interactive(
         .focusable(!disabled)
         .focus_on_press()
         .press_on_return()
-        .motion(motion::STATE)
-        .chain_on_press_handler(pointer_press_sound(sound));
+        .motion(motion::STATE);
+    // A disabled control is inert, so it must not sound like it did something.
+    if !disabled {
+        b = b.chain_on_press_handler(pointer_press_sound(sound));
+    }
 
     // Rest. Every button-like look carries a 1 pt border (transparent when filled) so the
     // content box is the same width in every variant, as the Dioxus `border` class does.
