@@ -1,6 +1,8 @@
 //! The Moonlight stream session this UI runs inside. Ported from
 //! `crates/wolf-ui/src/domain/session.rs` without Dioxus.
 
+use rune::Tx;
+
 use crate::state::State;
 use crate::ui::toast::ToastKind;
 
@@ -29,14 +31,15 @@ pub fn session_id(s: &State) -> Result<&str, String> {
 }
 
 /// Ends this stream session ("End session" on the profiles screen).
-pub fn stop_current_session(s: &mut State) {
+pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
     if s.domain.stopping_session {
         return;
     }
     s.shell.session_failed = false;
     let Ok(session_id) = session_id(s).map(str::to_string) else {
         s.shell.session_failed = true;
-        s.toasts.push(ToastKind::Error, STOP_SESSION_ERROR, None);
+        s.toasts
+            .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);
         return;
     };
     let Some(api) = s.api.clone() else {
@@ -66,7 +69,8 @@ pub fn stop_current_session(s: &mut State) {
                 Err(error) => {
                     s.shell.session_failed = true;
                     tracing::warn!(%error, "failed to end session");
-                    s.toasts.push(ToastKind::Error, STOP_SESSION_ERROR, None);
+                    s.toasts
+                        .push(tx, ToastKind::Error, STOP_SESSION_ERROR, None);
                 }
             }
             tx.instant();

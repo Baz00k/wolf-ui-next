@@ -115,7 +115,7 @@ pub fn dialog(s: &State) -> Option<El> {
     if pending {
         confirm = confirm.content(spinner(20.0, c.destructive_foreground));
     }
-    let confirm = confirm.on_press(crate::domain::stop_current_session);
+    let confirm = confirm.on_press_tx(crate::domain::stop_current_session);
 
     let mut body = rune::col()
         .key("shell/session-body")

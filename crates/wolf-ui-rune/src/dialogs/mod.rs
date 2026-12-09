@@ -301,6 +301,7 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
                 // Dioxus (`profiles_grid.rs`): a wrong profile PIN closes the prompt and shows an
                 // error toast, rather than keeping the keypad open with inline feedback.
                 s.toasts.push(
+                    tx,
                     crate::ui::toast::ToastKind::Error,
                     crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
                     None,
@@ -334,6 +335,7 @@ pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
             } else {
                 // Dioxus dismisses the owner-PIN prompt back to the action list and toasts.
                 s.toasts.push(
+                    tx,
                     crate::ui::toast::ToastKind::Error,
                     crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
                     None,

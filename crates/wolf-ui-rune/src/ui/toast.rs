@@ -13,9 +13,12 @@
 //! a Rune-only second line (Dioxus toasts are one line).
 //!
 //! Motion: a toast rises 12 pt and fades in over 200 ms; a dismissal fades it back down over
-//! 160 ms while the stack glides into the freed slot over 200 ms. [`Toasts::poll`] marks the
-//! expiry commit animated because a deadline wake is not an input, and Rune would otherwise
-//! unmount the toast at once.
+//! 160 ms while the stack glides into the freed slot over 200 ms. Most toasts are pushed by an
+//! async result (a network reply, an image update), which is a commit no input caused; Rune would
+//! mount such a toast in its final state, so [`Toasts::push`] asks the commit to animate. The
+//! toast also enters in an instant commit, so the update that reports a result can still snap
+//! everything else it changes (close a dialog, reload a library) without cutting the entrance.
+//! [`Toasts::poll`] does the same for the exit, because a deadline wake is not an input either.
 
 use std::time::Duration;
 
@@ -57,23 +60,34 @@ pub struct Toasts {
 impl Toasts {
     /// Show a toast; returns its id. Auto-dismisses after [`DEFAULT_AUTO_HIDE`] with no polling
     /// timer while idle.
+    ///
+    /// Takes the commit's [`Tx`]: a toast usually arrives from an async result, and asking for
+    /// motion is what lets the entrance play in a commit no input caused ([`Tx::animated`]).
     pub fn push(
         &mut self,
+        tx: &mut Tx,
         kind: ToastKind,
         title: impl Into<String>,
         description: Option<String>,
     ) -> u64 {
-        self.push_with(kind, title, description, Some(DEFAULT_AUTO_HIDE))
+        self.push_with(tx, kind, title, description, Some(DEFAULT_AUTO_HIDE))
     }
 
     /// [`Toasts::push`] with an explicit lifetime; `None` keeps it on screen.
     pub fn push_with(
         &mut self,
+        tx: &mut Tx,
         kind: ToastKind,
         title: impl Into<String>,
         description: Option<String>,
         auto_hide: Option<Duration>,
     ) -> u64 {
+        // A toast is authored feedback even when a network reply or an image update brings it,
+        // and those commits are unprompted: Rune would mount it at its final opacity and place.
+        // Ask for the entrance here, the one place every toast passes through. `asked_motion`
+        // survives a later `tx.instant()` in the same update, and the toast's `enter_in_instant`
+        // then keeps the 200 ms rise and fade while the rest of that update snaps.
+        tx.animated();
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         self.items.push(ToastMessage {
@@ -250,6 +264,11 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
         // 200 ms in on the Dioxus curve, 160 ms out; timed, so each ends exactly on time and
         // leaves no invisible spring tail animating.
         .transition_motion(motion::TOAST_IN, motion::TOAST_OUT)
+        // An async result often snaps the rest of its update (`tx.instant()`: close the dialog,
+        // reload the library). The toast is new in that commit, so play its own entrance anyway;
+        // without this the result's commit lands it fully visible. Unprompted commits are
+        // already vetoed by `Toasts::push`'s `tx.animated()`.
+        .enter_in_instant()
         // A toast leaving frees its slot at once, so the rest of the stack moves. Land those
         // moves on the same calm 200 ms spring instead of the commit's default.
         .motion(motion::TOAST_REFLOW)
@@ -278,8 +297,14 @@ mod tests {
     #[test]
     fn expired_toasts_are_dropped_and_the_rest_stay() {
         let mut toasts = Toasts::default();
-        let a = toasts.push(ToastKind::Info, "Saved", None);
-        let b = toasts.push(ToastKind::Error, "Failed", Some("Try again".into()));
+        let mut tx = Tx::default();
+        let a = toasts.push(&mut tx, ToastKind::Info, "Saved", None);
+        let b = toasts.push(
+            &mut tx,
+            ToastKind::Error,
+            "Failed",
+            Some("Try again".into()),
+        );
         // Arm both at t=0 with the 5 s default.
         for item in &mut toasts.items {
             item.deadline = Some(5.0);
@@ -337,9 +362,9 @@ mod tests {
             (1920.0, 1080.0),
             rune::Env::new(true, 1.0),
         );
-        rt.update(|s, _| {
-            s.toasts.push(ToastKind::Info, "Old", None);
-            s.toasts.push(ToastKind::Error, "New", None);
+        rt.update(|s, tx| {
+            s.toasts.push(tx, ToastKind::Info, "Old", None);
+            s.toasts.push(tx, ToastKind::Error, "New", None);
         });
         rt.frame(0.0);
         let elements = rt.elements();
@@ -381,8 +406,8 @@ mod tests {
             (800.0, 600.0),
             rune::Env::new(true, 1.0),
         );
-        rt.update(|s, _| {
-            s.toasts.push(ToastKind::Success, "Saved", None);
+        rt.update(|s, tx| {
+            s.toasts.push(tx, ToastKind::Success, "Saved", None);
         });
         rt.frame(0.0);
         let toast = rt
@@ -402,14 +427,17 @@ mod tests {
     }
 
     /// A toast runtime whose empty first frame has already been drawn, so anything mounted
-    /// after it plays its entrance instead of landing as an initial mount.
+    /// after it plays its entrance instead of landing as an initial mount. Built through `App`
+    /// so it enables Rune's rule that a commit no input caused lands its changes at once — the
+    /// rule the async toast tests exercise.
     fn toasts_runtime() -> rune::Runtime<State> {
-        let mut rt = rune::Runtime::new(
-            State::default(),
-            toasts_view,
+        let app = rune::App::new(rune::AppSpec::new(
+            "toast-motion",
             (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
+            State::default,
+            toasts_view,
+        ));
+        let mut rt = app.headless_runtime((800.0, 600.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         rt
     }
@@ -441,13 +469,12 @@ mod tests {
     }
 
     #[test]
-    fn a_toast_rises_and_fades_in() {
+    fn an_async_toast_rises_and_fades_in() {
         let mut rt = toasts_runtime();
+        // An API result or an image update, not a key or click: `rt.update` is an unprompted
+        // commit, which is exactly how every real toast above arrives.
         rt.update(|s, tx| {
-            s.toasts.push(ToastKind::Info, "Saved", None);
-            // What a key or click handler's commit asks for. A toast pushed by a data wake
-            // lands at once, which is Rune's rule for unprompted commits.
-            tx.animated();
+            s.toasts.push(tx, ToastKind::Info, "Saved", None);
         });
         rt.frame(1.0 / 60.0);
 
@@ -480,10 +507,64 @@ mod tests {
     }
 
     #[test]
+    fn the_first_toast_off_the_inert_layer_plays_its_entrance() {
+        let mut rt = toasts_runtime();
+        assert!(
+            toast_info(&rt, "toast-layer").is_some(),
+            "the layer is already mounted, empty and inert, before the first toast"
+        );
+        assert!(toast_info(&rt, "wolf-toast-0").is_none());
+
+        rt.update(|s, tx| {
+            s.toasts.push(tx, ToastKind::Info, "First ever", None);
+        });
+        rt.frame(1.0 / 60.0);
+
+        let first = toast_info(&rt, "wolf-toast-0").expect("the first toast mounted");
+        assert!(
+            first.opacity > 0.0 && first.opacity < 1.0,
+            "the first toast ever rises from the inert layer: {}",
+            first.opacity
+        );
+        step(&mut rt, 60);
+        assert!(
+            (toast_info(&rt, "wolf-toast-0").expect("arrived").opacity - 1.0).abs() < 0.01,
+            "it settles at full opacity"
+        );
+    }
+
+    #[test]
+    fn an_async_toast_still_rises_when_its_update_snaps_the_rest() {
+        let mut rt = toasts_runtime();
+        // A network result also closes a dialog or reloads the library with `tx.instant()`. The
+        // toast is new in that instant commit; its own entrance must still play.
+        rt.update(|s, tx| {
+            s.toasts.push(tx, ToastKind::Error, "Failed", None);
+            tx.instant();
+        });
+        rt.frame(1.0 / 60.0);
+
+        let first = toast_info(&rt, "wolf-toast-0").expect("mounted");
+        assert!(
+            first.opacity > 0.0 && first.opacity < 1.0,
+            "tx.instant() on the rest of the update does not cut the toast: {}",
+            first.opacity
+        );
+        let start_y = first.rect[1];
+        step(&mut rt, 60);
+        let rested = toast_info(&rt, "wolf-toast-0").expect("still present");
+        assert!((rested.opacity - 1.0).abs() < 0.01, "arrived");
+        assert!(
+            rested.rect[1] < start_y,
+            "it still rises into place after an instant update"
+        );
+    }
+
+    #[test]
     fn an_expired_toast_fades_out_and_unmounts_after_its_exit() {
         let mut rt = toasts_runtime();
-        rt.update(|s, _| {
-            s.toasts.push(ToastKind::Info, "Saved", None);
+        rt.update(|s, tx| {
+            s.toasts.push(tx, ToastKind::Info, "Saved", None);
         });
         step(&mut rt, 2);
         assert!(
@@ -518,11 +599,21 @@ mod tests {
     #[test]
     fn the_stack_glides_into_the_slot_a_departing_toast_freed() {
         let mut rt = toasts_runtime();
-        rt.update(|s, _| {
-            s.toasts
-                .push_with(ToastKind::Info, "Old", None, Some(Duration::from_secs(1)));
-            s.toasts
-                .push_with(ToastKind::Info, "New", None, Some(Duration::from_secs(60)));
+        rt.update(|s, tx| {
+            s.toasts.push_with(
+                tx,
+                ToastKind::Info,
+                "Old",
+                None,
+                Some(Duration::from_secs(1)),
+            );
+            s.toasts.push_with(
+                tx,
+                ToastKind::Info,
+                "New",
+                None,
+                Some(Duration::from_secs(60)),
+            );
         });
         step(&mut rt, 20);
         let before = toast_info(&rt, "wolf-toast-1").expect("newer toast").rect;
