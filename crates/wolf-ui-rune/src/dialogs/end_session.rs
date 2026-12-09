@@ -103,9 +103,9 @@ mod tests {
     use crate::dialogs::Dialog;
     use crate::state::State;
 
-    fn view(s: &State, cx: &mut Cx<State>) -> El {
+    fn view(s: &State, _cx: &mut Cx<State>) -> El {
         let mut root = col().key("root").w_full().h_full();
-        if let Some(dialog) = crate::dialogs::view(s, cx) {
+        if let Some(dialog) = crate::dialogs::view(s) {
             root = root.child(dialog);
         }
         root

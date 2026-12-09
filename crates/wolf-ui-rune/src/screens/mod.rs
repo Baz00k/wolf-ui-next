@@ -30,7 +30,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The open dialog is handed to the frame so it can be stacked between the screen body and
     // the shell footer: Dioxus gives the footer `z-500` (above a dialog's `z-100`) so its hints
     // stay readable over the scrim. Toasts stay last (`z-1000`).
-    let overlays = crate::dialogs::view(s, cx).into_iter().collect();
+    let overlays = crate::dialogs::view(s).into_iter().collect();
     let root = col()
         .key("screen/root")
         .w_full()

@@ -41,7 +41,7 @@ pub mod scene;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx};
+use rune::{El, Tx};
 
 use crate::domain::{AppCardData, LobbyAction};
 use crate::state::State;
@@ -339,7 +339,7 @@ pub(crate) fn close_state(s: &mut State) -> bool {
 }
 
 /// Modal overlay drawn by `screens::view` above the current screen, or `None`.
-pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+pub fn view(s: &State) -> Option<El> {
     let dialog = s.dialogs.open.as_ref()?;
     let overlay = match dialog {
         Dialog::AppActions {
@@ -384,7 +384,7 @@ pub(crate) fn app_card(s: &State, profile_id: &str, app_id: &str) -> Option<AppC
 }
 
 /// A lobby from either the profiles screen's list or a profile's apps data.
-pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
+pub(crate) fn lobby<'a>(s: &'a State, lobby_id: &str) -> Option<&'a Lobby> {
     s.domain
         .lobbies
         .iter()
@@ -397,7 +397,6 @@ pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
                 .flat_map(|data| data.lobbies.iter())
                 .find(|lobby| lobby.id == lobby_id)
         })
-        .cloned()
 }
 
 /// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
