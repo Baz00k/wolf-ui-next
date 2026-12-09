@@ -103,3 +103,45 @@ Wolf (which downloads every `http(s)` icon again on every request). Code: `src/i
   while idle.
 - **Size.** The directory is capped at 64 MiB; after each write the least recently used entries
   (mtime, bumped on every hit) are deleted until it fits.
+
+## Settings permissions (for admins)
+
+Wolf UI starts with settings turned off, like the original Wolf UI: the profiles screen has no
+settings cog. To let players change things from the couch, list what they may change in the
+Wolf UI app's `env` in Wolf's `config.toml`:
+
+```toml
+env = [
+    "WOLF_SOCKET_PATH=/var/run/wolf/wolf.sock",
+    "WOLF_UI_SETTINGS=device,sounds,update",
+]
+```
+
+| Name | What players get |
+| --- | --- |
+| `device` | Controller type, mouse speed and scroll speed for the device they are streaming to. Saved in Wolf's config for that paired client; changes apply the next time it connects. |
+| `sounds` | The interface sounds switch (saved in the client's Wolf UI preferences). |
+| `update` | A button that pulls the Wolf UI image Wolf is configured to run. The new image starts with the next session. |
+| `pairing` | Approving new Moonlight clients by typing the PIN Moonlight shows. Anyone holding a controller in an active session can then let a new device stream from this server, so only turn this on where that is fine. |
+
+- Names are separated by commas or spaces and are not case sensitive. Unset or empty means
+  nothing: no cog, no settings page.
+- The cog appears when at least one name is listed. Sections that aren't listed are not drawn
+  at all (not greyed out).
+- An unknown name is skipped and logged as a warning (`WOLF_UI_SETTINGS: unknown entry ...`);
+  Wolf UI still starts. The enabled set is logged once at startup (`settings permissions`).
+- `WOLF_UI_SETTINGS_ENABLED=true`, the older single switch, still works and means
+  `device,sounds,update`. Pairing is never enabled by it: it has to be named. When
+  `WOLF_UI_SETTINGS` is set, the old switch is ignored (with a warning if both are set).
+- `WOLF_UI_AUTOUPDATE=true` is separate: it pulls a new Wolf UI image on startup whether or not
+  `update` is listed.
+
+### How pairing works
+
+The settings page lists the clients waiting to pair (`GET /api/v1/pair/pending`) when it opens,
+and again when Wolf's event stream reports a new request (`PairSignal`); there is no polling.
+The player picks a device, types the 4-digit PIN from Moonlight on the on-screen pad (D-pad and
+A, keyboard digits, mouse or touch), and presses Pair. Wolf UI sends it with
+`POST /api/v1/pair/client`. Wolf accepts a PIN before checking it, so Wolf UI then watches
+`GET /api/v1/clients` for a new paired client for up to 6 seconds and reports "Device paired"
+or "Pairing didn't finish" (almost always a wrong PIN; Moonlight then has to start over).
