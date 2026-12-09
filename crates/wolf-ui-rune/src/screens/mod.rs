@@ -10,7 +10,7 @@ use crate::domain::LobbyScope;
 use crate::state::{Screen, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    crate::theme::apply(cx);
+    crate::theme::apply(cx, &s.zoom);
     let body = match &s.screen {
         Screen::Profiles => profiles::view(s, cx),
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),

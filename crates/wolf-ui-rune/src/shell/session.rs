@@ -32,7 +32,7 @@ const SESSION_BODY: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
 /// Dioxus sizes the `HiLogout` icon `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt
 /// `IconLg` button.
 pub fn control(s: &State, width: f32) -> El {
-    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     super::header::icon_button(
         "shell/session",
         "End session",

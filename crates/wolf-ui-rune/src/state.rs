@@ -50,6 +50,8 @@ pub struct State {
     pub toasts: crate::ui::toast::Toasts,
     pub images: crate::images::ImagesState,
     pub shell: crate::shell::ShellState,
+    /// The UI scale's page zoom, as the root view last set it ([`crate::theme::apply`]).
+    pub zoom: crate::theme::UiZoom,
 }
 
 /// The state `main` boots with: image decodes commit the view themselves

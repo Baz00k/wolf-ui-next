@@ -151,7 +151,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             if cards.is_empty() {
                 empty_body()
             } else {
-                grid_body(s, cx, profile_id, &cards, layout)
+                grid_body(s, profile_id, &cards, layout)
             }
         }
         Some(Loadable::Failed(message)) => {
@@ -332,24 +332,11 @@ fn filter_button(s: &State, item: AppFilter) -> El {
         })
 }
 
-fn grid_body(
-    s: &State,
-    cx: &mut Cx<State>,
-    profile_id: &str,
-    cards: &[AppCardData],
-    layout: GridLayout,
-) -> El {
-    let cover_cx: &Cx<State> = cx;
+fn grid_body(s: &State, profile_id: &str, cards: &[AppCardData], layout: GridLayout) -> El {
     let card_els = cards
         .iter()
         .enumerate()
-        .map(|(index, card)| {
-            cell(
-                index,
-                layout.column,
-                app_card(s, cover_cx, profile_id, card, layout),
-            )
-        })
+        .map(|(index, card)| cell(index, layout.column, app_card(s, profile_id, card, layout)))
         .collect::<Vec<_>>();
     viewport(grid(card_els, layout), layout)
 }
@@ -408,15 +395,11 @@ fn grid_layout(window: f32) -> GridLayout {
         column,
         gap,
         gutter,
-        inset: bp::at(
-            window,
-            POSTER_INSET_BASE,
-            POSTER_INSET,
-            POSTER_INSET,
-            POSTER_INSET,
-            POSTER_INSET,
-            POSTER_INSET,
-        ),
+        inset: if bp::sm(window) {
+            POSTER_INSET
+        } else {
+            POSTER_INSET_BASE
+        },
         pad,
         py,
         width,
@@ -614,13 +597,7 @@ pub fn cached_cards_ptr(s: &State, profile_id: &str) -> Option<*const AppCardDat
         .map(|cache| cache.cards.as_ptr())
 }
 
-fn app_card(
-    s: &State,
-    cx: &Cx<State>,
-    profile_id: &str,
-    card: &AppCardData,
-    layout: GridLayout,
-) -> El {
+fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout) -> El {
     let key = card_key(card);
     let focused = s.focus.current() == Some(key.as_str());
 
@@ -655,19 +632,12 @@ fn app_card(
     .child(
         col()
             .w_full()
-            .child(app_poster(s, cx, card, layout, focused, &ring_key))
+            .child(app_poster(s, card, layout, focused, &ring_key))
             .child(caption(card, focused)),
     )
 }
 
-fn app_poster(
-    s: &State,
-    cx: &Cx<State>,
-    card: &AppCardData,
-    layout: GridLayout,
-    focused: bool,
-    key: &str,
-) -> El {
+fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, key: &str) -> El {
     let c = palette();
     let width = layout.column;
     let height = width / CARD_ASPECT;
@@ -680,9 +650,9 @@ fn app_poster(
         Some(path) if !path.trim().is_empty() => {
             if unavailable {
                 // Dioxus `grayscale brightness-40` on the missing image.
-                crate::images::cover_unavailable(s, cx, Some(path), art, &card.title)
+                crate::images::cover_unavailable(s, Some(path), art, &card.title)
             } else {
-                crate::images::cover(s, cx, Some(path), art, &card.title)
+                crate::images::cover(s, Some(path), art, &card.title)
             }
         }
         // `HiCube` + the title, centred inside the card (`title` wraps under the icon).

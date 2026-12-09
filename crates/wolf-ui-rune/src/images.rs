@@ -405,7 +405,7 @@ fn trace_apps_grid_settled(s: &State) {
 }
 
 /// Warm the cache for `paths` before they are drawn (a profile list's avatars, say), at `scale`
-/// device pixels per point (`Cx::env().scale`). In fixture mode this loads and decodes
+/// device pixels per point (`UiZoom::device_scale`). In fixture mode this loads and decodes
 /// synchronously, so a headless scene is complete before its first frame. In API mode it starts
 /// each fetch exactly once.
 #[cfg(test)]
@@ -419,32 +419,26 @@ fn preload(s: &State, paths: &[&str], scale: f32) {
 ///
 /// Image while loading, monogram when the icon is missing or broken. `label` is the
 /// accessibility name (the profile or app title).
-pub fn icon(s: &State, cx: &Cx<State>, path: Option<&str>, size: (f32, f32), label: &str) -> El {
-    tile(s, cx, path, size, label, COVER_RADIUS)
+pub fn icon(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
+    tile(s, path, size, label, COVER_RADIUS)
 }
 
 /// A round profile avatar, `diameter` points across (`h-44 w-44 rounded-full`).
-pub fn avatar(s: &State, cx: &Cx<State>, path: Option<&str>, diameter: f32, label: &str) -> El {
-    tile(s, cx, path, (diameter, diameter), label, diameter * 0.5)
+pub fn avatar(s: &State, path: Option<&str>, diameter: f32, label: &str) -> El {
+    tile(s, path, (diameter, diameter), label, diameter * 0.5)
 }
 
 /// An app cover (`aspect-[3/4]`, `rounded-lg`), cover-fit like `object-cover`.
-pub fn cover(s: &State, cx: &Cx<State>, path: Option<&str>, size: (f32, f32), label: &str) -> El {
-    icon(s, cx, path, size, label)
+pub fn cover(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
+    icon(s, path, size, label)
 }
 
 /// An app cover for an app whose Docker image is not installed: the Dioxus card draws it with
 /// `grayscale brightness-40`. The filter runs once per source image and is cached; a focus or
 /// hover rebuild reuses the same handle.
-pub fn cover_unavailable(
-    s: &State,
-    cx: &Cx<State>,
-    path: Option<&str>,
-    size: (f32, f32),
-    label: &str,
-) -> El {
+pub fn cover_unavailable(s: &State, path: Option<&str>, size: (f32, f32), label: &str) -> El {
     let (w, h) = size;
-    match resolve(s, path, w.max(h), cx.env().scale) {
+    match resolve(s, path, w.max(h), s.zoom.device_scale()) {
         Resolved::Ready(pixels) => el()
             .size(w, h)
             .radius(COVER_RADIUS)
@@ -452,7 +446,7 @@ pub fn cover_unavailable(
             .label(label)
             .pixels_fit(&s.images.dimmed(&pixels), SurfaceFit::Fill),
         // Loading and failure draw the ordinary placeholder / monogram.
-        _ => tile(s, cx, path, size, label, COVER_RADIUS),
+        _ => tile(s, path, size, label, COVER_RADIUS),
     }
 }
 
@@ -482,17 +476,10 @@ impl ImagesState {
     }
 }
 
-fn tile(
-    s: &State,
-    cx: &Cx<State>,
-    path: Option<&str>,
-    size: (f32, f32),
-    label: &str,
-    radius: f32,
-) -> El {
+fn tile(s: &State, path: Option<&str>, size: (f32, f32), label: &str, radius: f32) -> El {
     let (w, h) = size;
     let box_el = el().size(w, h).radius(radius).role("img").label(label);
-    match resolve(s, path, w.max(h), cx.env().scale) {
+    match resolve(s, path, w.max(h), s.zoom.device_scale()) {
         Resolved::Ready(pixels) => box_el.pixels_fit(&pixels, SurfaceFit::Fill),
         Resolved::Pending => box_el
             .fill(PLACEHOLDER_FILL)
@@ -847,7 +834,7 @@ const BALL: &str =
 const LOADING: &str = "icons/still-loading.png";
 const MISSING: &str = "icons/no-such-icon.png";
 
-pub fn demo_view(s: &State, cx: &mut Cx<State>) -> El {
+pub fn demo_view(s: &State, _cx: &mut Cx<State>) -> El {
     let bg = Color {
         r: 0.055,
         g: 0.058,
@@ -873,27 +860,27 @@ pub fn demo_view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(28.0)
         .child(tile(
             "avatar-orange",
-            avatar(s, cx, Some(ORANGE), AVATAR, "Orange"),
+            avatar(s, Some(ORANGE), AVATAR, "Orange"),
             "orange.png",
         ))
         .child(tile(
             "avatar-green",
-            avatar(s, cx, Some(GREEN), AVATAR, "Green"),
+            avatar(s, Some(GREEN), AVATAR, "Green"),
             "green.png",
         ))
         .child(tile(
             "avatar-blue",
-            avatar(s, cx, Some(BLUE), AVATAR, "Blue"),
+            avatar(s, Some(BLUE), AVATAR, "Blue"),
             "blue.png",
         ))
         .child(tile(
             "avatar-purple",
-            avatar(s, cx, Some(PURPLE), AVATAR, "Purple"),
+            avatar(s, Some(PURPLE), AVATAR, "Purple"),
             "purple.png",
         ))
         .child(tile(
             "avatar-fallback",
-            avatar(s, cx, Some(MISSING), AVATAR, "Alice"),
+            avatar(s, Some(MISSING), AVATAR, "Alice"),
             "Alice · fallback",
         ));
 
@@ -901,17 +888,17 @@ pub fn demo_view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(24.0)
         .child(tile(
             "cover-ball",
-            cover(s, cx, Some(BALL), COVER, "Test Ball"),
+            cover(s, Some(BALL), COVER, "Test Ball"),
             "Test Ball · 600×800 → cover",
         ))
         .child(tile(
             "cover-orange",
-            cover(s, cx, Some(ORANGE), COVER, "Wolf UI"),
+            cover(s, Some(ORANGE), COVER, "Wolf UI"),
             "Wolf UI · cover",
         ))
         .child(tile(
             "cover-purple",
-            cover(s, cx, Some(PURPLE), COVER, "Moonlight"),
+            cover(s, Some(PURPLE), COVER, "Moonlight"),
             "Moonlight · cover",
         ));
 
@@ -919,17 +906,17 @@ pub fn demo_view(s: &State, cx: &mut Cx<State>) -> El {
         .gap(24.0)
         .child(tile(
             "state-ready",
-            avatar(s, cx, Some(GREEN), AVATAR, "Loaded"),
+            avatar(s, Some(GREEN), AVATAR, "Loaded"),
             "loaded",
         ))
         .child(tile(
             "state-loading",
-            avatar(s, cx, Some(LOADING), AVATAR, "Loading"),
+            avatar(s, Some(LOADING), AVATAR, "Loading"),
             "loading placeholder",
         ))
         .child(tile(
             "state-fallback",
-            avatar(s, cx, Some(MISSING), AVATAR, "No icon"),
+            avatar(s, Some(MISSING), AVATAR, "No icon"),
             "fallback monogram",
         ));
 
@@ -1098,6 +1085,56 @@ mod tests {
         assert!(h > 250, "still crisp: {w}×{h}");
     }
 
+    /// The decode targets of every ready image the production apps screen drew at `size`.
+    fn apps_screen_decodes(size: (f32, f32)) -> (f32, Vec<f32>, usize) {
+        let spec = AppSpec::new(
+            "decode-scale",
+            size,
+            || {
+                let mut s = fixture_state();
+                crate::fixtures::fill(&mut s);
+                s.screen = crate::state::Screen::ProfileApps {
+                    profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                };
+                s
+            },
+            crate::screens::view,
+        );
+        let mut rt = App::new(spec).headless_runtime(size, Env::new(true, 1.0));
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        let mut px: Vec<f32> = rt
+            .state
+            .images
+            .entries
+            .borrow()
+            .values()
+            .filter_map(|e| match e {
+                Entry::Ready { px, .. } => Some(*px),
+                _ => None,
+            })
+            .collect();
+        px.sort_by(f32::total_cmp);
+        (rt.zoom(), px, stats(&rt.state).loads)
+    }
+
+    #[test]
+    fn a_4k_window_decodes_covers_at_its_device_pixels() {
+        // The UI scale zooms the 1080p layout 2x on a 4K stream; the covers decode at the pixels
+        // they cover there, not at their design-point size, so 4K stays sharp.
+        let (hd_zoom, hd, _) = apps_screen_decodes((1920.0, 1080.0));
+        let (uhd_zoom, uhd, uhd_loads) = apps_screen_decodes((3840.0, 2160.0));
+        assert_eq!((hd_zoom, uhd_zoom), (1.0, 2.0));
+        // The first frame lays out twice (once at the old zoom); covers still decode once, at
+        // the final size, not at 1x and again at 2x.
+        assert_eq!(uhd_loads, uhd.len(), "one decode per cover at 4K");
+        assert!(!hd.is_empty() && hd.len() == uhd.len(), "{hd:?} / {uhd:?}");
+        for (hd, uhd) in hd.iter().zip(&uhd) {
+            assert!((uhd - 2.0 * hd).abs() <= 2.0, "1080p {hd} px, 4K {uhd} px");
+        }
+    }
+
     #[test]
     fn a_larger_request_redecodes_from_kept_bytes_without_refetching() {
         let s = fixture_state();
@@ -1109,10 +1146,10 @@ mod tests {
         assert_eq!(stats.fetches, 0, "the bytes were kept");
     }
 
-    fn fallback_view(s: &State, cx: &mut Cx<State>) -> El {
+    fn fallback_view(s: &State, _cx: &mut Cx<State>) -> El {
         col()
             .size(200.0, 200.0)
-            .child(cover(s, cx, Some(MISSING), (176.0, 176.0), "No icon"))
+            .child(cover(s, Some(MISSING), (176.0, 176.0), "No icon"))
     }
 
     #[test]
@@ -1485,10 +1522,10 @@ mod tests {
         assert_eq!(stats(&s).loads, 2, "one upgrade decode");
     }
 
-    fn avatar_view(s: &State, cx: &mut Cx<State>) -> El {
+    fn avatar_view(s: &State, _cx: &mut Cx<State>) -> El {
         col()
             .size(400.0, 600.0)
-            .child(avatar(s, cx, Some(BALL), AVATAR, "Alice"))
+            .child(avatar(s, Some(BALL), AVATAR, "Alice"))
     }
 
     /// The profiles avatar: the fetch lands while the screen is already settled, so the first
@@ -1661,12 +1698,12 @@ mod tests {
         use rune::{App, AppSpec};
         use std::time::Duration;
 
-        fn live_view(s: &State, cx: &mut Cx<State>) -> El {
+        fn live_view(s: &State, _cx: &mut Cx<State>) -> El {
             col()
                 .size(400.0, 600.0)
                 .gap(8.0)
-                .child(avatar(s, cx, Some(ORANGE), AVATAR, "Orange"))
-                .child(cover(s, cx, Some(BALL), COVER, "Test Ball"))
+                .child(avatar(s, Some(ORANGE), AVATAR, "Orange"))
+                .child(cover(s, Some(BALL), COVER, "Test Ball"))
         }
 
         let app = App::new(AppSpec {
