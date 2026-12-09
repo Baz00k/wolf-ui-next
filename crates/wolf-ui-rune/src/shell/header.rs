@@ -44,8 +44,8 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
 /// Dioxus profiles `pt-8 sm:pt-12`; apps/settings `pt-6 sm:pt-10`.
 fn pad_top(screen: &Screen, width: f32) -> f32 {
     match screen {
-        Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0, 48.0, 48.0),
-        _ => bp::at(width, 24.0, 40.0, 40.0, 40.0, 40.0, 40.0),
+        Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0),
+        _ => bp::at(width, 24.0, 40.0, 40.0, 40.0),
     }
 }
 
@@ -54,13 +54,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let width = cx.window_size().0;
     // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
     let pad = match &s.screen {
-        Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0, 64.0, 64.0),
-        Screen::ProfileApps { .. } | Screen::Settings => {
-            bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0)
-        }
+        Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0),
+        Screen::ProfileApps { .. } | Screen::Settings => bp::at(width, 24.0, 48.0, 48.0, 48.0),
         _ => 0.0,
     };
-    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
+    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
     let c = palette();
 
     match &s.screen {
@@ -157,7 +155,7 @@ pub(super) fn icon_button(
 ///
 /// Dioxus sizes it `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
 fn back_button(width: f32) -> El {
-    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(
         "shell/back",
         "Back",
@@ -175,7 +173,7 @@ fn back_button(width: f32) -> El {
 ///
 /// Dioxus sizes the icon `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
 fn settings_button(width: f32) -> El {
-    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(
         "shell/settings",
         "Open settings",

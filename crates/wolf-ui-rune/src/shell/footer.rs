@@ -15,6 +15,8 @@
 //!
 //! Geometry is **not** scaled per breakpoint: the Dioxus footer is a fixed 56 pt bar
 //! with 32 pt keycaps and 14 pt mono labels at every window size, and 1:1 fidelity is the point.
+//! Those are design points: the global UI scale ([`crate::theme::ui_scale`]) draws them at 2×
+//! the pixels on a 4K stream, so the bar keeps its share of the screen.
 //! The hints are informational; in Dioxus the bar is `pointer-events-none`, so touch and pointer
 //! users go back through the header button, and every input mode keeps the same chip labels
 //! (a mouse and a touch screen both count as `MouseKeyboard` there).

@@ -1477,6 +1477,12 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
 /// The production root as `main.rs` builds it: `input::track_root` around the routed view, so
 /// pointer moves reach the hover path.
 fn tracked_runtime_at(size: (f32, f32)) -> Runtime<State> {
+    tracked_runtime_scaled(size, 1.0)
+}
+
+/// [`tracked_runtime_at`] in a window whose own scale is `scale` device pixels per point (a
+/// HiDPI desktop, or the snapshot harness's `--scale`).
+fn tracked_runtime_scaled(size: (f32, f32), scale: f32) -> Runtime<State> {
     let spec = AppSpec {
         poll: Some(crate::ui::toast::poll),
         ..AppSpec::new("integration-tracked", size, state, |s, cx| {
@@ -1486,7 +1492,7 @@ fn tracked_runtime_at(size: (f32, f32)) -> Runtime<State> {
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
         .on_key_up_capture(input::on_key_up_capture);
-    let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+    let mut rt = app.headless_runtime(size, Env::new(true, scale));
     settle(&mut rt);
     rt
 }
@@ -1698,4 +1704,101 @@ fn the_hovered_header_button_looks_exactly_like_the_focused_one() {
         focused_px == hovered_px,
         "hovered and keyboard-focused Back must paint the same pixels"
     );
+}
+
+// --- UI scale: one zoom for every resolution (`theme::ui_scale`). ---
+
+const UHD: (f32, f32) = (3840.0, 2160.0);
+
+/// Moves the pointer to the middle of `key` the way a compositor reports it: in device pixels,
+/// which the host divides by Rune's input scale.
+fn hover_device_px(rt: &mut Runtime<State>, key: &str) {
+    let e = element(rt, key);
+    let scale = rt.input_scale();
+    let (px, py) = (
+        (e.rect[0] + e.rect[2] * 0.5) * scale,
+        (e.rect[1] + e.rect[3] * 0.5) * scale,
+    );
+    rt.pointer_move(px / scale, py / scale);
+    settle(rt);
+}
+
+/// Wolf can hand the app a new resolution mid-session (the client reconnects at another size).
+/// The new size re-lays the same screen out at its own scale, and the focused card keeps focus,
+/// its ring and a working arrow and pointer path.
+#[test]
+fn resizing_mid_session_rescales_and_keeps_focus() {
+    let mut rt = tracked_runtime_at(WIDE);
+    enter(&mut rt); // Alice's apps
+    let cards = app_card_keys(&rt.state, ALICE);
+    key(&mut rt, Key::Right);
+    assert_eq!(focused(&rt).as_deref(), Some(cards[1].as_str()));
+    let at_1080 = element(&rt, &cards[1]).rect;
+
+    // 1080p -> 4K: the same canvas at 2x, focus and its ring untouched.
+    rt.set_viewport(UHD, 1.0);
+    settle(&mut rt);
+    assert_eq!(rt.zoom(), 2.0);
+    assert_eq!(rt.input_scale(), 2.0);
+    assert_eq!(focused(&rt).as_deref(), Some(cards[1].as_str()));
+    assert!(element(&rt, &cards[1]).focus_visible, "the ring stays");
+    let at_4k = element(&rt, &cards[1]).rect;
+    assert!(
+        at_4k.iter().zip(at_1080).all(|(a, b)| (a - b).abs() < 0.25),
+        "same design-point layout (to the device-pixel snap): {at_4k:?} vs {at_1080:?}"
+    );
+    key(&mut rt, Key::Right);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[2].as_str()),
+        "arrows read the rescaled snapshot"
+    );
+
+    // 4K -> 720p: no zoom, the narrower `sm:` grid, focus still on the same card.
+    rt.set_viewport(SIZE, 1.0);
+    settle(&mut rt);
+    assert_eq!(rt.zoom(), 1.0);
+    assert_eq!(focused(&rt).as_deref(), Some(cards[2].as_str()));
+    hover_device_px(&mut rt, &cards[0]);
+    assert_eq!(focused(&rt).as_deref(), Some(cards[0].as_str()));
+}
+
+/// Hover is focus at every scale: on a 4K stream the compositor reports the pointer in device
+/// pixels, the host divides by the zoomed input scale, and the card under the pointer focuses.
+#[test]
+fn hover_hits_the_card_under_the_pointer_at_scale_2() {
+    let mut rt = tracked_runtime_at(UHD);
+    assert_eq!((rt.zoom(), rt.input_scale()), (2.0, 2.0));
+    for card in ["profiles/card/bob", "profiles/card/stress", "shell/session"] {
+        hover_device_px(&mut rt, card);
+        assert_eq!(focused(&rt).as_deref(), Some(card));
+    }
+    // The cards were laid out on the 1920×1080 canvas, not the 3840×2160 panel.
+    let bob = element(&rt, "profiles/card/bob").rect;
+    assert!(
+        bob[0] + bob[2] < 1920.0 && bob[1] + bob[3] < 1080.0,
+        "{bob:?}"
+    );
+}
+
+/// The snapshot harness's `--scale 2` (and a HiDPI desktop) is the same panel as a 4K window
+/// at scale 1: the rule reads device pixels, so both draw the identical design-point layout.
+#[test]
+fn a_hidpi_window_and_a_4k_window_lay_out_the_same() {
+    let hidpi = tracked_runtime_scaled(WIDE, 2.0);
+    let uhd = tracked_runtime_at(UHD);
+    assert_eq!(hidpi.zoom(), 1.0);
+    assert_eq!(uhd.zoom(), 2.0);
+    assert_eq!(hidpi.input_scale(), uhd.input_scale());
+    for card in [
+        "profiles/card/alice",
+        "profiles/card/stress",
+        "shell/footer",
+    ] {
+        assert_eq!(
+            element(&hidpi, card).rect,
+            element(&uhd, card).rect,
+            "{card}"
+        );
+    }
 }

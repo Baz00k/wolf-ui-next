@@ -100,7 +100,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = match &s.domain.profiles {
         Loadable::Ready(_) => ready_body(
             s,
-            cx,
             window_width,
             min_height,
             page_pad,
@@ -135,10 +134,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// The ready-data body: grid, unsuccessful response alert, or empty alert.
-#[allow(clippy::too_many_arguments)]
 fn ready_body(
     s: &State,
-    cx: &mut Cx<State>,
     window_width: f32,
     min_height: f32,
     page_pad: f32,
@@ -179,7 +176,7 @@ fn ready_body(
 
     let mut cards: Vec<El> = Vec::with_capacity(profiles.len() + lobbies.len());
     for profile in profiles {
-        cards.push(profile_card(s, profile, cx, window_width));
+        cards.push(profile_card(s, profile, window_width));
     }
     for lobby in lobbies {
         cards.push(lobby_card(s, lobby, profiles, window_width));
@@ -385,7 +382,7 @@ fn retry_button() -> El {
 // Persona cards
 // ---------------------------------------------------------------------------
 
-fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>, window_width: f32) -> El {
+fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
     let c = palette();
     let key = profile_key(&profile.id);
     let pin = profile.pin.is_some();
@@ -403,7 +400,7 @@ fn profile_card(s: &State, profile: &Profile, cx: &Cx<State>, window_width: f32)
         window_width,
         match icon {
             Some(path) => {
-                crate::images::avatar(s, cx, Some(path), crate::images::AVATAR, &profile.name)
+                crate::images::avatar(s, Some(path), crate::images::AVATAR, &profile.name)
             }
             // Dioxus `HiUser` fallback: a person silhouette on a muted circle.
             None => person_avatar(),
@@ -567,7 +564,7 @@ fn persona_media(window_width: f32, content: El) -> El {
         .min_h(0.0)
         .items_center()
         .justify_center()
-        .pt(bp::at(window_width, 32.0, 48.0, 64.0, 64.0, 64.0, 64.0))
+        .pt(bp::at(window_width, 32.0, 48.0, 64.0, 64.0))
         .pb(space::S6)
         .child(content)
 }
@@ -578,7 +575,7 @@ fn persona_label(window_width: f32, content: El) -> El {
         .key("persona-label")
         .w_full()
         .items_center()
-        .px(bp::at(window_width, 24.0, 32.0, 32.0, 32.0, 32.0, 32.0))
+        .px(bp::at(window_width, 24.0, 32.0, 32.0, 32.0))
         .pb(space::S12)
         .child(content)
 }

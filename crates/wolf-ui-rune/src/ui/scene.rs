@@ -141,7 +141,7 @@ pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
                 ))
                 .child(badge(
                     BadgeVariant::Neutral,
-                    format!("scale {:.2}", crate::theme::scale_for_width(w)),
+                    format!("scale {:.2}", cx.env().scale),
                 )),
         )
         .child(

@@ -5,8 +5,9 @@
 //! A row is the whole hit and focus target, built on [`super::focusable_tx`], so A / Enter /
 //! Space / click / tap do one thing and the shared ring is the focus look. A busy row stays
 //! focusable (a press is ignored) so focus never drops out from under the player while a save
-//! or an update runs. Sizes are per-breakpoint tokens ([`crate::theme::bp`]): readable at TV
-//! distance on 1080p, larger at 2560/3840, and the same layout on a phone-sized window.
+//! or an update runs. Sizes are design points: the global UI scale ([`crate::theme::ui_scale`])
+//! keeps them the same share of the screen at 1080p, 1440p and 4K; [`crate::theme::bp`] only
+//! tightens them for canvases narrower than `sm:`.
 
 use rune::{Color, El, TextStyle, Tx, col, el, row, text};
 
@@ -14,11 +15,7 @@ use crate::theme::{border, bp, palette, radius, space};
 
 /// Widest a list column grows at this window width (`None`: the full width).
 pub fn column_max_width(width: f32) -> Option<f32> {
-    if bp::sm(width) {
-        Some(bp::at(width, 0.0, 1040.0, 1040.0, 1040.0, 1280.0, 1600.0))
-    } else {
-        None
-    }
+    bp::sm(width).then_some(1040.0)
 }
 
 struct Metrics {
@@ -34,14 +31,14 @@ struct Metrics {
 }
 
 fn metrics(width: f32) -> Metrics {
-    let title = bp::at(width, 20.0, 20.0, 20.0, 20.0, 24.0, 30.0);
-    let body = bp::at(width, 15.0, 16.0, 16.0, 16.0, 18.0, 22.0);
-    let value = bp::at(width, 18.0, 18.0, 18.0, 18.0, 21.0, 26.0);
-    let heading = bp::at(width, 14.0, 14.0, 14.0, 14.0, 16.0, 20.0);
+    let title = 20.0;
+    let body = bp::at(width, 15.0, 16.0, 16.0, 16.0);
+    let value = 18.0;
+    let heading = 14.0;
     Metrics {
-        min_h: bp::at(width, 80.0, 88.0, 88.0, 88.0, 100.0, 120.0),
-        pad_x: bp::at(width, 16.0, 24.0, 24.0, 24.0, 28.0, 36.0),
-        pad_y: bp::at(width, 14.0, 16.0, 16.0, 16.0, 18.0, 22.0),
+        min_h: bp::at(width, 80.0, 88.0, 88.0, 88.0),
+        pad_x: bp::at(width, 16.0, 24.0, 24.0, 24.0),
+        pad_y: bp::at(width, 14.0, 16.0, 16.0, 16.0),
         title: TextStyle::new(title, 600.0).lh(title * 1.25),
         description: TextStyle::new(body, 400.0).lh(body * 1.45),
         value: TextStyle::new(value, 500.0).lh(value * 1.25),
@@ -49,7 +46,7 @@ fn metrics(width: f32) -> Metrics {
             .lh(heading * 1.45)
             .tracking(heading * 0.05),
         note: TextStyle::new(body, 400.0).lh(body * 1.5),
-        control: bp::at(width, 1.0, 1.0, 1.0, 1.0, 1.15, 1.4),
+        control: 1.0,
     }
 }
 

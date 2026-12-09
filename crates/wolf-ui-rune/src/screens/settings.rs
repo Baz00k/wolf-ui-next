@@ -84,12 +84,12 @@ pub fn on_enter(s: &mut State, _tx: &mut Tx) {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
     let width = cx.window_size().0;
-    let pad = bp::at(width, 24.0, 48.0, 48.0, 48.0, 48.0, 48.0);
+    let pad = bp::at(width, 24.0, 48.0, 48.0, 48.0);
 
     let mut list = col()
         .key("settings/list")
         .w_full()
-        .gap(bp::at(width, 32.0, 40.0, 40.0, 40.0, 48.0, 64.0))
+        .gap(bp::at(width, 32.0, 40.0, 40.0, 40.0))
         .child(device_section(s, width))
         .child(sound_section(s, width))
         .child(crate::screens::image_updates::section(s, width));
@@ -777,16 +777,18 @@ mod tests {
     }
 
     #[test]
-    fn rows_grow_on_a_4k_tv() {
-        let mut rt = app_runtime((3840.0, 2160.0), profiles_state);
-        open_settings(&mut rt);
-        let row = element(&rt, &controller()).unwrap();
-        assert!(row.rect[3] >= 120.0, "{:?}", row.rect);
-        assert!(
-            row.rect[2] <= 1600.0,
-            "the column is capped: {:?}",
-            row.rect
-        );
+    fn rows_keep_their_1080p_share_of_a_4k_tv() {
+        // The global UI scale draws the 1080p layout at 2x: the same rects in design points.
+        let row_at = |size| {
+            let mut rt = app_runtime(size, profiles_state);
+            open_settings(&mut rt);
+            (element(&rt, &controller()).unwrap().rect, rt.zoom())
+        };
+        let (hd, hd_zoom) = row_at((1920.0, 1080.0));
+        let (uhd, uhd_zoom) = row_at((3840.0, 2160.0));
+        assert_eq!((hd_zoom, uhd_zoom), (1.0, 2.0));
+        assert_eq!(hd, uhd);
+        assert!(uhd[3] >= 88.0 && uhd[2] <= 1040.0, "{uhd:?}");
     }
 
     #[test]
