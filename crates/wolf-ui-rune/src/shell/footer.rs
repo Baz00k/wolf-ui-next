@@ -53,9 +53,16 @@ struct Hint {
     label: String,
 }
 
-pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
+/// Below this width (a portrait phone) the hints do not fit on one row, so the bar tightens its
+/// spacing and keeps only Back/Cancel and the focused control's action: Navigate and Sort are
+/// the ones a player can do without being told.
+const NARROW_WIDTH: f32 = 640.0;
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
     let mode = input_mode(s);
+    let narrow = cx.window_size().0 < NARROW_WIDTH;
+    let spacing = if narrow { space::S4 } else { space::S8 };
 
     let mut bar = row()
         .key("shell/footer")
@@ -63,8 +70,8 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .h(HEIGHT)
         .items_center()
         .justify_end()
-        .px(space::S8)
-        .gap(space::S6)
+        .px(spacing)
+        .gap(if narrow { space::S4 } else { space::S6 })
         // Right-aligned hints, so a label change re-lays out every hint to its left. Rune
         // animates layout by default, which slid the whole bar sideways on every focus move;
         // land this bar's layout at once so hints take their final places on the frame they
@@ -77,7 +84,11 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         // open.
         .paint_order(500);
 
-    for hint in hints(s) {
+    let mut hints = hints(s);
+    if narrow {
+        hints.retain(|hint| matches!(hint.kind, Kind::Cancel | Kind::Confirm));
+    }
+    for hint in hints {
         bar = bar.child(hint_el(hint, mode));
     }
     bar

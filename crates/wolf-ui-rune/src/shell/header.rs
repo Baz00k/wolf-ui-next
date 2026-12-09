@@ -82,6 +82,21 @@ fn profile_title(width: f32) -> rune::TextStyle {
     if bp::sm(width) {
         type_::profile_page_title(width)
     } else {
+        section_title(width)
+    }
+}
+
+/// Below this width (a portrait phone) the header titles drop to 28 pt so "Who's playing?" and
+/// "Applications" fit beside the header buttons instead of ellipsizing.
+const PHONE_WIDTH: f32 = 480.0;
+
+/// The section heading, smaller on a portrait phone.
+fn section_title(width: f32) -> rune::TextStyle {
+    if width < PHONE_WIDTH {
+        rune::TextStyle::new(28.0, 700.0)
+            .lh(28.0)
+            .tracking(-28.0 * 0.025)
+    } else {
         type_::section_page_title(width)
     }
 }
@@ -144,7 +159,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(
                     text("Applications")
                         .key("shell/title")
-                        .font(type_::section_page_title(width))
+                        .font(section_title(width))
                         .color(c.foreground)
                         .truncate(),
                 )
@@ -153,11 +168,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 let top = top
                     .key("shell/header/top")
                     .child(session::control(s, width));
+                // `top` already carries the side padding; the filter row gets the same.
                 rune::col()
                     .key("shell/header/row")
                     .w_full()
                     .h_full()
-                    .px(pad)
                     .pt(pad_top(&s.screen, width))
                     .gap(gap)
                     .child(top)
@@ -165,6 +180,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         row()
                             .key("shell/header/filter")
                             .w_full()
+                            .px(pad)
                             .justify_end()
                             .child(crate::screens::apps::filter_control(s)),
                     )
@@ -335,6 +351,26 @@ mod tests {
                 "shell/session",
             ],
         );
+    }
+
+    /// The footer's hints also fit a portrait phone: the bar keeps only Back and the focused
+    /// action rather than pushing a hint past the left edge.
+    #[test]
+    fn footer_hints_stay_on_screen_on_a_portrait_phone() {
+        let size = (412.0, 915.0);
+        let rt = runtime_at(apps_state(), size);
+        let hints: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.key)
+            .filter(|key| key.starts_with("shell/footer/"))
+            .collect();
+        assert!(
+            hints.len() >= 2,
+            "the footer still shows Back and the action: {hints:?}"
+        );
+        let keys: Vec<&str> = hints.iter().map(String::as_str).collect();
+        assert_controls_on_screen(&rt, size, &keys);
     }
 
     #[test]
