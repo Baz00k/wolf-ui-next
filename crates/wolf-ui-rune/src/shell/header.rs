@@ -212,7 +212,14 @@ const COG: &[&str] = &[
 fn back_glyph(color: Color, size: f32) -> El {
     use crate::ui::glyph::bar;
     let (w, h) = (size * 0.46, size * 0.11);
-    let arms = bar(rune::Shape::new(), (size * 0.43, size * 0.37), w, h, -0.66, color);
+    let arms = bar(
+        rune::Shape::new(),
+        (size * 0.43, size * 0.37),
+        w,
+        h,
+        -0.66,
+        color,
+    );
     let arms = bar(arms, (size * 0.43, size * 0.63), w, h, 0.66, color);
     el().size(size, size)
         .a11y_hidden()

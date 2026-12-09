@@ -5,7 +5,10 @@ use crate::fixtures;
 use crate::input::{GamepadFamily, InputMode};
 use crate::state::{Screen, State};
 
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+/// One headless scene: a name and the setup that fills `State` with fixture data.
+pub type Scene = (&'static str, fn(&mut State));
+
+pub const SCENES: &[Scene] = &[
     ("empty", |_| {}),
     // Shell-owned rows: the app frame around the real routes.
     // Profiles with fixture data, Xbox glyphs in the footer.

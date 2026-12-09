@@ -84,6 +84,7 @@ pub fn dialog_with_footer<S: 'static>(
 /// such as `max-w-xl` / `px-8 py-6` on `CardContent`). The dismissal gets [`Tx`] so a step inside
 /// the dialog (a PIN prompt, the "Protect lobby?" question) can back out to where it came from
 /// and move focus, exactly like Dioxus's nested prompts.
+#[allow(clippy::too_many_arguments)]
 pub fn dialog_with_footer_sized<S: 'static>(
     key: impl Into<String>,
     title: impl Into<String>,
@@ -211,6 +212,7 @@ pub fn dialog_panel<S: 'static>(
 }
 
 /// [`dialog_panel`] with an explicit max width (`max-w-md` … `max-w-xl`).
+#[allow(clippy::too_many_arguments)]
 pub fn dialog_panel_sized<S: 'static>(
     key: impl Into<String>,
     title: impl Into<String>,
