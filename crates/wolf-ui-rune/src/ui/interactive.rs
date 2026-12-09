@@ -4,9 +4,10 @@
 //! Product rule: **focus is the only highlight.** A mouse hovering a control moves the one shared
 //! focus to it (`focus::hover_at`), so the hovered look *is* the keyboard/gamepad focus look.
 //! Nothing here paints a Rune hover style (`hover`, `hover_fill`, `hover_border`,
-//! `hover_brightness`): a second, pointer-only highlight is how a hovered icon button used to show
-//! a ring *and* an accent wash *and* a white border while the keyboard-focused one showed a ring.
-//! Press feedback (scale, brightness, fill) stays; it is the response to a press, not a state.
+//! `hover_brightness`): a second, pointer-only highlight would show a hovered icon button with a
+//! ring, an accent wash and a white border at once while the keyboard-focused one shows just the
+//! ring. Press feedback (scale, brightness, fill) stays; it is the response to a press, not a
+//! state.
 //!
 //! The three states and where they are defined:
 //! - **rest**: [`Look`]'s resting fill and border;
@@ -15,7 +16,7 @@
 //! - **disabled**: not focusable, `disabled:opacity-50`, and *no* focus styles at all. Rune
 //!   moves focus off a control that turns disabled onto the enclosing modal panel, and a
 //!   focus-visible ancestor lights the focus styles of every non-focusable descendant: a pending
-//!   dialog used to show both of its disabled buttons as focused.
+//!   dialog would otherwise show both of its disabled buttons as focused.
 
 use rune::{Color, El, Tx, el};
 
@@ -23,17 +24,16 @@ use super::dialog::PointerHost;
 use crate::audio::Sound;
 use crate::theme::{border, focus, motion, opacity, palette, radius};
 
-/// A control's surface at rest and when focused. Dioxus classes in the variant docs.
+/// A control's surface at rest and when focused.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
-    /// A filled action (`bg-primary`, `bg-destructive`, `bg-secondary`); focus lays a dark wash
-    /// of `wash` over it (`focus-visible:bg-primary/90` is a 10 % wash).
+    /// A filled action; focus lays a dark `wash` over it (10 % is a subtle focus).
     Solid { fill: Color, wash: f32 },
-    /// `border border-input bg-background`, `focus-visible:bg-accent`.
+    /// A background fill with an input-coloured border; focus fills it with the accent.
     Outline,
-    /// Transparent, `focus-visible:bg-accent focus-visible:border-foreground`.
+    /// Transparent; focus fills it with the accent and switches the border to the foreground.
     Ghost,
-    /// A grid card: `border-2 border-border bg-card`, `focus-visible:bg-accent`.
+    /// A grid card: card fill with a 2 pt border; focus fills it with the accent.
     Card,
     /// No surface of its own: the caller paints the control and focus shows as the ring only.
     Bare,
@@ -42,9 +42,10 @@ pub enum Look {
 /// The focus ring a control draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ring {
-    /// `outline-3 outline-offset-2`: buttons, rows, icon buttons, bare focusables.
+    /// The standard ring, offset 2 pt from the control: buttons, rows, icon buttons, bare
+    /// focusables.
     Control,
-    /// `outline-3 outline-offset-4` on a `rounded-xl` card, clear of the poster.
+    /// Offset 4 pt on a rounded-xl card, so the ring clears the poster.
     Card,
     /// A child draws this control's ring (`El::focus_ring_for`), e.g. the app card's poster.
     Child,
@@ -60,7 +61,7 @@ pub struct FocusTarget {
 }
 
 /// What Confirm (Enter, gamepad A, a click or tap) does on a control: the footer's Confirm hint
-/// while the control has focus, Dioxus's `action_label` (its `data-actions` attribute).
+/// while the control has focus.
 ///
 /// The control declares it; the footer shows it and knows nothing about the control. Rune hands
 /// app data back only to hit-tests, so the verb travels as the control's accessibility
@@ -177,7 +178,7 @@ pub fn surface(control: Control) -> El {
         .motion(motion::STATE);
 
     // Rest. Every button-like look carries a 1 pt border (transparent when filled) so the
-    // content box is the same width in every variant, as the Dioxus `border` class does.
+    // content box is the same width in every variant.
     b = match look {
         Look::Solid { fill, .. } => b
             .fill(fill)
@@ -196,7 +197,8 @@ pub fn surface(control: Control) -> El {
     };
 
     if disabled {
-        // No focus styles: see the module docs for how a disabled control lit up as focused.
+        // No focus styles: see the module docs for how a disabled control picks up an
+        // ancestor's.
         return b
             .disabled(true)
             .no_focus_ring()

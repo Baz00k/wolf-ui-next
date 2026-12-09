@@ -1,16 +1,14 @@
-//! Toast notifications. OWNER: feedback agent. The signatures at the bottom are a contract other
-//! agents code against — keep them.
+//! Toast notifications.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/toast.rs`. Auto-dismiss is a real Rune
-//! timer: each toast mounts, records a deadline from `Tx::clock()` and asks `Tx::wake_at` for
-//! that one wake. `poll` fires the dismissal when the clock reaches the deadline and asks for
-//! the next remaining deadline. No polling wakes happen while no toast is on screen.
+//! Auto-dismiss is a real Rune timer: each toast mounts, records a deadline from `Tx::clock()`
+//! and asks `Tx::wake_at` for that one wake. `poll` fires the dismissal when the clock reaches
+//! the deadline and asks for the next remaining deadline. No polling wakes happen while no toast
+//! is on screen.
 //!
-//! Look matches Dioxus: a bottom-centre stack 64 pt above the bottom edge, 448 pt max width,
-//! 12 pt gap, 16/12 padding, `rounded-lg`, one `text-sm font-semibold leading-6` line, and the
-//! Dioxus tones (plain card 95 %, destructive 30 %). Dioxus has no success tone, so
+//! Look: a bottom-centre stack 64 pt above the bottom edge, 448 pt max width, 12 pt gap, 16/12
+//! padding, `rounded-lg`, one 14 pt semibold title line. There is no separate success tone, so
 //! [`ToastKind::Success`] renders exactly like [`ToastKind::Info`]. The optional description is
-//! a Rune-only second line (Dioxus toasts are one line).
+//! a second, smaller line.
 //!
 //! Motion: a toast rises 12 pt and fades in over 200 ms; a dismissal fades it back down over
 //! 160 ms while the stack glides into the freed slot over 200 ms. Most toasts are pushed by an
@@ -27,8 +25,8 @@ use rune::{El, Tx, col, el, row, text};
 use crate::state::State;
 use crate::theme::{border, motion, palette, radius, space, type_};
 
-/// Dioxus `DEFAULT_AUTO_HIDE` (5 s). Errors and info both hide after it in Dioxus; use
-/// [`Toasts::push_with`] with `None` for a persistent toast.
+/// The default auto-hide lifetime (5 s). Both info and error toasts use it; pass `None` to
+/// [`Toasts::push_with`] for a persistent toast.
 pub const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,9 +159,8 @@ impl Toasts {
 /// its last toast. A layer that unmounted with its last child would unmount that toast in the
 /// same commit, cutting the exit fade Rune plays for it.
 ///
-/// Dioxus renders `flex-col-reverse`, so the oldest toast sits closest to the bottom edge and
-/// newer ones stack above it. A plain column draws the newest at the top when the list is
-/// iterated newest-first, which is the same arrangement.
+/// The oldest toast sits closest to the bottom edge and newer ones stack above it: a plain column
+/// iterated newest-first draws the newest at the top, which is the same arrangement.
 pub fn view_bottom(s: &State) -> El {
     let messages = s.toasts.messages();
     let c = palette();
@@ -195,9 +192,8 @@ pub fn view_bottom(s: &State) -> El {
 }
 
 fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
-    // Dioxus tones: info is `bg-card/95 text-card-foreground border-border`; error is
-    // `bg-destructive/30 text-destructive-foreground border-destructive`. There is no
-    // success tone in Dioxus, so success messages use the info look.
+    // Info is a near-opaque card; error is the destructive tone. Success messages use the info
+    // look.
     let (fill, border, title_color) = match toast.kind {
         ToastKind::Info | ToastKind::Success => (c.toast_card, c.border, c.card_foreground),
         ToastKind::Error => (
@@ -248,8 +244,8 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
             // way out (fade while moving back down), not an instant cut.
             rune::Transition::scale(0.98).combined(rune::Transition::offset(0.0, 12.0)),
         )
-        // 200 ms in on the Dioxus curve, 160 ms out; timed, so each ends exactly on time and
-        // leaves no invisible spring tail animating.
+        // 200 ms in, 160 ms out, both timed, so each ends exactly on time and leaves no invisible
+        // spring tail animating.
         .transition_motion(motion::TOAST_IN, motion::TOAST_OUT)
         // An async result often snaps the rest of its update (`tx.instant()`: close the dialog,
         // reload the library). The toast is new in that commit, so play its own entrance anyway;

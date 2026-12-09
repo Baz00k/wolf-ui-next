@@ -1,9 +1,8 @@
 //! Button: the single interactive text/icon action used by every screen.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/button.rs`. Every button is focusable,
-//! has a button role and label, activates on pointer/touch, Space and Enter, and shows the
-//! shared `outline-3 outline-offset-2` focus ring. The states come from
-//! [`super::interactive`]: hovering a button focuses it, so there is no separate hover look.
+//! Every button is focusable, has a button role and label, activates on pointer/touch, Space and
+//! Enter, and shows the shared focus ring. Hovering focuses it, so there is no separate hover
+//! look.
 //!
 //! ```
 //! ui::Button::new("Play").key("play").on_press(|s: &mut State| s.launch());
@@ -31,16 +30,16 @@ pub enum ButtonVariant {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
-    /// `h-14 px-6 text-base` (the `sm:` value of `h-12`).
+    /// 56 pt tall with 24 pt padding and base text.
     #[default]
     Default,
-    /// `sm:h-12 px-4`.
+    /// 48 pt tall with 16 pt padding.
     Sm,
-    /// `sm:h-16 px-8 text-lg`.
+    /// 64 pt tall with 32 pt padding and large text.
     Lg,
-    /// `h-16 px-8 text-xl font-semibold`.
+    /// 64 pt tall with 32 pt padding and extra-large text.
     Xl,
-    /// Square `sm:h-16 w-16`, rounded-lg.
+    /// A square 64 pt icon button.
     IconLg,
 }
 
@@ -164,18 +163,15 @@ impl Button {
         let (height, pad, size_font, corner, icon_only) = metrics(self.size);
         let font = self.font.unwrap_or(size_font);
         let look = match self.variant {
-            // Dioxus focus-visible:bg-primary/90.
             ButtonVariant::Default => Look::Solid {
                 fill: c.primary,
                 wash: 0.10,
             },
-            // Dioxus focus-visible:bg-secondary/80.
             ButtonVariant::Secondary => Look::Solid {
                 fill: c.secondary,
                 wash: 0.20,
             },
             ButtonVariant::Outline => Look::Outline,
-            // Dioxus focus-visible:bg-destructive/90.
             ButtonVariant::Destructive => Look::Solid {
                 fill: c.destructive,
                 wash: 0.10,
@@ -192,7 +188,6 @@ impl Button {
             .clone()
             .unwrap_or_else(|| self.label.clone());
 
-        // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
         let mut b = control(
             Control::new(key, label, look, Ring::Control)
                 .confirm(self.confirm)

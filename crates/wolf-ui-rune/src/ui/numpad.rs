@@ -1,10 +1,9 @@
-//! PIN / numeric entry keypad (`crates/wolf-ui/src/components/primitives/numpad.rs`).
+//! PIN / numeric entry keypad.
 //!
 //! Keys are `<prefix>-1` … `<prefix>-0`, `<prefix>-backspace`, `<prefix>-clear`, so two keypads
 //! never collide and the focus system can target digits by key.
 //!
-//! Layout mirrors the Dioxus `Numpad`: a 3-column grid with `gap-2 sm:gap-3`, digits 1–9 then
-//! Delete / 0 / Clear in Ghost rows. Digit `1` autofocuses (as in the Dioxus app).
+//! A 3-column grid, digits 1–9 then Delete / 0 / Clear as Ghost buttons. Digit `1` autofocuses.
 
 use rune::{El, col, row, text};
 
@@ -91,7 +90,7 @@ fn digit_key<S: PointerHost>(
         .on_press(move |s: &mut S| on_digit(s, digit))
 }
 
-/// Icon + label content in the Button's own `gap-3` rhythm (Dioxus `Button` children).
+/// Icon + label content in the button's own 12 pt gap rhythm.
 fn action_label(icon: El, label: &str, muted: bool) -> El {
     let c = palette();
     let color = if muted {
@@ -150,7 +149,7 @@ mod tests {
         assert_eq!(rt.state.digits, (1..=9).chain(0..=0).collect::<Vec<i64>>());
         assert!(rt.find("pin-backspace").is_some());
         assert!(rt.find("pin-clear").is_some());
-        // The action keys draw their Dioxus icons + labels.
+        // The action keys draw their icon and label.
         let labels: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
         assert!(
             labels.iter().any(|t| t == "Delete"),

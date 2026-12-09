@@ -1,7 +1,6 @@
 //! Loading and progress feedback: progress bars, the indeterminate spinner and skeletons.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/{progress,spinner,skeleton}.rs`. The
-//! spinner and skeleton animate on Rune's shared render clock (a repeating keyframe sequence,
+//! The spinner and skeleton animate on Rune's shared render clock (a repeating keyframe sequence,
 //! display-rate paced, reduced-motion aware); nothing polls while the screen is idle.
 
 use rune::{Beat, Color, Easing, El, Sequence, Shape, el};
@@ -20,7 +19,6 @@ impl ProgressTone {
         let c = palette();
         match self {
             ProgressTone::Primary => c.primary,
-            // Dioxus `bg-yellow-300`.
             ProgressTone::Warning => c.warning_text,
         }
     }
@@ -63,14 +61,12 @@ fn circle_points(size: f32, radius: f32, segments: usize, from: f32, sweep: f32)
 
 const SPIN: &[Beat] = &[
     Beat::new(0.0),
-    // Dioxus `animate-spin`: one linear revolution per second.
+    // One linear revolution per second.
     Beat::new(1.0).rotate(TAU).easing(Easing::LINEAR),
 ];
 
-/// An indeterminate spinner, matching Dioxus `h-8 w-8 animate-spin rounded-full border-2
-/// border-current/30 border-t-current`: a 32 pt ring in the current colour at 30 % alpha with
-/// the top quarter at full colour, turning once per second. `color` is Dioxus's `currentColor`;
-/// `size` replaces the default 32 pt box (Dioxus callers pass `h-5 w-5` etc.).
+/// An indeterminate spinner: a 32 pt ring in `color` at 30 % alpha with the top quarter at full
+/// colour, turning once per second. `size` replaces the default 32 pt box.
 pub fn spinner(size: f32, color: Color) -> El {
     spinner_keyed("spinner", size, color)
 }
@@ -95,14 +91,13 @@ pub fn spinner_keyed(key: impl Into<String>, size: f32, color: Color) -> El {
 }
 
 const PULSE: &[Beat] = &[
-    // Dioxus `animate-pulse`: 2 s, opacity 1 → 0.5 → 1.
+    // A 2 s opacity pulse: 1 → 0.5 → 1.
     Beat::new(0.0).opacity(1.0),
     Beat::new(1.0).opacity(0.5).easing(Easing::EASE_IN_OUT),
     Beat::new(2.0).opacity(1.0).easing(Easing::EASE_IN_OUT),
 ];
 
-/// The Dioxus `animate-pulse` curve on a whole surface (`Skeleton`'s base class, and the
-/// `animate-pulse` loading cards carry). The loop stops when the element leaves the tree, so a
+/// The same 2 s pulse on a whole surface. The loop stops when the element leaves the tree, so a
 /// loaded screen draws no frames.
 pub fn pulse(el: El) -> El {
     el.sequence(Sequence::new(PULSE).repeating())

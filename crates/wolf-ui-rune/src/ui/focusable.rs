@@ -1,9 +1,8 @@
 //! The bare focusable surface: for custom rows, tiles and list items that are not buttons.
 //!
-//! Port of `crates/wolf-ui/src/components/primitives/focusable.rs`: every interactive thing is a
-//! stable key, focusable, labelled, and activates from pointer/touch/Space/Enter. It is the
-//! shared [`super::interactive`] surface with no fill of its own, so focus reads identically
-//! everywhere.
+//! Every interactive thing is a stable key, focusable, labelled, and activates from
+//! pointer/touch/Space/Enter. It is the shared [`super::interactive`] surface with no fill of its
+//! own, so focus reads identically everywhere.
 
 use rune::{El, Tx};
 
