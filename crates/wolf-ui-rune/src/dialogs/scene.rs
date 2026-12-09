@@ -167,6 +167,7 @@ pub fn profile_pin(s: &mut State) {
 pub fn profile_pin_wrong(s: &mut State) {
     profiles_base(s);
     s.toasts.push(
+        &mut rune::Tx::default(),
         crate::ui::toast::ToastKind::Error,
         crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
         None,

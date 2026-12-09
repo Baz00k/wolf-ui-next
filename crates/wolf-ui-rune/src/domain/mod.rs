@@ -302,7 +302,7 @@ mod tests {
         let update = crate::permissions::Permissions::all().update.unwrap();
         settings::load_wolf_ui_image(&mut s, update);
         settings::update_wolf_ui_image(&mut s, update);
-        session::stop_current_session(&mut s);
+        session::stop_current_session(&mut s, &mut rune::Tx::default());
         start_lobby_listener(&mut s, LobbyScope::Profiles);
 
         assert!(s.domain.profiles.is_not_loaded());

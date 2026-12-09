@@ -521,6 +521,7 @@ pub fn save_device_choice(s: &mut State, _grant: DeviceGrant, choice: DeviceChoi
                 tracing::warn!(%error, setting = setting.id(), "failed to save device setting");
                 restore(&mut state.saved, &previous, setting);
                 s.toasts.push(
+                    tx,
                     ToastKind::Error,
                     format!(
                         "Couldn't save {}. Try again.",

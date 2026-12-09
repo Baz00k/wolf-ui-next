@@ -21,17 +21,21 @@ use super::{
 pub fn showcase(s: &mut State) {
     s.screen = Screen::Primitives;
     s.toasts.clear();
+    let mut tx = rune::Tx::default();
     s.toasts.push(
+        &mut tx,
         ToastKind::Info,
         "Library refreshed",
         Some("12 games available.".into()),
     );
     s.toasts.push(
+        &mut tx,
         ToastKind::Success,
         "Profile saved",
         Some("Big Screen is ready to play.".into()),
     );
     s.toasts.push(
+        &mut tx,
         ToastKind::Error,
         "Wolf is offline",
         Some("Check the server connection and retry.".into()),
@@ -45,9 +49,15 @@ pub fn showcase(s: &mut State) {
 pub fn showcase_button(s: &mut State) {
     s.screen = Screen::Primitives;
     s.toasts.clear();
-    s.toasts
-        .push(ToastKind::Info, "Saved", Some("Settings updated.".into()));
+    let mut tx = rune::Tx::default();
     s.toasts.push(
+        &mut tx,
+        ToastKind::Info,
+        "Saved",
+        Some("Settings updated.".into()),
+    );
+    s.toasts.push(
+        &mut tx,
         ToastKind::Error,
         "Wolf is offline",
         Some("Retry in a moment.".into()),
@@ -71,19 +81,27 @@ pub fn showcase_plain(s: &mut State) {
 pub fn showcase_toasts(s: &mut State) {
     s.screen = Screen::PrimitivesToasts;
     s.toasts.clear();
+    let mut tx = rune::Tx::default();
     s.toasts.push(
+        &mut tx,
         ToastKind::Info,
         "Library refreshed",
         Some("12 games available.".into()),
     );
     s.toasts.push(
+        &mut tx,
         ToastKind::Success,
         "Profile saved",
         Some("Big Screen is ready to play.".into()),
     );
-    s.toasts
-        .push(ToastKind::Info, "Wolf UI image is up to date.", None);
     s.toasts.push(
+        &mut tx,
+        ToastKind::Info,
+        "Wolf UI image is up to date.",
+        None,
+    );
+    s.toasts.push(
+        &mut tx,
         ToastKind::Error,
         "Wolf is offline. Check the server connection and retry.",
         None,

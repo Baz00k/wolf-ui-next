@@ -30,8 +30,8 @@ use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{
-    BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger_tx,
-    pulse, skeleton_still, status_alert,
+    BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge_with_icon,
+    card_trigger_tx, pulse, skeleton_still, status_alert,
 };
 
 /// Per-screen state owned by this view.
@@ -476,8 +476,9 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     content = content.child(
         el().key("players-badge")
             .pin(Some(space::S5), Some(space::S5), None, None)
-            .child(badge(
+            .child(badge_with_icon(
                 BadgeVariant::Success,
+                Some(Icon::UserGroup),
                 format!(
                     "{connected} player{}",
                     if connected == 1 { "" } else { "s" }
@@ -891,6 +892,49 @@ mod tests {
             rt.state.screen,
             Screen::Profiles,
             "the PIN gate stays on profiles"
+        );
+    }
+
+    #[test]
+    fn the_connected_players_badge_leads_with_the_group_icon() {
+        let rt = runtime_at(1920.0, 1080.0, scene_profiles);
+        let elements = rt.elements();
+        let index_of = |key: &str| {
+            elements
+                .iter()
+                .position(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("element {key:?} missing"))
+        };
+        let badge = index_of("players-badge");
+        let pill = elements
+            .iter()
+            .position(|e| e.parent == Some(badge))
+            .expect("the pill inside the pinned players-badge wrapper");
+        let glyph = elements
+            .iter()
+            .position(|e| e.parent == Some(pill) && e.key.as_deref() == Some("glyph"))
+            .map(|index| &elements[index])
+            .expect("HiUserGroup leads the connected-players badge");
+        assert_eq!(
+            (glyph.rect[2], glyph.rect[3]),
+            (14.0, 14.0),
+            "Dioxus h-3.5 w-3.5"
+        );
+        let pill_rect = elements[pill].rect;
+        assert!(
+            glyph.rect[0] >= pill_rect[0] && glyph.rect[1] >= pill_rect[1],
+            "the icon sits inside the pill: {:?} in {:?}",
+            glyph.rect,
+            pill_rect
+        );
+        let label = elements
+            .iter()
+            .find(|e| e.parent == Some(pill) && e.key.as_deref() == Some("label"))
+            .expect("the player count label");
+        assert_eq!(label.text.as_deref(), Some("2 players"));
+        assert!(
+            (label.rect[0] - (glyph.rect[0] + glyph.rect[2] + space::S1_5)).abs() < 0.5,
+            "gap-1.5 separates the icon and the count"
         );
     }
 

@@ -133,7 +133,7 @@ pub fn submit_pin(s: &mut State, _grant: PairingGrant, request: PairRequest, pin
 /// request whatever the outcome, unless it was never reached).
 pub fn finish(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: PairOutcome) {
     s.domain.pairing.submitting = None;
-    report(s, request, &outcome);
+    report(s, tx, request, &outcome);
     crate::dialogs::pair_complete(s, tx);
     if let Some(grant) = s.domain.permissions.pairing {
         load_requests(s, grant);
@@ -142,7 +142,7 @@ pub fn finish(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: 
 }
 
 /// Report an outcome as a toast (the app's one way of reporting a finished action).
-fn report(s: &mut State, request: &PairRequest, outcome: &PairOutcome) {
+fn report(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: &PairOutcome) {
     let (kind, title, description) = match outcome {
         PairOutcome::Paired => (
             ToastKind::Success,
@@ -165,7 +165,7 @@ fn report(s: &mut State, request: &PairRequest, outcome: &PairOutcome) {
             "Nothing was paired. Try again.".to_string(),
         ),
     };
-    s.toasts.push(kind, title, Some(description));
+    s.toasts.push(tx, kind, title, Some(description));
 }
 
 /// Note the paired clients, hand Wolf the PIN, then wait (bounded) for a new paired client.

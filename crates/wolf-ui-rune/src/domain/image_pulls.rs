@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use rune::Tx;
+
 use crate::domain::Loadable;
 use crate::state::State;
 use crate::ui::toast::ToastKind;
@@ -126,7 +128,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
                 mark_pulled_everywhere(s, &task_image);
             }
             s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-            announce(s, kind, &title, outcome);
+            announce(s, tx, kind, &title, outcome);
             tx.instant();
         });
     });
@@ -183,13 +185,13 @@ fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(Toas
     }
 }
 
-fn announce(s: &mut State, kind: PullKind, title: &str, outcome: PullOutcome) {
+fn announce(s: &mut State, tx: &mut Tx, kind: PullKind, title: &str, outcome: PullOutcome) {
     if let Some((toast, message)) = pull_toast(kind, title, outcome) {
         if kind == PullKind::StartupUpdate {
             // `ToastOptions::default().persistent()` in Dioxus: no auto-hide.
-            s.toasts.push_with(toast, message, None, None);
+            s.toasts.push_with(tx, toast, message, None, None);
         } else {
-            s.toasts.push(toast, message, None);
+            s.toasts.push(tx, toast, message, None);
         }
     }
 }

@@ -55,7 +55,8 @@ Read the module doc comments for details; the main entry points:
   colours.
 - **Primitives** `src/ui/`: `Button::new(..)`, `ui::card*`, `ui::card_trigger*`,
   `ui::badge`, `ui::dialog*` (Rune modal, traps focus, Escape closes), `ui::numpad`,
-  `ui::progress*`, `ui::spinner`, `ui::skeleton*`, `ui::status_alert`, toasts via `s.toasts.push(..)`.
+  `ui::progress*`, `ui::spinner`, `ui::skeleton*`, `ui::status_alert`, toasts via `s.toasts.push(tx, ..)`
+  (the push asks for its entrance, so async results animate too).
   Gotcha: `.clip_rounded(..)` on a focusable element clips its own focus ring — clip an inner child instead.
 - **Focus** `src/focus.rs`: geometric neighbour search over every focusable `key`. Give every
   interactive element a stable, screen-scoped key (`"apps/card/<id>"`). `focus::focus_key(s, tx, key)`

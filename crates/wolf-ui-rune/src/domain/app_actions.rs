@@ -126,7 +126,7 @@ fn finish_app_action(
         }
         Err(error) => {
             s.toasts
-                .push(ToastKind::Error, error_message(action, &error), None);
+                .push(tx, ToastKind::Error, error_message(action, &error), None);
         }
     }
     crate::dialogs::app_action_complete(s, tx, profile_id, app_id);
@@ -166,6 +166,7 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
             s.domain.pending_lobby_action = None;
             if let Err(error) = result {
                 s.toasts.push(
+                    tx,
                     ToastKind::Error,
                     lobby_error_message(LobbyAction::Join, Some(error.as_str())),
                     None,
@@ -211,10 +212,12 @@ pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
             match result {
                 Ok(()) => {
                     remove_lobby(s, &lobby_id);
-                    s.toasts.push(ToastKind::Success, "Lobby stopped.", None);
+                    s.toasts
+                        .push(tx, ToastKind::Success, "Lobby stopped.", None);
                 }
                 Err(error) => {
                     s.toasts.push(
+                        tx,
                         ToastKind::Error,
                         lobby_error_message(LobbyAction::Stop, Some(&error)),
                         None,

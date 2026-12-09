@@ -3,6 +3,7 @@
 use rune::{El, el, text};
 
 use crate::theme::{border, palette, radius, space, type_};
+use crate::ui::icon::{Icon, icon};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BadgeVariant {
@@ -34,6 +35,17 @@ impl BadgeVariant {
 
 /// A non-interactive pill. Not focusable: badges never take gamepad focus.
 pub fn badge(variant: BadgeVariant, label: impl Into<String>) -> El {
+    badge_with_icon(variant, None, label)
+}
+
+/// [`badge`] with an optional leading mark, like Dioxus's `Badge` children: `gap-1.5`, the icon
+/// at `h-3.5 w-3.5` (14 pt), and both centred on the text line. The mark takes the badge's ink,
+/// as a `currentColor` Heroicon does in Dioxus.
+pub fn badge_with_icon(
+    variant: BadgeVariant,
+    leading: Option<Icon>,
+    label: impl Into<String>,
+) -> El {
     let (fill, border, ink) = variant.colors();
     let mut pill = el()
         .h_fit()
@@ -43,15 +55,18 @@ pub fn badge(variant: BadgeVariant, label: impl Into<String>) -> El {
         .py(space::S1)
         .radius(radius::FULL)
         .fill(fill)
-        .a11y_hidden()
-        .child(
-            text(label)
-                .key("label")
-                .font(type_::BADGE)
-                .color(ink)
-                .text_case(rune::TextCase::Uppercase)
-                .truncate(),
-        );
+        .a11y_hidden();
+    if let Some(leading) = leading {
+        pill = pill.child(icon(leading, 14.0, ink));
+    }
+    pill = pill.child(
+        text(label)
+            .key("label")
+            .font(type_::BADGE)
+            .color(ink)
+            .text_case(rune::TextCase::Uppercase)
+            .truncate(),
+    );
     if border.a > 0.0 {
         pill = pill.border(border::HAIRLINE, border);
     }
@@ -71,6 +86,51 @@ mod tests {
         let mut rt = rune::Runtime::new((), view, (220.0, 60.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(rt.elements().iter().all(|e| !e.focusable));
+    }
+
+    #[test]
+    fn a_badge_can_lead_with_an_icon_like_dioxus() {
+        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
+            el().size(400.0, 100.0)
+                .child(el().key("players-badge").child(badge_with_icon(
+                    BadgeVariant::Success,
+                    Some(Icon::UserGroup),
+                    "3 players",
+                )))
+        }
+        let mut rt = rune::Runtime::new((), view, (420.0, 120.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let glyph = elements
+            .iter()
+            .position(|e| e.key.as_deref() == Some("glyph"))
+            .map(|index| &elements[index])
+            .expect("the badge draws its leading icon");
+        assert_eq!((glyph.rect[2], glyph.rect[3]), (14.0, 14.0), "h-3.5 w-3.5");
+
+        let pill = &elements[glyph.parent.expect("the icon is inside the pill")];
+        let wrapper = &elements[pill.parent.expect("the pill is inside the keyed wrapper")];
+        assert_eq!(wrapper.key.as_deref(), Some("players-badge"));
+        assert_eq!(
+            pill.rect[3], 28.0,
+            "the 14 pt mark still fits the 28 pt pill"
+        );
+        assert!(
+            glyph.rect[0] >= pill.rect[0] && glyph.rect[1] >= pill.rect[1],
+            "the icon sits inside the pill: {:?} in {:?}",
+            glyph.rect,
+            pill.rect
+        );
+        let label = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("label"))
+            .expect("the badge keeps its label");
+        assert!(
+            (label.rect[0] - (glyph.rect[0] + glyph.rect[2] + space::S1_5)).abs() < 0.5,
+            "gap-1.5 between the mark and the text: {} vs {}",
+            label.rect[0],
+            glyph.rect[0] + glyph.rect[2]
+        );
     }
 
     #[test]
