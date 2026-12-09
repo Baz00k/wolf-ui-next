@@ -121,16 +121,10 @@ fn handle_gamepad_event(
                 send_action(dispatcher, family, action);
             }
         }
-        EventType::ButtonChanged(button, value, _) => {
-            if let Some(direction) = dpad_action(button) {
-                dpad.set_button(direction, value >= 0.5);
-                if let Some(action) = repeat.update(active_direction(dpad, stick)) {
-                    send_action(dispatcher, family, action);
-                }
-            } else if let Some(action) = button_changed_action(button, value) {
-                send_action(dispatcher, family, action);
-            }
-        }
+        // gilrs follows every `ButtonPressed` / `ButtonReleased` with a `ButtonChanged` for the
+        // same edge, and turns analog buttons into `ButtonPressed` / `ButtonReleased` with its own
+        // hysteresis. Acting on `ButtonChanged` too sent every press twice.
+        EventType::ButtonChanged(..) => {}
         EventType::ButtonReleased(button, _) => {
             if let Some(direction) = dpad_action(button) {
                 dpad.set_button(direction, false);
@@ -291,13 +285,6 @@ fn button_action(button: Button) -> Option<UiAction> {
         _ => None,
     }
 }
-fn button_changed_action(button: Button, value: f32) -> Option<UiAction> {
-    if value < 0.5 {
-        return None;
-    }
-
-    button_action(button)
-}
 
 fn update_axis(dpad: &mut DirectionState, stick: &mut StickState, axis: Axis, value: f32) {
     dpad.set_axis(axis, value);
@@ -402,14 +389,5 @@ mod tests {
     fn gamepad_action_buttons_use_gilrs_layout() {
         assert_eq!(button_action(Button::South), Some(UiAction::Accept));
         assert_eq!(button_action(Button::East), Some(UiAction::Cancel));
-    }
-
-    #[test]
-    fn analog_button_changes_only_fire_on_press_threshold() {
-        assert_eq!(button_changed_action(Button::South, 0.49), None);
-        assert_eq!(
-            button_changed_action(Button::South, 0.5),
-            Some(UiAction::Accept)
-        );
     }
 }

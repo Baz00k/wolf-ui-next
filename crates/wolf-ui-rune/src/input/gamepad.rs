@@ -87,9 +87,7 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
 pub(crate) struct Reader {
     gilrs: Gilrs,
     active: Option<GamepadId>,
-    repeat: DirectionRepeat,
-    dpad: DirectionState,
-    stick: StickState,
+    pad: PadState,
 }
 
 impl Reader {
@@ -100,9 +98,7 @@ impl Reader {
                 Some(Self {
                     gilrs,
                     active: None,
-                    repeat: DirectionRepeat::default(),
-                    dpad: DirectionState::default(),
-                    stick: StickState::default(),
+                    pad: PadState::default(),
                 })
             }
             Err(error) => {
@@ -116,10 +112,8 @@ impl Reader {
 
     /// `None` blocks until the next event; `Some` wakes for a held direction's repeat deadline.
     fn wait_duration(&self) -> Option<Duration> {
-        if self.active.is_none() || !self.repeat.is_repeating() {
-            return None;
-        }
-        self.repeat.wait_duration()
+        self.active?;
+        self.pad.wait_duration()
     }
 
     /// The family of the pad that last produced an event, [`GamepadFamily::Generic`] before one.
@@ -137,7 +131,8 @@ impl Reader {
         }
 
         let family = self.family();
-        self.repeat
+        self.pad
+            .repeat
             .tick()
             .map(|action| GamepadEvent::Action(action, family))
     }
@@ -153,88 +148,115 @@ impl Reader {
             tracing::debug!(target: "wolf-ui-input", "disconnected id={:?}", event.id);
             if self.active == Some(event.id) {
                 self.active = None;
-                self.repeat.update(None);
-                self.dpad = DirectionState::default();
-                self.stick = StickState::default();
+                self.pad = PadState::default();
             }
             return Some(GamepadEvent::Disconnected);
         }
 
         self.active = Some(event.id);
-        let family = family_of(&self.gilrs, event.id);
-
-        match event.event {
-            EventType::ButtonPressed(button, _) => {
-                if let Some(direction) = dpad_action(button) {
-                    self.dpad.set_button(direction, true);
-                    return self.direction_changed();
-                }
-                button_action(button).map(|action| GamepadEvent::Action(action, family))
-            }
-            EventType::ButtonChanged(button, value, _) => {
-                if let Some(direction) = dpad_action(button) {
-                    self.dpad.set_button(direction, value >= 0.5);
-                    return self.direction_changed();
-                }
-                button_changed_action(button, value)
-                    .map(|action| GamepadEvent::Action(action, family))
-            }
-            EventType::ButtonReleased(button, _) => {
-                if let Some(direction) = dpad_action(button) {
-                    self.dpad.set_button(direction, false);
-                    return self.direction_changed();
-                }
-                None
-            }
-            EventType::AxisChanged(axis, value, _) => {
-                self.dpad.set_axis(axis, value);
-                self.stick.set_axis(axis, value);
-                self.direction_changed()
-            }
-            _ => None,
-        }
-    }
-
-    /// The direction currently held by this gamepad (D-pad first, then left stick), if any.
-    /// Returns an action only when that direction changed.
-    fn direction_changed(&mut self) -> Option<GamepadEvent> {
-        let family = self.family();
-        let next = self.dpad.direction().or_else(|| self.stick.direction());
-        self.repeat
-            .update(next)
-            .map(|action| GamepadEvent::Action(action, family))
+        let action = PadEvent::from_gilrs(event.event).and_then(|pad| self.pad.apply(pad))?;
+        Some(GamepadEvent::Action(
+            action,
+            family_of(&self.gilrs, event.id),
+        ))
     }
 
     /// Re-read the gamepad's absolute state after connect so a stick already held does not
     /// repeat a stale direction.
     fn reconcile(&mut self, id: GamepadId) -> GamepadFamily {
         self.active = Some(id);
-        self.repeat.update(None);
-
-        let (up, down, left, right, x, y, family) = {
-            let gamepad = self.gilrs.gamepad(id);
-            (
-                gamepad.is_pressed(Button::DPadUp) || gamepad.value(Axis::DPadY) >= STICK_DEADZONE,
-                gamepad.is_pressed(Button::DPadDown)
+        let gamepad = self.gilrs.gamepad(id);
+        self.pad = PadState {
+            repeat: DirectionRepeat::default(),
+            dpad: DirectionState {
+                up: gamepad.is_pressed(Button::DPadUp)
+                    || gamepad.value(Axis::DPadY) >= STICK_DEADZONE,
+                down: gamepad.is_pressed(Button::DPadDown)
                     || gamepad.value(Axis::DPadY) <= -STICK_DEADZONE,
-                gamepad.is_pressed(Button::DPadLeft)
+                left: gamepad.is_pressed(Button::DPadLeft)
                     || gamepad.value(Axis::DPadX) <= -STICK_DEADZONE,
-                gamepad.is_pressed(Button::DPadRight)
+                right: gamepad.is_pressed(Button::DPadRight)
                     || gamepad.value(Axis::DPadX) >= STICK_DEADZONE,
-                gamepad.value(Axis::LeftStickX),
-                gamepad.value(Axis::LeftStickY),
-                classify_gamepad(gamepad.name()),
-            )
+            },
+            stick: StickState {
+                x: gamepad.value(Axis::LeftStickX),
+                y: gamepad.value(Axis::LeftStickY),
+            },
         };
+        classify_gamepad(gamepad.name())
+    }
+}
 
-        self.dpad = DirectionState {
-            up,
-            down,
-            left,
-            right,
-        };
-        self.stick = StickState { x, y };
-        family
+/// One gilrs input event, minus its platform `Code` (gilrs offers no public constructor for it,
+/// nor for `GamepadId`), so tests can replay the exact sequence gilrs emits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PadEvent {
+    Pressed(Button),
+    Changed(Button, f32),
+    Released(Button),
+    Axis(Axis, f32),
+}
+
+impl PadEvent {
+    fn from_gilrs(event: EventType) -> Option<Self> {
+        match event {
+            EventType::ButtonPressed(button, _) => Some(Self::Pressed(button)),
+            EventType::ButtonChanged(button, value, _) => Some(Self::Changed(button, value)),
+            EventType::ButtonReleased(button, _) => Some(Self::Released(button)),
+            EventType::AxisChanged(axis, value, _) => Some(Self::Axis(axis, value)),
+            _ => None,
+        }
+    }
+}
+
+/// What one gamepad is holding, and the held direction's repeat. A button press acts once; a
+/// release only acts when it uncovers another direction that is still held.
+#[derive(Default)]
+pub(crate) struct PadState {
+    repeat: DirectionRepeat,
+    dpad: DirectionState,
+    stick: StickState,
+}
+
+impl PadState {
+    pub(crate) fn apply(&mut self, event: PadEvent) -> Option<Action> {
+        match event {
+            PadEvent::Pressed(button) => match dpad_action(button) {
+                Some(direction) => {
+                    self.dpad.set_button(direction, true);
+                    self.direction_changed()
+                }
+                None => button_action(button),
+            },
+            PadEvent::Released(button) => {
+                self.dpad.set_button(dpad_action(button)?, false);
+                self.direction_changed()
+            }
+            // gilrs follows every `ButtonPressed` / `ButtonReleased` with a `ButtonChanged` for
+            // the same edge (digital buttons and D-pad hats push both), and also reports analog
+            // buttons through `ButtonPressed` / `ButtonReleased` with its own 0.75 / 0.65
+            // hysteresis. The edges above are the whole truth; acting here too counted every
+            // press twice.
+            PadEvent::Changed(..) => None,
+            PadEvent::Axis(axis, value) => {
+                self.dpad.set_axis(axis, value);
+                self.stick.set_axis(axis, value);
+                self.direction_changed()
+            }
+        }
+    }
+
+    /// The direction currently held (D-pad first, then left stick), if it changed.
+    fn direction_changed(&mut self) -> Option<Action> {
+        self.repeat
+            .update(self.dpad.direction().or_else(|| self.stick.direction()))
+    }
+
+    fn wait_duration(&self) -> Option<Duration> {
+        if !self.repeat.is_repeating() {
+            return None;
+        }
+        self.repeat.wait_duration()
     }
 }
 
@@ -351,14 +373,6 @@ fn button_action(button: Button) -> Option<Action> {
     }
 }
 
-fn button_changed_action(button: Button, value: f32) -> Option<Action> {
-    if value < 0.5 {
-        return None;
-    }
-
-    button_action(button)
-}
-
 fn classify_gamepad(name: &str) -> GamepadFamily {
     let name = name.to_ascii_lowercase();
 
@@ -406,7 +420,7 @@ fn log_gamepad(label: &str, gilrs: &Gilrs, id: GamepadId) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rune::{App, AppSpec, Cx, El, Env, Runtime};
 
     use super::*;
@@ -589,13 +603,63 @@ mod tests {
         }
     }
 
+    /// One physical press and release of a digital button, exactly as gilrs 0.11 emits it:
+    /// `Gilrs::next_event_priv` returns `ButtonPressed` and queues a `ButtonChanged(1.0)` behind
+    /// it, then `ButtonReleased` followed by `ButtonChanged(0.0)` (gilrs `src/gamepad.rs`
+    /// 240-286). The `axis_dpad_to_button` filter emits the same pairs for a D-pad hat.
+    pub(crate) fn gilrs_press(button: Button) -> [PadEvent; 4] {
+        [
+            PadEvent::Pressed(button),
+            PadEvent::Changed(button, 1.0),
+            PadEvent::Released(button),
+            PadEvent::Changed(button, 0.0),
+        ]
+    }
+
+    fn replay(events: &[PadEvent]) -> Vec<Action> {
+        let mut pad = PadState::default();
+        events
+            .iter()
+            .filter_map(|&event| pad.apply(event))
+            .collect()
+    }
+
     #[test]
-    fn analog_button_changes_only_fire_on_press_threshold() {
-        assert_eq!(button_changed_action(Button::South, 0.49), None);
-        assert_eq!(
-            button_changed_action(Button::South, 0.5),
-            Some(Action::Confirm)
-        );
+    fn one_physical_press_is_one_action() {
+        for (button, action) in [
+            (Button::South, Action::Confirm),
+            (Button::East, Action::Back),
+            (Button::North, Action::Menu),
+            (Button::Start, Action::Menu),
+            (Button::DPadDown, Action::Down),
+            (Button::DPadLeft, Action::Left),
+        ] {
+            assert_eq!(
+                replay(&gilrs_press(button)),
+                [action],
+                "{button:?}: gilrs' press + release sequence must act exactly once"
+            );
+        }
+    }
+
+    #[test]
+    fn an_analog_button_acts_once_per_press_however_often_its_value_changes() {
+        // An analog face button (an `AxisOrBtn::Btn` behind an absolute axis): gilrs reports
+        // every value as `ButtonChanged` and inserts `ButtonPressed` / `ButtonReleased` at its
+        // 0.75 / 0.65 hysteresis (gilrs `src/gamepad.rs` 294-318).
+        let south = Button::South;
+        let events = [
+            PadEvent::Changed(south, 0.3),
+            PadEvent::Changed(south, 0.6),
+            PadEvent::Pressed(south),
+            PadEvent::Changed(south, 0.8),
+            PadEvent::Changed(south, 1.0),
+            PadEvent::Changed(south, 0.7),
+            PadEvent::Released(south),
+            PadEvent::Changed(south, 0.6),
+            PadEvent::Changed(south, 0.0),
+        ];
+        assert_eq!(replay(&events), [Action::Confirm]);
     }
 
     #[test]

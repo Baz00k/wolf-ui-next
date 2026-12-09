@@ -277,6 +277,125 @@ fn gamepad_journey_matches_the_keyboard_one() {
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
 }
 
+/// The production app with the `AppHandle` the gamepad reader thread posts to.
+fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
+    let spec = AppSpec {
+        poll: Some(crate::ui::toast::poll),
+        ..AppSpec::new("integration-gamepad", WIDE, state, crate::screens::view)
+    };
+    let app = App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture);
+    let handle = app.handle();
+    let mut rt = app.headless_runtime(WIDE, Env::new(true, 1.0));
+    settle(&mut rt);
+    (handle, rt)
+}
+
+/// One physical press and release of `button` on the real reader path: gilrs' exact event
+/// sequence ([`input::gilrs_press`]) through the reader's [`input::PadState`], each action posted
+/// with `gamepad::apply` as the reader thread does. Every post wakes the UI thread, which handles
+/// it before the reader's next one arrives, so the next post meets the UI the last one left
+/// (a dialog already open, a screen already entered).
+fn gamepad_press(
+    handle: &rune::AppHandle<State>,
+    rt: &mut Runtime<State>,
+    pad: &mut input::PadState,
+    button: gilrs::Button,
+) {
+    for event in input::gilrs_press(button) {
+        if let Some(action) = pad.apply(event) {
+            input::apply_gamepad(
+                handle,
+                input::GamepadEvent::Action(action, input::GamepadFamily::Xbox),
+            );
+            settle(rt);
+        }
+    }
+}
+
+/// Regression: every gamepad button counted twice on a real Wolf session (gilrs reports each
+/// press as `ButtonPressed` and `ButtonChanged`). A opening the app dialog then also pressed the
+/// dialog's first action.
+#[test]
+fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
+    let (handle, mut rt) = gamepad_runtime();
+    let mut pad = input::PadState::default();
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+
+    let dispatched = rt.state.input.dispatched;
+    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
+    assert_eq!(
+        rt.state.input.dispatched,
+        dispatched + 1,
+        "one press, one action"
+    );
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: ALICE.to_string()
+        }
+    );
+    let cards = app_card_keys(&rt.state, ALICE);
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(cards[0].as_str()),
+        "A on Alice opens her apps and does not also press the first card"
+    );
+    assert!(rt.state.dialogs.open.is_none());
+
+    let dispatched = rt.state.input.dispatched;
+    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
+    assert_eq!(
+        rt.state.input.dispatched,
+        dispatched + 1,
+        "one press, one action"
+    );
+    assert!(
+        matches!(rt.state.dialogs.open, Some(Dialog::AppActions { .. })),
+        "A opens the app dialog and does not also press its first action"
+    );
+    assert_eq!(focused(&rt).as_deref(), Some("dialog/app/start"));
+}
+
+/// Regression: A on Settings entered and B went straight back out (or two screens back).
+#[test]
+fn one_gamepad_press_enters_settings_and_one_goes_back() {
+    let (handle, mut rt) = gamepad_runtime();
+    let mut pad = input::PadState::default();
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/settings"));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
+
+    let dispatched = rt.state.input.dispatched;
+    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
+    assert_eq!(
+        rt.state.input.dispatched,
+        dispatched + 1,
+        "one press, one action"
+    );
+    assert_eq!(rt.state.screen, Screen::Settings);
+    assert_eq!(focused(&rt).as_deref(), Some("settings/device/controller"));
+
+    let dispatched = rt.state.input.dispatched;
+    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::DPadDown);
+    assert_eq!(
+        rt.state.input.dispatched,
+        dispatched + 1,
+        "one press, one move"
+    );
+
+    let dispatched = rt.state.input.dispatched;
+    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::East);
+    assert_eq!(
+        rt.state.input.dispatched,
+        dispatched + 1,
+        "one press, one action"
+    );
+    assert_eq!(rt.state.screen, Screen::Profiles);
+    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
+}
+
 /// Journey (b): Bob's PIN gate. A wrong PIN closes the prompt with an error toast (Dioxus
 /// `profiles_grid.rs`); the right one enters his apps. Digits arrive as typed keys, not through
 /// the numpad.
