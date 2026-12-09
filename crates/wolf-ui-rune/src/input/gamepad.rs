@@ -130,10 +130,10 @@ impl Reader {
 
     /// Block for one event (or the repeat deadline), then return at most one action.
     pub(crate) fn pump(&mut self, timeout: Option<Duration>) -> Option<GamepadEvent> {
-        if let Some(event) = self.gilrs.next_event_blocking(timeout) {
-            if let Some(out) = self.handle_event(event) {
-                return Some(out);
-            }
+        if let Some(event) = self.gilrs.next_event_blocking(timeout)
+            && let Some(out) = self.handle_event(event)
+        {
+            return Some(out);
         }
 
         let family = self.family();

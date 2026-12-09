@@ -918,14 +918,13 @@ fn boot(s: &mut State, tx: &mut Tx, seed: Option<&str>, target: &str) {
     }
     s.apps.booted = true;
     s.apps.seed_focus = false;
-    if let Some(key) = seed {
-        if key
+    if let Some(key) = seed
+        && key
             .strip_prefix(CARD_PREFIX)
             .is_some_and(|seeded| !seeded.is_empty())
-        {
-            crate::focus::focus_key(s, tx, key.to_owned());
-            return;
-        }
+    {
+        crate::focus::focus_key(s, tx, key.to_owned());
+        return;
     }
     if target.is_empty() {
         crate::focus::on_screen_changed(s, tx);

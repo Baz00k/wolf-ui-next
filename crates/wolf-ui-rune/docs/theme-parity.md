@@ -248,7 +248,9 @@ Tokens: `focus::WIDTH` 3, `focus::OFFSET` 2, `focus::CARD_WIDTH` 3, `focus::CARD
 | --- | --- | --- | --- |
 | `motion::STATE` | buttons `transition-colors` = 150 ms `cubic-bezier(0.4,0,0.2,1)`; cards `duration-200 ease-out` | 0.22 / 0 | same spring, doc corrected |
 | `motion::LIFT` | card top lift 200 ms `cubic-bezier(0.22,1,0.36,1)`, `top: -0.25rem` | 0.26 / 0.08 | same |
-| `motion::TOAST_IN` | `toast-enter` 160 ms `cubic-bezier(0.2,0.8,0.2,1)` | 0.22 / 0.06 | same |
+| `motion::TOAST_IN` | `toast-enter` 160 ms `cubic-bezier(0.2,0.8,0.2,1)` | 0.22 / 0.06 spring | 200 ms tween, Dioxus curve |
+| `motion::TOAST_OUT` | no Dioxus exit; a shorter counterpart to the entrance | — | 160 ms tween, `cubic-bezier(0.4,0,1,1)` added |
+| `motion::TOAST_REFLOW` | no Dioxus reflow; the stack moves where Dioxus cuts | — | 0.20 / 0 spring added |
 | `motion::FADE` | app card `duration-300 ease-out` | — | 0.26 / 0.10 added |
 | `motion::duration::COLOR` | 0.150 s | — | added |
 | `motion::duration::STATE` | 0.200 s | — | added |

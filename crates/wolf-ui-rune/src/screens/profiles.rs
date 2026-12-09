@@ -135,6 +135,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// The ready-data body: grid, unsuccessful response alert, or empty alert.
+#[allow(clippy::too_many_arguments)]
 fn ready_body(
     s: &State,
     cx: &mut Cx<State>,

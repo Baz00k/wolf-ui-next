@@ -64,6 +64,12 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .justify_end()
         .px(space::S8)
         .gap(space::S6)
+        // The hints are right-aligned, so a label change or a hint appearing/disappearing
+        // re-lays out every hint to its left. Rune animates layout by default, which slid the
+        // whole bar in peripheral vision on every focus move. Land this bar's layout at once:
+        // hints take their final places on the frame they change. Delete this line to bring the
+        // slide back.
+        .instant_changes()
         // Dioxus `border-t border-border/30`: 1 px of 15 % white at 30 %.
         .border_sides([1.0, 0.0, 0.0, 0.0], c.border.alpha(0.15 * 0.3))
         // Dioxus `bg-card/90`.
@@ -321,6 +327,48 @@ mod tests {
             .cloned()
             .expect("the stress profile has apps");
         format!("apps/card/{}", card.id)
+    }
+
+    /// Every hint's layout rect, in hint order, as the presented elements report them.
+    fn hint_rects(rt: &Runtime<State>) -> Vec<(&'static str, [f32; 4])> {
+        let elements = rt.elements();
+        hints(&rt.state)
+            .into_iter()
+            .filter_map(|hint| {
+                let element = elements
+                    .iter()
+                    .find(|element| element.key.as_deref() == Some(hint.key))?;
+                Some((hint.key, element.rect))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn focus_changes_land_every_hint_in_place_on_the_first_frame() {
+        // The final layout: a filter focused, so Sort is gone and the Confirm hint reads A-Z.
+        let mut target = runtime(apps());
+        target.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
+        settle(&mut target);
+        let final_rects = hint_rects(&target);
+
+        // From an app card focused (Navigate / Back / Sort / Actions), move to the filter.
+        let mut rt = runtime(apps());
+        let card = first_card(&rt);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, card));
+        settle(&mut rt);
+        let before = hint_rects(&rt);
+        assert_ne!(
+            before, final_rects,
+            "the focus move really does change the bar's hints"
+        );
+
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            hint_rects(&rt),
+            final_rects,
+            "hints (and their neighbours) must not slide on later frames"
+        );
     }
 
     #[test]
