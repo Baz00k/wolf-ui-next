@@ -77,7 +77,6 @@ pub fn on_ready(handle: AppHandle<State>) -> impl FnMut(&rune::WindowHandle) + '
 
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
 fn start_services(handle: AppHandle<State>) {
-    crate::startup_trace::mark("app.on_ready");
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();
@@ -87,7 +86,6 @@ fn start_services(handle: AppHandle<State>) {
         s.api = Some(api);
         s.preferences = crate::preferences::PreferencesState::load_from_env();
         crate::domain::on_services_started(s);
-        crate::startup_trace::open_profile(s, tx);
     });
     crate::input::start_gamepad(handle.clone());
     crate::audio::start(handle);

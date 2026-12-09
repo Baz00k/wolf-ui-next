@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build this worktree's wolf-ui-rune and run it with the given args (e.g. --snap out.png --scene x).
-# A lock serialises build+copy because parallel worktrees share one target dir (.cargo/config.toml).
+# A lock serialises build+copy, so worktrees sharing one CARGO_TARGET_DIR never run each other's build.
 # Software Vulkan (lavapipe) is used when no GPU is present.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f "$HOME/.local/lavapipe/env.sh" ] && . "$HOME/.local/lavapipe/env.sh"
 # Resolve the cargo target dir instead of assuming one machine's path: honour
-# CARGO_TARGET_DIR when set, otherwise ask cargo (which also applies .cargo/config.toml).
+# CARGO_TARGET_DIR when set, otherwise ask cargo.
 if [ -z "${CARGO_TARGET_DIR:-}" ]; then
   metadata="$(cargo metadata --format-version 1 --no-deps)"
   if command -v jq >/dev/null 2>&1; then

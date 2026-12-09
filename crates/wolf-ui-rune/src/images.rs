@@ -147,7 +147,6 @@ impl ImagesState {
         self.waker = Some(Arc::new(move || {
             handle.update(|s, tx| {
                 s.images.completed.set(s.images.completed.get() + 1);
-                trace_apps_grid_settled(s);
                 tx.instant();
             });
         }));
@@ -378,30 +377,6 @@ pub fn stats(s: &State) -> Stats {
         }
     }
     stats
-}
-
-/// `WOLF_UI_STARTUP_TRACE` only: mark the first moment an apps grid has drawn every image it asked
-/// for (`docs/measurements.md`, image cache). Runs on each decode completion; one flag check
-/// when tracing is off.
-fn trace_apps_grid_settled(s: &State) {
-    if !crate::startup_trace::enabled() {
-        return;
-    }
-    let crate::state::Screen::ProfileApps { profile_id } = &s.screen else {
-        return;
-    };
-    let apps_ready = s
-        .domain
-        .profile_apps
-        .get(profile_id)
-        .is_some_and(|apps| apps.ready().is_some());
-    if !apps_ready || !s.images.inflight.borrow().is_empty() {
-        return;
-    }
-    let stats = stats(s);
-    if stats.ready > 0 && stats.pending == 0 {
-        crate::startup_trace::mark("images.apps_grid_settled");
-    }
 }
 
 /// Warm the cache for `paths` before they are drawn (a profile list's avatars, say), at `scale`

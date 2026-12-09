@@ -189,7 +189,6 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
             }
         },
         |s, _tx, (profile_id, result)| {
-            crate::startup_trace::mark("app.apps.loaded");
             let changed = store_apps_result(s, &profile_id, result);
             Update::Done(Outcome::AppsLoaded {
                 profile_id,

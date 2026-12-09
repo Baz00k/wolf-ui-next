@@ -14,7 +14,7 @@
 #   CAPTURE.md                      what was captured, when, and how lit each frame is
 #
 # How it works: a sidecar runs Wolf's own `waylanddisplaysrc` (same element and
-# caps as measure-wolf.sh) and writes the next composited frame whenever the host
+# caps as Wolf's own pipeline) and writes the next composited frame whenever the host
 # drops a `request` file in its output directory. Each app gets a plan file:
 #   <name>|<settle_ms>|<tokens>
 # A dev-only hook inside the app (see src/gallery.rs in each crate, committed as
@@ -33,10 +33,10 @@ BUILD=1
 ONLY=""
 OUT=${OUT:-/tmp/wolf-rune-proof/reference}
 WOLF_CT=${WOLF_CONTAINER:-wolf-ui-next-dev-wolf-1}
-COMP_IMAGE=${COMPOSITOR_IMAGE:-wolf-ui-measure-wolf-compositor:dev}
+COMP_IMAGE=${COMPOSITOR_IMAGE:-wolf-ui-gallery-compositor:dev}
 # The dev Wolf API socket is shared; each pass gets a PRIVATE XDG_RUNTIME_DIR so
-# concurrent measurement agents (which delete their own wayland-N socket at the
-# end) can never remove ours.
+# concurrent gallery runs (which delete their own wayland-N socket at the end)
+# can never remove ours.
 WOLF_SOCKET_DIR=${WOLF_SOCKET_DIR:-/tmp/sockets}
 RUN_XDG=""
 WIDTH=${WIDTH:-1920}
@@ -86,7 +86,7 @@ if ! have "$COMP_IMAGE"; then
   log "building Wolf compositor sidecar $COMP_IMAGE from $WOLF_IMAGE"
   docker build --progress=plain \
     --build-arg "WOLF_IMAGE=$WOLF_IMAGE" \
-    -f "$SCRIPT_DIR/measure-wolf-compositor.Dockerfile" \
+    -f "$SCRIPT_DIR/gallery-compositor.Dockerfile" \
     -t "$COMP_IMAGE" "$REPO" > "$OUT/compositor-build.log" 2>&1 || {
       tail -40 "$OUT/compositor-build.log" >&2
       exit 1

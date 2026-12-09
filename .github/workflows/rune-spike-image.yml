@@ -30,9 +30,6 @@ jobs:
     defaults:
       run:
         working-directory: crates/wolf-ui-rune
-    env:
-      # crates/wolf-ui-rune/.cargo/config.toml points at a dev-box shared target dir.
-      CARGO_TARGET_DIR: ${{ github.workspace }}/crates/wolf-ui-rune/target
     steps:
       - name: Checkout
         uses: actions/checkout@v7

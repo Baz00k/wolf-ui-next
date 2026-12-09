@@ -38,8 +38,8 @@ scripts/run.sh --script some.json --frames 30 --every 5 --strip /tmp/wolf-rune-p
 cargo test
 ```
 
-`scripts/run.sh` builds under a lock and runs a private copy of the binary — parallel worktrees
-share one target dir (`.cargo/config.toml`), so never run `target/debug/wolf-ui-rune` directly.
+`scripts/run.sh` builds under a lock and runs a private copy of the binary, so worktrees that
+share one `CARGO_TARGET_DIR` never run each other's build.
 It also sets up software Vulkan (lavapipe), so snapshots work without a GPU or display.
 
 Register a scene in `src/scenes.rs` for every screen/state you build. Prefer headless
@@ -82,7 +82,7 @@ Read the module doc comments for details; the main entry points:
 
 Covers and avatars persist across sessions, so a reopened Wolf UI draws them without waiting on
 Wolf (which downloads every `http(s)` icon again on every request). Code: `src/image_cache.rs`
-(disk) and `src/images.rs` (wiring). Numbers: `docs/measurements.md`, "Image cache".
+(disk) and `src/images.rs` (wiring).
 
 - **Where.** `/home/retro/.cache/wolf-ui/images/`. Wolf bind-mounts a persistent folder at
   `/home/retro` in every app container it starts, one per paired client and app

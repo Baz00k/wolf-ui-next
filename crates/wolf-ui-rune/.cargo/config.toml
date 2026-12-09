@@ -1,4 +1,0 @@
-# Spike-only: every worktree shares one target dir so Rune's dependency graph builds once.
-# Use scripts/run.sh to get YOUR binary — target/debug/wolf-ui-rune is shared and racy.
-[build]
-target-dir = "/home/dev/.cache/wolf-ui-rune-target"
