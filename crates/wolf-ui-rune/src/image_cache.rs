@@ -21,8 +21,11 @@
 //! path, length or hash does not check out is deleted and treated as a miss, so a torn or
 //! corrupt file never draws garbage. Writes go to a temp file renamed into place.
 //!
-//! Size: the whole directory is capped at [`MAX_BYTES`]; after each write the least recently
-//! used files (by mtime, bumped on every hit) are deleted until it fits.
+//! Size: the whole directory is capped at [`MAX_BYTES`]. A running total of the stored bytes is
+//! learned once by scanning the directory, then kept in step on writes and deletes; only when it
+//! exceeds the cap is the directory scanned again and the least recently used files (by mtime,
+//! bumped on every hit) deleted until it fits. Filling a cold cache is O(1) stats per write, not
+//! a full rescan per cover.
 //!
 //! Every method does blocking file IO: call them from `tokio::task::spawn_blocking`, never from
 //! the UI thread.
@@ -30,8 +33,10 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 pub const CACHE_DIR_ENV: &str = "WOLF_UI_CACHE_DIR";
@@ -63,6 +68,13 @@ pub struct Cached {
 pub struct DiskCache {
     dir: PathBuf,
     max_bytes: u64,
+    /// Running total of the `.img` file sizes in `dir`, valid once `scanned` is set.
+    total: AtomicU64,
+    /// Set when the one initial directory scan has filled `total`.
+    scanned: OnceLock<()>,
+    /// Directory scans, to prove the cap check stays O(1) per write.
+    #[cfg(test)]
+    scans: AtomicUsize,
 }
 
 impl DiskCache {
@@ -72,7 +84,14 @@ impl DiskCache {
     }
 
     pub fn new(dir: PathBuf, max_bytes: u64) -> DiskCache {
-        DiskCache { dir, max_bytes }
+        DiskCache {
+            dir,
+            max_bytes,
+            total: AtomicU64::new(0),
+            scanned: OnceLock::new(),
+            #[cfg(test)]
+            scans: AtomicUsize::new(0),
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -107,20 +126,28 @@ impl DiskCache {
             }
             None => {
                 tracing::warn!(path = %path.display(), "dropping corrupt image cache entry");
-                let _ = fs::remove_file(&path);
+                let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                // Learn the total before the file disappears, so the delete can be accounted for.
+                self.learn_total();
+                if fs::remove_file(&path).is_ok() {
+                    self.subtract_total(len);
+                }
                 None
             }
         }
     }
 
-    /// Store `bytes` for `key` atomically (temp file + rename), then trim the directory to the
-    /// size cap. Payloads larger than the whole cap are not stored.
+    /// Store `bytes` for `key` atomically (temp file + rename), then evict only if the running
+    /// total crossed the cap. Payloads larger than the whole cap are not stored.
     pub fn write(&self, key: &str, bytes: &[u8], hash: &Hash) -> io::Result<()> {
         if bytes.len() as u64 > self.max_bytes {
             return Ok(());
         }
         fs::create_dir_all(&self.dir)?;
+        self.learn_total();
         let path = self.file(key);
+        let stored = entry_len(key, bytes.len());
+        let replaced = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let tmp = path.with_extension(format!(
             "{}.{}.{TMP_EXT}",
@@ -144,24 +171,47 @@ impl DiskCache {
             let _ = fs::remove_file(&tmp);
         }
         result?;
-        self.trim();
+        self.add_total(stored);
+        self.subtract_total(replaced);
+        if self.total.load(Ordering::Relaxed) > self.max_bytes {
+            self.evict();
+        }
         Ok(())
     }
 
     /// Forget `key` (Wolf no longer has that icon).
     pub fn remove(&self, key: &str) {
-        let _ = fs::remove_file(self.file(key));
+        let path = self.file(key);
+        let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        self.learn_total();
+        if fs::remove_file(&path).is_ok() {
+            self.subtract_total(len);
+        }
     }
 
-    /// Delete the least recently used entries until the directory fits the cap, plus temp files
-    /// left behind by a process that died mid-write.
-    fn trim(&self) {
-        let Ok(dir) = fs::read_dir(&self.dir) else {
+    /// Fill `total` from one directory scan. Later writes keep it in step, so this is the only
+    /// full scan unless the cap is exceeded. Also drops temp files from a process that died
+    /// mid-write.
+    fn learn_total(&self) {
+        if self.scanned.get().is_some() {
             return;
+        }
+        self.scanned.get_or_init(|| {
+            let total: u64 = self.scan().iter().map(|(_, len, _)| *len).sum();
+            self.total.store(total, Ordering::Relaxed);
+        });
+    }
+
+    /// Scan the directory: the `.img` entries with their mtime and size, deleting stale temp
+    /// files on the way.
+    fn scan(&self) -> Vec<(SystemTime, u64, PathBuf)> {
+        #[cfg(test)]
+        self.scans.fetch_add(1, Ordering::Relaxed);
+        let Ok(dir) = fs::read_dir(&self.dir) else {
+            return Vec::new();
         };
         let now = SystemTime::now();
         let mut entries = Vec::new();
-        let mut total = 0u64;
         for entry in dir.flatten() {
             let path = entry.path();
             let Ok(meta) = entry.metadata() else {
@@ -169,17 +219,23 @@ impl DiskCache {
             };
             let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             match path.extension().and_then(|e| e.to_str()) {
-                Some(EXT) => {
-                    total += meta.len();
-                    entries.push((modified, meta.len(), path));
-                }
+                Some(EXT) => entries.push((modified, meta.len(), path)),
                 Some(TMP_EXT) if now.duration_since(modified).unwrap_or_default() > STALE_TMP => {
                     let _ = fs::remove_file(&path);
                 }
                 _ => {}
             }
         }
+        entries
+    }
+
+    /// Delete the least recently used entries until the directory fits the cap. The scan also
+    /// corrects `total` if another process changed the directory behind our back.
+    fn evict(&self) {
+        let mut entries = self.scan();
+        let mut total: u64 = entries.iter().map(|(_, len, _)| *len).sum();
         if total <= self.max_bytes {
+            self.total.store(total, Ordering::Relaxed);
             return;
         }
         entries.sort_by_key(|(modified, _, _)| *modified);
@@ -191,7 +247,26 @@ impl DiskCache {
                 total -= len;
             }
         }
+        self.total.store(total, Ordering::Relaxed);
     }
+
+    fn add_total(&self, len: u64) {
+        self.total.fetch_add(len, Ordering::Relaxed);
+    }
+
+    /// Subtract `len` without ever wrapping below zero (an adjusted total must stay usable).
+    fn subtract_total(&self, len: u64) {
+        let _ = self
+            .total
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
+                Some(total.saturating_sub(len))
+            });
+    }
+}
+
+/// The byte length of the file `write` produces for `key` and `payload` bytes (header included).
+fn entry_len(key: &str, payload: usize) -> u64 {
+    (MAGIC.len() + HASH_LEN + 4 + key.len() + 8 + payload) as u64
 }
 
 /// The image cache directory for an environment, or `None` when the cache is off.
@@ -361,6 +436,23 @@ mod tests {
             .unwrap();
         put(&cache, KEY, b"cover");
         assert!(!stale.exists());
+    }
+
+    #[test]
+    fn writes_rescan_the_directory_once_not_once_per_file() {
+        // Filling a cold cache with N covers must not be O(N²) stat calls: the running total,
+        // learned once, is enough until the cap is exceeded.
+        let cache = cache("scans", MAX_BYTES);
+        const N: usize = 32;
+        for i in 0..N {
+            put(&cache, &format!("cover-{i}"), &[i as u8; 400]);
+        }
+        let scans = cache.scans.load(Ordering::Relaxed);
+        println!("{N} writes -> {scans} directory scan(s)");
+        assert!(
+            scans <= 1,
+            "expected at most one directory scan for {N} writes, saw {scans}"
+        );
     }
 
     #[test]
