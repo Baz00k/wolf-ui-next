@@ -70,10 +70,10 @@ const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
 /// Coverless card title: Dioxus `text-2xl font-bold leading-tight tracking-tight`.
 const FALLBACK_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
 
-/// Dioxus `ACTIVE_POLL_DELAY`: refetch while the apps screen is on screen.
+/// Dioxus `ACTIVE_POLL_DELAY`: refetch while the player can see the library. Lobbies arrive live
+/// on the event stream; this catches what Wolf sends no event for (images pulled or removed
+/// elsewhere, apps added) and lets an "Apps unavailable" error recover on its own.
 pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
-/// Dioxus `BACKGROUND_POLL_DELAY`: refetch more slowly while it is hidden/covered.
-pub const BACKGROUND_POLL_DELAY: Duration = Duration::from_secs(60);
 /// Runtime-local key of the one apps refresh timer. Rune's toast timer is unkeyed, so any key
 /// is free; a constant keeps it replaceable across frames without allocating.
 const POLL_WAKE: WakeKey = WakeKey::new(0x4150_5053); // "APPS"
@@ -88,7 +88,8 @@ pub struct AppsState {
     /// Whether the first laid-out frame has placed focus (first card / seeded card / shell).
     pub booted: bool,
     /// The next timed refresh, on Rune's frame clock. `Some` only while the apps screen is open,
-    /// so leaving it cannot leave a timer running.
+    /// so leaving it cannot leave a timer running. While nobody can see the screen it stays set
+    /// with no wake armed: coming back past it means the library is stale.
     pub poll_due: Option<f64>,
     /// A timed refresh is in flight; the next tick must not stack another request.
     pub poll_in_flight: bool,
@@ -189,6 +190,31 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .child(body)
 }
 
+/// A load or refresh of `profile_id`'s apps landed ([`crate::domain::Outcome::AppsLoaded`]).
+/// Returns whether the screen changed.
+pub fn on_apps_loaded(
+    s: &mut State,
+    tx: &mut Tx,
+    profile_id: &str,
+    first: bool,
+    changed: bool,
+) -> bool {
+    s.apps.poll_in_flight = false;
+    if !changed {
+        // An identical library: no focus work, no rebuild.
+        return false;
+    }
+    if first {
+        // The loading skeleton had no cards; the Dioxus grid remount autofocuses its first card
+        // (or the error alert's Retry) when the load lands.
+        focus_after_load(s, tx, profile_id);
+    } else {
+        // A focused card can vanish in a refresh; Dioxus moves focus to the first card.
+        focus_after_refresh(s, tx, profile_id);
+    }
+    true
+}
+
 /// Entering a profile's apps screen: the Dioxus route remounts `ProfileApps`, so its sort,
 /// autofocus and scroll position all start over. Do the same here, and forget the previous
 /// visit's remembered card so the first card (not the last one seen) takes focus.
@@ -202,13 +228,21 @@ pub fn prepare_entry(s: &mut State) {
     crate::focus::forget_screen(s);
 }
 
-/// The apps screen's timed refresh, chained into the app's one `poll` hook.
+/// The apps screen's timed refresh, chained into the app's one `poll` hook (`state::poll`).
 ///
-/// Mirrors the Dioxus `use_effect` loop: 15 s while the window is on screen, 60 s while it is
-/// hidden or covered, re-armed after every attempt. Rune's poll has no `document.hasFocus`
-/// equivalent; `Tx::window_visible` is the closest signal, and a fullscreen Wolf session is
-/// focused whenever it is visible. The timer only exists while [`Screen::ProfileApps`] is
-/// showing: leaving takes the deadline down and cancels the keyed wake.
+/// Every 15 s while the player can see the library, and never while they can't: the apps screen
+/// is where Wolf UI sits for the whole game once the player launches one, so the Dioxus app's
+/// 60 s background refresh woke every idle session for nothing. "Can't see" is either signal:
+///
+/// - this session joined a lobby ([`crate::domain::DomainState::in_lobby`], from Wolf's event
+///   stream). That is what launching a game does: Wolf streams the lobby instead and leaves Wolf
+///   UI's window running unseen, without telling the window.
+/// - the window is hidden or covered ([`Tx::window_visible`]).
+///
+/// Coming back (Rune polls once on a visibility change; the event stream asks for a poll) past
+/// the deadline refreshes once, right away; before it, the timer simply resumes. The timer only
+/// exists while [`Screen::ProfileApps`] is showing: leaving takes the deadline down and cancels
+/// the keyed wake.
 ///
 /// Returns whether state changed. It never returns true for a quiet library: the refresh lands
 /// through [`crate::domain::apps::store_apps_result`], which drops identical data before it can
@@ -235,6 +269,10 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         focus_after_load(s, tx, &profile_id);
         return true;
     }
+    if !tx.window_visible() || s.domain.in_lobby() {
+        tx.cancel_wake(POLL_WAKE);
+        return false;
+    }
     match s.apps.poll_due {
         None => schedule_poll(s, clock, tx),
         Some(due) if clock + DUE_EPSILON < due => {
@@ -251,17 +289,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     false
 }
 
-/// The Dioxus delay for the current window state.
-pub fn poll_delay(active: bool) -> Duration {
-    if active {
-        ACTIVE_POLL_DELAY
-    } else {
-        BACKGROUND_POLL_DELAY
-    }
-}
-
 fn schedule_poll(s: &mut State, clock: f64, tx: &mut Tx) {
-    let due = clock + poll_delay(tx.window_visible()).as_secs_f64();
+    let due = clock + ACTIVE_POLL_DELAY.as_secs_f64();
     s.apps.poll_due = Some(due);
     tx.wake_at_key(POLL_WAKE, due);
 }
@@ -1180,10 +1209,10 @@ mod tests {
         rt
     }
 
-    /// The production app has `ui::toast::poll` installed; these tests need it to see the timer.
+    /// The production app has `state::poll` installed; these tests need it to see the timer.
     fn poll_runtime() -> Runtime<State> {
         let spec = AppSpec {
-            poll: Some(crate::ui::toast::poll),
+            poll: Some(crate::state::poll),
             ..AppSpec::new(
                 "apps-poll-test",
                 (1280.0, 720.0),
@@ -1877,11 +1906,56 @@ mod tests {
     }
 
     #[test]
-    fn the_refresh_timer_is_fifteen_seconds_visible_and_a_minute_hidden() {
-        assert_eq!(ACTIVE_POLL_DELAY, Duration::from_secs(15));
-        assert_eq!(BACKGROUND_POLL_DELAY, Duration::from_secs(60));
-        assert_eq!(poll_delay(true), ACTIVE_POLL_DELAY);
-        assert_eq!(poll_delay(false), BACKGROUND_POLL_DELAY);
+    fn a_hidden_or_covered_apps_screen_keeps_no_timer_and_catches_up_on_return() {
+        let mut rt = poll_runtime();
+        let due = rt.state.apps.poll_due.expect("armed while visible");
+        assert!(rt.wake_deadline().is_some());
+
+        rt.set_live_visible(false);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.wake_deadline().is_none(),
+            "hidden: no wake armed, nothing runs until the window shows again"
+        );
+        assert_eq!(
+            rt.state.apps.poll_due,
+            Some(due),
+            "the deadline is remembered"
+        );
+
+        // A minute later the window shows again: the library is stale, so the timer fires on
+        // the visibility change instead of waiting another interval.
+        let mut now = 0.0;
+        rt.update(|_, tx| now = tx.clock());
+        rt.frame(due - now + 45.0);
+        rt.set_live_visible(true);
+        rt.frame(1.0 / 60.0);
+        let next = rt.state.apps.poll_due.expect("re-armed on return");
+        assert!(
+            next > due + 45.0,
+            "refreshed on return (due {due:.2} -> {next:.2})"
+        );
+        assert!(rt.wake_deadline().is_some());
+    }
+
+    #[test]
+    fn a_game_streaming_instead_of_wolf_ui_pauses_the_timer() {
+        let mut rt = poll_runtime();
+        assert!(rt.wake_deadline().is_some());
+
+        rt.update(|s, _| s.domain.joined_lobby = Some("game".to_string()));
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.wake_deadline().is_none(),
+            "no timer while a game streams"
+        );
+
+        rt.update(|s, _| s.domain.joined_lobby = None);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.wake_deadline().is_some(),
+            "back on Wolf UI: the timer resumes"
+        );
     }
 
     #[test]

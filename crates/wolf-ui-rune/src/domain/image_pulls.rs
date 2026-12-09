@@ -7,11 +7,9 @@
 
 use std::collections::HashMap;
 
-use rune::Tx;
-
-use crate::domain::Loadable;
+use crate::api::Update;
+use crate::domain::{Loadable, Outcome};
 use crate::state::State;
-use crate::ui::toast::ToastKind;
 
 /// Why an image is being pulled. Decides the progress label and how the result is announced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,39 +43,101 @@ impl PullOutcome {
     }
 }
 
-/// Active pulls, their whole-percent progress, and the latest result per image.
+/// Where one image's pull stands: running with its whole-percent progress, or finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pull {
+    Active { kind: PullKind, progress: u8 },
+    Finished(PullOutcome),
+}
+
+/// Every image pull this run started, keyed by image reference: one entry per image, so an image
+/// can't be active without progress or keep a stale entry in a second map.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImagePullsState {
-    pub active: HashMap<String, PullKind>,
-    pub progress: HashMap<String, u8>,
-    pub outcomes: HashMap<String, PullOutcome>,
+    pulls: HashMap<String, Pull>,
 }
 
 impl ImagePullsState {
+    /// Mark `image` as pulling from 0%. False when it already is.
+    pub fn start(&mut self, image: &str, kind: PullKind) -> bool {
+        if self.is_pulling(image) {
+            return false;
+        }
+        self.pulls
+            .insert(image.to_owned(), Pull::Active { kind, progress: 0 });
+        true
+    }
+
+    /// Record an active pull's progress. Returns whether the whole percent changed.
+    pub fn set_progress(&mut self, image: &str, percent: u8) -> bool {
+        match self.pulls.get_mut(image) {
+            Some(Pull::Active { progress, .. }) if *progress != percent => {
+                *progress = percent;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The pull ended: keep its outcome.
+    pub fn finish(&mut self, image: &str, outcome: PullOutcome) {
+        self.pulls.insert(image.to_owned(), Pull::Finished(outcome));
+    }
+
     pub fn kind(&self, image: &str) -> Option<PullKind> {
-        self.active.get(image).copied()
+        match self.pulls.get(image) {
+            Some(Pull::Active { kind, .. }) => Some(*kind),
+            _ => None,
+        }
     }
 
     pub fn is_pulling(&self, image: &str) -> bool {
-        self.active.contains_key(image)
+        self.kind(image).is_some()
     }
 
     pub fn progress(&self, image: &str) -> u8 {
-        self.progress.get(image).copied().unwrap_or(0)
+        match self.pulls.get(image) {
+            Some(Pull::Active { progress, .. }) => *progress,
+            _ => 0,
+        }
     }
 
+    /// The latest finished pull's outcome. A pull that is running again has none until it ends.
     pub fn outcome(&self, image: &str) -> Option<PullOutcome> {
-        self.outcomes.get(image).copied()
+        match self.pulls.get(image) {
+            Some(Pull::Finished(outcome)) => Some(*outcome),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
     pub fn is_active(&self) -> bool {
-        !self.active.is_empty()
+        self.active().next().is_some()
+    }
+
+    /// Running pulls: image, kind, progress (any order).
+    pub fn active(&self) -> impl Iterator<Item = (&str, PullKind, u8)> {
+        self.pulls.iter().filter_map(|(image, pull)| match pull {
+            Pull::Active { kind, progress } => Some((image.as_str(), *kind, *progress)),
+            Pull::Finished(_) => None,
+        })
+    }
+
+    /// Finished pulls: image and outcome (any order).
+    pub fn outcomes(&self) -> impl Iterator<Item = (&str, PullOutcome)> {
+        self.pulls.iter().filter_map(|(image, pull)| match pull {
+            Pull::Finished(outcome) => Some((image.as_str(), *outcome)),
+            Pull::Active { .. } => None,
+        })
     }
 
     /// Marks `images` present for every image whose latest pull succeeded.
     pub fn mark_pulled(&self, images: &mut HashMap<String, bool>) {
-        mark_pulled(images, &self.outcomes);
+        for (image, exists) in images.iter_mut() {
+            if self.outcome(image).is_some_and(PullOutcome::is_success) {
+                *exists = true;
+            }
+        }
     }
 }
 
@@ -91,8 +151,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
         return;
     };
 
-    s.domain.pulls.active.insert(image.clone(), kind);
-    s.domain.pulls.progress.insert(image.clone(), 0);
+    s.domain.pulls.start(&image, kind);
 
     let task_image = image.clone();
     api.spawn(move |client, handle| async move {
@@ -101,13 +160,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
         let result = pull_image(&client, &progress_image, |value| {
             let percent = value.round() as u8;
             let image = progress_image.clone();
-            progress_handle.update_if(move |s, _tx| {
-                if s.domain.pulls.progress.get(&image) == Some(&percent) {
-                    return false;
-                }
-                s.domain.pulls.progress.insert(image, percent);
-                true
-            });
+            progress_handle.update_if(move |s, _tx| s.domain.pulls.set_progress(&image, percent));
         })
         .await;
 
@@ -120,16 +173,18 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
             }
         };
 
-        handle.update(move |s, tx| {
-            s.domain.pulls.active.remove(&task_image);
-            s.domain.pulls.progress.remove(&task_image);
-            s.domain.pulls.outcomes.insert(task_image.clone(), outcome);
+        handle.update_if(move |s, tx| {
+            s.domain.pulls.finish(&task_image, outcome);
             if outcome.is_success() {
                 mark_pulled_everywhere(s, &task_image);
             }
             s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-            announce(s, tx, kind, &title, outcome);
-            tx.instant();
+            let finished = Outcome::PullFinished {
+                kind,
+                title,
+                outcome,
+            };
+            crate::api::commit(s, tx, Update::Done(finished))
         });
     });
 }
@@ -154,45 +209,25 @@ async fn pull_image(
     Ok(downloaded)
 }
 
-/// Toast text for a finished pull. `None` means stay quiet.
-///
-/// Dioxus only has neutral and error toasts: downloads and updates report success with the
-/// default (info) variant, and the startup download stays on screen until dismissed.
-fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(ToastKind, String)> {
+/// What the player is told about a finished pull. `None` means stay quiet: a startup check that
+/// found nothing new (or could not check) is not worth interrupting anyone for.
+pub fn pull_message(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<String> {
     match (kind, outcome) {
         (PullKind::Download, PullOutcome::Downloaded | PullOutcome::UpToDate) => {
-            Some((ToastKind::Info, format!("{title} downloaded.")))
+            Some(format!("{title} downloaded."))
         }
-        (PullKind::Download, PullOutcome::Failed) => Some((
-            ToastKind::Error,
-            format!("{title} download failed. Try again."),
-        )),
-        (PullKind::Update, PullOutcome::Downloaded) => {
-            Some((ToastKind::Info, format!("{title} updated.")))
+        (PullKind::Download, PullOutcome::Failed) => {
+            Some(format!("{title} download failed. Try again."))
         }
-        (PullKind::Update, PullOutcome::UpToDate) => {
-            Some((ToastKind::Info, format!("{title} is up to date.")))
+        (PullKind::Update, PullOutcome::Downloaded) => Some(format!("{title} updated.")),
+        (PullKind::Update, PullOutcome::UpToDate) => Some(format!("{title} is up to date.")),
+        (PullKind::Update, PullOutcome::Failed) => {
+            Some(format!("{title} update failed. Try again."))
         }
-        (PullKind::Update, PullOutcome::Failed) => Some((
-            ToastKind::Error,
-            format!("{title} update failed. Try again."),
-        )),
-        (PullKind::StartupUpdate, PullOutcome::Downloaded) => Some((
-            ToastKind::Info,
-            format!("A new {title} was downloaded. Restart to apply the update."),
+        (PullKind::StartupUpdate, PullOutcome::Downloaded) => Some(format!(
+            "A new {title} was downloaded. Restart to apply the update."
         )),
         (PullKind::StartupUpdate, PullOutcome::UpToDate | PullOutcome::Failed) => None,
-    }
-}
-
-fn announce(s: &mut State, tx: &mut Tx, kind: PullKind, title: &str, outcome: PullOutcome) {
-    if let Some((toast, message)) = pull_toast(kind, title, outcome) {
-        if kind == PullKind::StartupUpdate {
-            // `ToastOptions::default().persistent()` in Dioxus: no auto-hide.
-            s.toasts.push_with(tx, toast, message, None, None);
-        } else {
-            s.toasts.push(tx, toast, message, None);
-        }
     }
 }
 
@@ -209,17 +244,6 @@ fn mark_pulled_everywhere(s: &mut State, image: &str) {
     }
 }
 
-fn mark_pulled(images: &mut HashMap<String, bool>, outcomes: &HashMap<String, PullOutcome>) {
-    for (image, exists) in images.iter_mut() {
-        if matches!(
-            outcomes.get(image),
-            Some(PullOutcome::Downloaded | PullOutcome::UpToDate)
-        ) {
-            *exists = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,20 +254,22 @@ mod tests {
             ("downloaded".to_string(), false),
             ("up-to-date".to_string(), false),
             ("failed".to_string(), false),
+            ("pulling".to_string(), false),
             ("untouched".to_string(), false),
         ]);
-        let outcomes = HashMap::from([
-            ("downloaded".to_string(), PullOutcome::Downloaded),
-            ("up-to-date".to_string(), PullOutcome::UpToDate),
-            ("failed".to_string(), PullOutcome::Failed),
-            ("not-listed".to_string(), PullOutcome::Downloaded),
-        ]);
+        let mut pulls = ImagePullsState::default();
+        pulls.finish("downloaded", PullOutcome::Downloaded);
+        pulls.finish("up-to-date", PullOutcome::UpToDate);
+        pulls.finish("failed", PullOutcome::Failed);
+        pulls.finish("not-listed", PullOutcome::Downloaded);
+        pulls.start("pulling", PullKind::Download);
 
-        mark_pulled(&mut images, &outcomes);
+        pulls.mark_pulled(&mut images);
 
         assert!(images["downloaded"]);
         assert!(images["up-to-date"]);
         assert!(!images["failed"]);
+        assert!(!images["pulling"]);
         assert!(!images["untouched"]);
         assert!(!images.contains_key("not-listed"));
     }
@@ -251,8 +277,11 @@ mod tests {
     #[test]
     fn pulls_state_reports_progress_and_outcomes() {
         let mut pulls = ImagePullsState::default();
-        pulls.active.insert("image".to_string(), PullKind::Download);
-        pulls.progress.insert("image".to_string(), 42);
+        assert!(pulls.start("image", PullKind::Download));
+        assert!(!pulls.start("image", PullKind::Update), "already pulling");
+        assert!(pulls.set_progress("image", 42));
+        assert!(!pulls.set_progress("image", 42), "same percent: no change");
+        assert!(!pulls.set_progress("other", 10), "not pulling: ignored");
 
         assert!(pulls.is_active());
         assert!(pulls.is_pulling("image"));
@@ -261,13 +290,17 @@ mod tests {
         assert_eq!(pulls.progress("other"), 0);
         assert_eq!(pulls.outcome("image"), None);
 
-        pulls.active.clear();
-        pulls
-            .outcomes
-            .insert("image".to_string(), PullOutcome::Failed);
+        pulls.finish("image", PullOutcome::Failed);
         assert!(!pulls.is_active());
         assert!(!pulls.is_pulling("image"));
+        assert_eq!(pulls.progress("image"), 0);
         assert_eq!(pulls.outcome("image"), Some(PullOutcome::Failed));
+
+        assert!(
+            pulls.start("image", PullKind::Download),
+            "a failed image can be pulled again"
+        );
+        assert_eq!(pulls.outcome("image"), None);
     }
 
     #[test]
@@ -278,35 +311,29 @@ mod tests {
     }
 
     #[test]
-    fn result_toasts_match_the_dioxus_app() {
+    fn result_messages_match_the_dioxus_app() {
         let download = PullKind::Download;
         let update = PullKind::Update;
         let startup = PullKind::StartupUpdate;
         let title = "Wolf UI image";
 
         assert_eq!(
-            pull_toast(download, title, PullOutcome::Downloaded),
-            Some((ToastKind::Info, "Wolf UI image downloaded.".to_string()))
+            pull_message(download, title, PullOutcome::Downloaded).as_deref(),
+            Some("Wolf UI image downloaded.")
         );
         assert_eq!(
-            pull_toast(download, title, PullOutcome::Failed),
-            Some((
-                ToastKind::Error,
-                "Wolf UI image download failed. Try again.".to_string()
-            ))
+            pull_message(download, title, PullOutcome::Failed).as_deref(),
+            Some("Wolf UI image download failed. Try again.")
         );
         assert_eq!(
-            pull_toast(update, title, PullOutcome::UpToDate),
-            Some((ToastKind::Info, "Wolf UI image is up to date.".to_string()))
+            pull_message(update, title, PullOutcome::UpToDate).as_deref(),
+            Some("Wolf UI image is up to date.")
         );
         assert_eq!(
-            pull_toast(startup, title, PullOutcome::Downloaded),
-            Some((
-                ToastKind::Info,
-                "A new Wolf UI image was downloaded. Restart to apply the update.".to_string(),
-            ))
+            pull_message(startup, title, PullOutcome::Downloaded).as_deref(),
+            Some("A new Wolf UI image was downloaded. Restart to apply the update.")
         );
-        assert_eq!(pull_toast(startup, title, PullOutcome::UpToDate), None);
-        assert_eq!(pull_toast(startup, title, PullOutcome::Failed), None);
+        assert_eq!(pull_message(startup, title, PullOutcome::UpToDate), None);
+        assert_eq!(pull_message(startup, title, PullOutcome::Failed), None);
     }
 }

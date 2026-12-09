@@ -5,10 +5,8 @@
 //!
 //! 1. `WOLF_UI_CACHE_DIR` — an explicit directory (images go in `<dir>/images`).
 //! 2. `XDG_CACHE_HOME/wolf-ui`.
-//! 3. `/home/retro/.cache/wolf-ui`. Wolf bind-mounts a persistent folder there in every app
-//!    container it starts (`HOST_APPS_STATE_FOLDER/<paired client>/<app title>`, see
-//!    `sessions/common.cpp` in Wolf), whatever the container's own `$HOME` is. This image runs as
-//!    root, so `$HOME` is `/root`, which dies with the container.
+//! 3. `/home/retro/.cache/wolf-ui`, Wolf's persistent mount ([`crate::env::persistent_dir`], the
+//!    same rule the preferences file follows).
 //!
 //! `WOLF_UI_IMAGE_CACHE=false` (or `0`/`no`/`off`) turns it off.
 //!
@@ -38,8 +36,6 @@ use std::time::{Duration, SystemTime};
 
 pub const CACHE_DIR_ENV: &str = "WOLF_UI_CACHE_DIR";
 pub const IMAGE_CACHE_ENV: &str = "WOLF_UI_IMAGE_CACHE";
-/// Wolf's persistent per-client, per-app state folder inside every app container it starts.
-const WOLF_APP_STATE_HOME: &str = "/home/retro";
 /// Size cap for the whole image directory. A typical cover is 10 KB–2.5 MB.
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -200,19 +196,13 @@ impl DiskCache {
 
 /// The image cache directory for an environment, or `None` when the cache is off.
 fn dir_from(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    let set = |key: &str| get(key).filter(|v| !v.trim().is_empty());
-    if set(IMAGE_CACHE_ENV).is_some_and(|v| {
-        matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "no" | "off"
-        )
-    }) {
+    if get(IMAGE_CACHE_ENV).and_then(|v| crate::env::parse_flag(&v)) == Some(false) {
         return None;
     }
-    let root = set(CACHE_DIR_ENV)
+    let root = get(CACHE_DIR_ENV)
+        .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| set("XDG_CACHE_HOME").map(|dir| Path::new(&dir).join("wolf-ui")))
-        .unwrap_or_else(|| Path::new(WOLF_APP_STATE_HOME).join(".cache/wolf-ui"));
+        .unwrap_or_else(|| crate::env::persistent_dir(&get, "XDG_CACHE_HOME", ".cache"));
     Some(root.join("images"))
 }
 

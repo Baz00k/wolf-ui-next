@@ -64,15 +64,18 @@ Read the module doc comments for details; the main entry points:
 - **Input** `src/input/`: keys/gamepad → `input::dispatch(Action)`; `input::input_mode(s)` →
   `InputMode::{Keyboard, Pointer, Touch, Gamepad(GamepadFamily)}` for button-hint glyphs.
   Don't consume Space/Enter yourself: `focus::activate_focused` synthesises Space to press controls.
-- **Domain** `src/domain/`: `Loadable<T>`, `s.domain.*`, `load_profiles`, `open_profile_apps`,
-  `close_profile_apps`, `run_app_action`, `join_lobby`, `stop_lobby`, `stop_current_session`,
+- **Domain** `src/domain/`: `Loadable<T>` / `Remote<T>`, `s.domain.*`, `load_profiles`,
+  `load_apps`, `run_app_action`, `join_lobby`, `stop_lobby`, `stop_current_session`,
   `load_wolf_ui_image`, `update_wolf_ui_image`, `start_image_pull`; view models in `domain::apps`
-  (`AppCardData`, `app_cards`, `sorted_apps`, `app_actions`) and `domain::profiles`.
+  (`AppCardData`, `app_cards`, `sorted_apps`, `app_actions`) and `domain::profiles`. Domain code
+  never touches screens, dialogs or toasts: `api.run`'s apply returns an `api::Update`, and a
+  finished action's `domain::Outcome` is turned into toasts/focus/dialog changes in
+  `state::react`. Live Wolf events arrive on one listener for the whole run (`domain::events`).
 - **Fixtures** `src/fixtures.rs`: `fixtures::fill(s)` etc. — use them in your scenes.
 - **Images** `src/images.rs`: `images::avatar(s, cx, path, images::AVATAR, label)`,
   `images::cover(s, cx, path, images::COVER, label)`.
 - **Audio** `src/audio.rs`: `audio::play(s, Sound::..)` (input::dispatch already plays nav sounds).
-- `AppSpec` has ONE `setup` (`images::setup`) and ONE `poll` (`ui::toast::poll`) fn pointer.
+- `AppSpec` has ONE `setup` (`images::setup`) and ONE `poll` (`state::poll`) fn pointer.
   If you need either, chain your call inside the existing function and report it.
 
 ## Image cache

@@ -1,15 +1,16 @@
 //! Product logic ported from `crates/wolf-ui/src/domain` without Dioxus.
 //!
 //! Everything here is plain Rust over [`State`]: async loads write through
-//! [`crate::api::Api`] and land in [`DomainState`], live Wolf events are pushed by one cancellable
-//! SSE task per screen, and failures become toasts. Screens render [`Loadable`] states instead of
-//! guessing.
+//! [`crate::api::Api`] and land in [`DomainState`], live Wolf events arrive on one listener for
+//! the whole run ([`events`]), and finished actions are reported as an [`Outcome`] for the UI
+//! layer to turn into toasts, focus and dialog changes. Nothing here reaches into screens,
+//! dialogs or toasts. Screens render [`Loadable`] states instead of guessing.
 //!
 //! ## Screen entry points
 //!
-//! - Profiles: [`load_profiles`], [`start_lobby_listener`] with [`LobbyScope::Profiles`],
-//!   [`join_lobby`], [`stop_lobby`], [`session::stop_current_session`].
-//! - Apps: [`open_profile_apps`], [`load_apps`], [`run_app_action`], [`refresh_apps`].
+//! - Profiles: [`load_profiles`], [`join_lobby`], [`stop_lobby`],
+//!   [`session::stop_current_session`].
+//! - Apps: [`load_apps`], [`run_app_action`], [`refresh_apps`].
 //! - Settings: [`device::load_device`], [`device::save_device_choice`],
 //!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`],
 //!   [`pairing::load_requests`], [`pairing::submit_pin`]. Each takes its
@@ -18,10 +19,8 @@
 pub mod app_actions;
 pub mod apps;
 pub mod device;
-pub mod fixtures_dump;
+pub mod events;
 pub mod image_pulls;
-#[cfg(test)]
-mod live_tests;
 pub mod loadable;
 pub mod pairing;
 pub mod profiles;
@@ -44,7 +43,7 @@ pub use apps::{
 pub use apps::{load_apps, refresh_apps};
 #[allow(unused_imports)]
 pub use image_pulls::{ImagePullsState, PullKind, PullOutcome};
-pub use loadable::Loadable;
+pub use loadable::{Loadable, Remote};
 #[allow(unused_imports)]
 pub use profiles::{ProfilesData, load_profiles};
 #[allow(unused_imports)]
@@ -54,11 +53,48 @@ pub use settings::{WolfUiImageState, load_wolf_ui_image, update_wolf_ui_image};
 
 use crate::state::State;
 
+/// A finished background action, for the UI layer to react to: the toast that reports it, the
+/// dialog it closes, where focus goes. The domain records the result in [`DomainState`] first and
+/// never reaches into screens, dialogs or toasts itself; [`crate::state::react`] is the one place
+/// that decides what each outcome means on screen.
+#[derive(Debug)]
+pub enum Outcome {
+    /// A profile's apps landed. `first`: the screen's initial load (not a refresh). `changed`:
+    /// the library differs from what was on screen.
+    AppsLoaded {
+        profile_id: String,
+        first: bool,
+        changed: bool,
+    },
+    AppAction {
+        profile_id: String,
+        app_id: String,
+        action: AppAction,
+        result: Result<(), app_actions::ActionError>,
+    },
+    LobbyAction {
+        lobby_id: String,
+        action: LobbyAction,
+        result: Result<(), app_actions::ActionError>,
+    },
+    Paired {
+        request: pairing::PairRequest,
+        outcome: pairing::PairOutcome,
+    },
+    /// Wolf did not save a device setting; the old value is back on screen.
+    DeviceSaveFailed(device::DeviceSetting),
+    PullFinished {
+        kind: PullKind,
+        title: String,
+        outcome: PullOutcome,
+    },
+}
+
 /// All domain data for one app run. The only Dioxus-era context values that survive are these.
 pub struct DomainState {
     /// Profile list plus whether it is loading or failed.
     pub profiles: Loadable<ProfilesData>,
-    /// Multi-user lobbies shown on the profiles screen. Kept live by the SSE listener.
+    /// Multi-user lobbies shown on the profiles screen. Kept live by [`events`].
     pub lobbies: Vec<Lobby>,
     /// Per-profile apps, keyed by profile id so going back and forth does not refetch.
     pub profile_apps: HashMap<String, Loadable<AppsData>>,
@@ -80,17 +116,14 @@ pub struct DomainState {
     /// it, so focus moves never rebuild the list and real changes always do.
     pub apps_revision: u64,
     /// The Wolf UI image shown on the settings page.
-    pub wolf_ui_image: Loadable<WolfUiImageState>,
-    /// A Wolf UI image load is in flight (a refresh keeps the ready data on screen).
-    pub wolf_ui_image_requesting: bool,
+    pub wolf_ui_image: Remote<WolfUiImageState>,
     /// This device's Wolf client settings and stream summary (settings page).
-    pub device: device::DeviceData,
+    pub device: Remote<device::Device>,
     /// Moonlight clients waiting to pair, and the attempt in flight (settings page).
     pub pairing: pairing::PairingData,
-    /// Bumped whenever the lobby listener is replaced, so stale tasks never write state.
-    lobby_generation: u64,
-    /// Cancelled (aborted) when replaced or when the screen closes.
-    lobby_task: Option<crate::api::Task>,
+    /// The lobby this session is streaming instead of Wolf UI (a game the player launched), from
+    /// Wolf's join/leave events. While set, nobody can see Wolf UI.
+    pub joined_lobby: Option<String>,
 }
 
 impl Default for DomainState {
@@ -107,12 +140,10 @@ impl Default for DomainState {
             pending_lobby_action: None,
             pulls: ImagePullsState::default(),
             apps_revision: 0,
-            wolf_ui_image: Loadable::NotLoaded,
-            wolf_ui_image_requesting: false,
-            device: device::DeviceData::default(),
+            wolf_ui_image: Remote::default(),
+            device: Remote::default(),
             pairing: pairing::PairingData::default(),
-            lobby_generation: 0,
-            lobby_task: None,
+            joined_lobby: None,
         }
     }
 }
@@ -126,6 +157,11 @@ impl DomainState {
     /// The loadable for one profile's apps.
     pub fn apps(&self, profile_id: &str) -> Option<&Loadable<AppsData>> {
         self.profile_apps.get(profile_id)
+    }
+
+    /// Whether this session is streaming a game (a lobby) rather than Wolf UI.
+    pub fn in_lobby(&self) -> bool {
+        self.joined_lobby.is_some()
     }
 
     /// The ready data for one profile's apps.
@@ -156,120 +192,17 @@ impl DomainState {
     }
 }
 
-/// What a lobby listener watches: the profiles screen's multi-user lobbies, or one profile's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LobbyScope {
-    Profiles,
-    Profile(String),
-}
-
-/// Called once when the API is available: env flags, first loads, the live lobby stream.
+/// Called once when the API is available: env flags, first loads, the live event stream.
 pub fn on_services_started(s: &mut State) {
     s.domain.permissions = crate::permissions::Permissions::from_env();
     s.domain.auto_update_enabled = settings::auto_update_enabled();
     s.domain.session_id = session::current_session_id();
 
     profiles::load_profiles(s);
-    start_lobby_listener(s, LobbyScope::Profiles);
+    events::start_listener(s);
     if s.domain.auto_update_enabled {
         settings::startup_auto_update(s);
     }
-}
-
-/// Entering a profile's apps screen: reset its screen-local state, load its apps and watch its
-/// lobbies. The Dioxus route remounts `ProfileApps` on every visit, so sort, focus and scroll all
-/// start fresh instead of inheriting the previous visit.
-pub fn open_profile_apps(s: &mut State, profile_id: &str) {
-    crate::screens::apps::prepare_entry(s);
-    apps::load_apps(s, profile_id);
-    start_lobby_listener(s, LobbyScope::Profile(profile_id.to_string()));
-}
-
-/// Leaving the apps screen: stop watching that profile's lobbies (the next screen starts its own).
-pub fn close_profile_apps(s: &mut State) {
-    stop_lobby_listener(s);
-}
-
-/// (Re)subscribe to Wolf's live lobby events for `scope`.
-///
-/// One listener at a time: replacing it cancels the previous task, and the generation counter
-/// makes any update it already queued a no-op. The task is also a reconnect loop: if the event
-/// stream ends (Wolf restarted), it waits five seconds and resubscribes. It draws nothing while
-/// the stream is healthy.
-pub fn start_lobby_listener(s: &mut State, scope: LobbyScope) {
-    let Some(api) = s.api.clone() else {
-        return;
-    };
-    s.domain.lobby_generation = s.domain.lobby_generation.wrapping_add(1);
-    let generation = s.domain.lobby_generation;
-    s.domain.lobby_task = None;
-
-    let task = api.spawn_cancellable(move |client, handle, cancel| async move {
-        while !cancel.is_cancelled() {
-            let event_scope = scope.clone();
-            let event_handle = handle.clone();
-            let result = client
-                .events()
-                .listen(move |event| {
-                    let scope = event_scope.clone();
-                    let handle = event_handle.clone();
-                    handle.update(move |s, tx| {
-                        if s.domain.lobby_generation != generation {
-                            return;
-                        }
-                        // The settings page lists pending pair requests; this stream is the
-                        // only thing that says a new one arrived, so nothing has to poll.
-                        if matches!(event, wolf_api::events::WolfEvent::PairRequested(_)) {
-                            pairing::on_pair_requested(s);
-                            return;
-                        }
-                        let changed = match &scope {
-                            LobbyScope::Profiles => {
-                                profiles::apply_profiles_lobby_event(&mut s.domain.lobbies, &event)
-                            }
-                            LobbyScope::Profile(profile_id) => s
-                                .domain
-                                .profile_apps
-                                .get_mut(profile_id)
-                                .and_then(Loadable::ready_mut)
-                                .is_some_and(|data| {
-                                    apps::apply_profile_lobby_event(
-                                        profile_id,
-                                        &mut data.lobbies,
-                                        &event,
-                                    )
-                                }),
-                        };
-                        if changed {
-                            s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-                            tx.instant();
-                        }
-                    });
-                })
-                .await;
-
-            if let Err(error) = result {
-                tracing::warn!(%error, "lobby event stream ended");
-            }
-            if cancel.is_cancelled() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        }
-    });
-    s.domain.lobby_task = Some(task);
-}
-
-/// Stop the live lobby listener without starting another.
-pub fn stop_lobby_listener(s: &mut State) {
-    s.domain.lobby_generation = s.domain.lobby_generation.wrapping_add(1);
-    s.domain.lobby_task = None;
-}
-
-/// Bumped by [`start_lobby_listener`] / [`stop_lobby_listener`]; read by tests.
-#[cfg(test)]
-pub fn lobby_generation(s: &State) -> u64 {
-    s.domain.lobby_generation
 }
 
 #[cfg(test)]
@@ -286,10 +219,10 @@ mod tests {
         assert!(!s.domain.stopping_session);
         assert!(s.domain.pending_app_action.is_none());
         assert!(!s.domain.pulls.is_active());
-        assert!(s.domain.wolf_ui_image.is_not_loaded());
+        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
         assert_eq!(s.domain.pull_progress("ghcr.io/x/y:latest"), 0);
         assert_eq!(s.domain.pull_outcome("ghcr.io/x/y:latest"), None);
-        assert_eq!(lobby_generation(&s), 0);
+        assert!(!s.domain.in_lobby());
     }
 
     #[test]
@@ -303,12 +236,11 @@ mod tests {
         settings::load_wolf_ui_image(&mut s, update);
         settings::update_wolf_ui_image(&mut s, update);
         session::stop_current_session(&mut s, &mut rune::Tx::default());
-        start_lobby_listener(&mut s, LobbyScope::Profiles);
+        events::start_listener(&s);
 
         assert!(s.domain.profiles.is_not_loaded());
         assert!(s.domain.profile_apps.is_empty());
-        assert!(s.domain.wolf_ui_image.is_not_loaded());
+        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
         assert!(!s.domain.stopping_session);
-        assert_eq!(lobby_generation(&s), 0);
     }
 }

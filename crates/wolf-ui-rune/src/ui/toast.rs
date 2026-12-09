@@ -160,15 +160,6 @@ impl Toasts {
     }
 }
 
-/// App poll hook (`AppSpec::poll`). Wires toast expiry and the apps screen's 15 s / 60 s refresh
-/// into the one poll Rune already runs.
-pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let toasts = s.toasts.poll(clock, tx);
-    // Chained per the wolf-ui-rune README: there is only one poll fn pointer.
-    let apps = crate::screens::apps::poll(s, clock, tx);
-    toasts || apps
-}
-
 /// Bottom-center stack for the newest toast. A keyed absolute layer that is always mounted: it
 /// paints nothing and has no handlers, so it never blocks hover or presses, but it must outlive
 /// its last toast. A layer that unmounted with its last child would unmount that toast in the

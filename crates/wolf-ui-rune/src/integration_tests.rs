@@ -31,7 +31,7 @@ fn runtime() -> Runtime<State> {
     // Install the same poll hook the real app has, so the apps screen's refresh timer is part
     // of what these end-to-end tests observe.
     let spec = AppSpec {
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new("integration", SIZE, state, crate::screens::view)
     };
     let app = App::new(spec)
@@ -49,7 +49,7 @@ const WIDE: (f32, f32) = (1920.0, 1080.0);
 
 fn wide_runtime() -> Runtime<State> {
     let spec = AppSpec {
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new("integration-wide", WIDE, state, crate::screens::view)
     };
     let app = App::new(spec)
@@ -280,7 +280,7 @@ fn gamepad_journey_matches_the_keyboard_one() {
 /// The production app with the `AppHandle` the gamepad reader thread posts to.
 fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
     let spec = AppSpec {
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new("integration-gamepad", WIDE, state, crate::screens::view)
     };
     let app = App::new(spec)
@@ -644,7 +644,7 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 ),
                 Step::ImageUpdates => {
                     assert!(
-                        !rt.state.domain.wolf_ui_image.is_loading(),
+                        !rt.state.domain.wolf_ui_image.data.is_loading(),
                         "no API in tests: the update press returns without a request"
                     );
                     assert_eq!(
@@ -953,7 +953,7 @@ fn escape_then_left_then_enter_opens_alices_apps() {
 #[test]
 fn entering_apps_from_profiles_focuses_the_first_card() {
     let mut rt = runtime();
-    // What `open_profile_apps` shows while its request is in flight.
+    // What `navigate` to the apps shows while its request is in flight.
     rt.update(|s, _tx| {
         s.domain
             .profile_apps
@@ -1217,7 +1217,7 @@ const LOBBY_REPRO: (f32, f32) = (1920.0, 1080.0);
 fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
     let spec = AppSpec {
         setup: Some(crate::images::setup),
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new(
             "integration-decode",
             size,
@@ -1460,7 +1460,7 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
 
     let config = rune::AppSpec {
         setup: Some(crate::images::setup),
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..rune::AppSpec::new("live-wolf", SIZE, State::default, crate::screens::view)
     };
     let app = App::new(config).on_key_capture(input::on_key_capture);
@@ -1610,7 +1610,7 @@ fn tracked_runtime_at(size: (f32, f32)) -> Runtime<State> {
 /// HiDPI desktop, or the snapshot harness's `--scale`).
 fn tracked_runtime_scaled(size: (f32, f32), scale: f32) -> Runtime<State> {
     let spec = AppSpec {
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new("integration-tracked", size, state, |s, cx| {
             input::track_root(crate::screens::view(s, cx))
         })

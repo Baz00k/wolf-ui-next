@@ -15,10 +15,10 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::domain::Loadable;
+use crate::api::Update;
+use crate::domain::{Outcome, Remote};
 use crate::permissions::PairingGrant;
 use crate::state::{Screen, State};
-use crate::ui::toast::ToastKind;
 
 /// Moonlight's pairing PIN is always four digits.
 pub const PIN_DIGITS: usize = 4;
@@ -49,8 +49,7 @@ pub enum PairOutcome {
 
 #[derive(Debug, Default)]
 pub struct PairingData {
-    pub requests: Loadable<Vec<PairRequest>>,
-    requesting: bool,
+    pub requests: Remote<Vec<PairRequest>>,
     /// The request whose PIN is being checked (its secret).
     pub submitting: Option<String>,
 }
@@ -65,22 +64,18 @@ pub const LOAD_ERROR: &str = "Couldn't check for devices waiting to pair.";
 
 /// Load (or refresh) the pending requests. A refresh keeps the rows on screen; never stacks.
 pub fn load_requests(s: &mut State, _grant: PairingGrant) {
-    if s.domain.pairing.requesting {
+    if s.domain.pairing.requests.in_flight() {
         return;
     }
     let Some(api) = s.api.clone() else {
         return;
     };
-    if !matches!(s.domain.pairing.requests, Loadable::Ready(_)) {
-        s.domain.pairing.requests.set_loading();
-    }
-    s.domain.pairing.requesting = true;
+    s.domain.pairing.requests.start();
     api.run(
         |client| async move { client.pairing().pending().await },
-        |s, tx, result| {
-            s.domain.pairing.requesting = false;
-            match result {
-                Ok(response) => s.domain.pairing.requests.set_ready(
+        |s, _tx, result| {
+            let result = result
+                .map(|response| {
                     response
                         .requests
                         .into_iter()
@@ -88,28 +83,31 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
                             secret: request.pair_secret,
                             client_ip: request.client_ip,
                         })
-                        .collect(),
-                ),
-                Err(error) => {
+                        .collect()
+                })
+                .map_err(|error| {
                     tracing::warn!(%error, "failed to load pending pair requests");
-                    if !matches!(s.domain.pairing.requests, Loadable::Ready(_)) {
-                        s.domain.pairing.requests.set_failed(LOAD_ERROR);
-                    }
-                }
-            }
-            tx.instant();
+                    LOAD_ERROR.to_string()
+                });
+            s.domain.pairing.requests.land(result);
+            Update::Changed
         },
     );
 }
 
 /// Wolf's event stream says a client asked to pair: refresh the list if the page shows it.
-pub fn on_pair_requested(s: &mut State) {
+/// Returns whether that changed what is on screen (an empty or failed list now shows loading;
+/// listed rows stay while the refresh runs).
+pub fn on_pair_requested(s: &mut State) -> bool {
     if s.screen != Screen::Settings {
-        return;
+        return false;
     }
-    if let Some(grant) = s.domain.permissions.pairing {
-        load_requests(s, grant);
-    }
+    let Some(grant) = s.domain.permissions.pairing else {
+        return false;
+    };
+    let before_loading = s.domain.pairing.requests.data.is_loading();
+    load_requests(s, grant);
+    s.domain.pairing.requests.data.is_loading() != before_loading
 }
 
 /// Send `pin` for `request` and confirm the pairing. One attempt at a time; [`finish`] runs on
@@ -125,47 +123,47 @@ pub fn submit_pin(s: &mut State, _grant: PairingGrant, request: PairRequest, pin
     let secret = request.secret.clone();
     api.run(
         move |client| async move { pair_and_confirm(&client, &secret, &pin).await },
-        move |s, tx, outcome| finish(s, tx, &request, outcome),
+        move |s, _tx, outcome| Update::Done(finish(s, request, outcome)),
     );
 }
 
-/// An attempt ended: report it, close the PIN dialog and refresh the list (Wolf dropped the
-/// request whatever the outcome, unless it was never reached).
-pub fn finish(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: PairOutcome) {
+/// An attempt ended: refresh the list (Wolf dropped the request whatever the outcome, unless it
+/// was never reached) and hand the outcome to the UI, which reports it and closes the PIN pad.
+pub fn finish(s: &mut State, request: PairRequest, outcome: PairOutcome) -> Outcome {
     s.domain.pairing.submitting = None;
-    report(s, tx, request, &outcome);
-    crate::dialogs::pair_complete(s, tx);
     if let Some(grant) = s.domain.permissions.pairing {
         load_requests(s, grant);
     }
-    tx.instant();
+    Outcome::Paired { request, outcome }
 }
 
-/// Report an outcome as a toast (the app's one way of reporting a finished action).
-fn report(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: &PairOutcome) {
-    let (kind, title, description) = match outcome {
-        PairOutcome::Paired => (
-            ToastKind::Success,
-            "Device paired",
-            format!("{} can start streaming now.", request.client_ip),
-        ),
-        PairOutcome::NotConfirmed => (
-            ToastKind::Error,
-            "Pairing didn't finish",
-            "Check the PIN and pair again from Moonlight.".to_string(),
-        ),
-        PairOutcome::Expired => (
-            ToastKind::Error,
-            "That request has expired",
-            "Pair again from Moonlight.".to_string(),
-        ),
-        PairOutcome::Unreachable => (
-            ToastKind::Error,
-            "Couldn't reach Wolf",
-            "Nothing was paired. Try again.".to_string(),
-        ),
-    };
-    s.toasts.push(tx, kind, title, Some(description));
+impl PairOutcome {
+    /// Whether the device can stream now.
+    pub fn is_success(&self) -> bool {
+        matches!(self, Self::Paired)
+    }
+
+    /// What the player is told: a title and a description naming `client_ip` when it helps.
+    pub fn message(&self, client_ip: &str) -> (&'static str, String) {
+        match self {
+            Self::Paired => (
+                "Device paired",
+                format!("{client_ip} can start streaming now."),
+            ),
+            Self::NotConfirmed => (
+                "Pairing didn't finish",
+                "Check the PIN and pair again from Moonlight.".to_string(),
+            ),
+            Self::Expired => (
+                "That request has expired",
+                "Pair again from Moonlight.".to_string(),
+            ),
+            Self::Unreachable => (
+                "Couldn't reach Wolf",
+                "Nothing was paired. Try again.".to_string(),
+            ),
+        }
+    }
 }
 
 /// Note the paired clients, hand Wolf the PIN, then wait (bounded) for a new paired client.
@@ -219,7 +217,7 @@ mod tests {
         let mut s = State::default();
         let grant = Permissions::all().pairing.unwrap();
         load_requests(&mut s, grant);
-        assert!(s.domain.pairing.requests.is_not_loaded());
+        assert!(s.domain.pairing.requests.data.is_not_loaded());
         let request = PairRequest {
             secret: "s".into(),
             client_ip: "1.2.3.4".into(),

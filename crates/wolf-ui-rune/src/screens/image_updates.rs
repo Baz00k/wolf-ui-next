@@ -29,7 +29,7 @@ pub const CHECK: &str = "Check for updates";
 
 /// The section, for a window `width` wide.
 pub fn section(s: &State, grant: UpdateGrant, width: f32) -> El {
-    let row = match &s.domain.wolf_ui_image {
+    let row = match &s.domain.wolf_ui_image.data {
         Loadable::NotLoaded | Loadable::Loading => {
             ListRow::new("settings/updates/loading", TITLE, width).loading()
         }
@@ -74,6 +74,7 @@ fn update_row(s: &State, grant: UpdateGrant, image: &WolfUiImageState, width: f3
         let pulling = s
             .domain
             .wolf_ui_image
+            .data
             .ready()
             .is_some_and(|image| s.domain.pulls.is_pulling(&image.source));
         if pulling {
@@ -146,8 +147,7 @@ fn scene_on_update_row(s: &mut State, outcome: Option<PullOutcome>) {
     if let Some(outcome) = outcome {
         s.domain
             .pulls
-            .outcomes
-            .insert(crate::fixtures::WOLF_UI_IMAGE.to_string(), outcome);
+            .finish(crate::fixtures::WOLF_UI_IMAGE, outcome);
     }
     crate::screens::settings::scene_focus(s, UPDATE_KEY);
 }
@@ -160,12 +160,11 @@ pub fn scene_unchecked(s: &mut State) {
 /// `--scene settings-update-pulling`: a Wolf UI update 63 % done, the row focused.
 pub fn scene_pulling(s: &mut State) {
     scene_on_update_row(s, None);
-    let source = crate::fixtures::WOLF_UI_IMAGE.to_string();
+    let source = crate::fixtures::WOLF_UI_IMAGE;
     s.domain
         .pulls
-        .active
-        .insert(source.clone(), crate::domain::PullKind::Update);
-    s.domain.pulls.progress.insert(source, 63);
+        .start(source, crate::domain::PullKind::Update);
+    s.domain.pulls.set_progress(source, 63);
 }
 
 /// `--scene settings-update-current`: the check found nothing newer.
@@ -188,6 +187,7 @@ pub fn scene_lookup_failed(s: &mut State) {
     crate::screens::settings::scene_page(s);
     s.domain
         .wolf_ui_image
+        .data
         .set_failed("Wolf returned no Moonlight apps.");
     crate::screens::settings::scene_focus(s, RETRY_KEY);
 }
@@ -263,12 +263,9 @@ mod tests {
     #[test]
     fn a_running_pull_shows_progress_and_keeps_the_row_focusable() {
         let mut s = fixture_state();
-        let source = crate::fixtures::WOLF_UI_IMAGE.to_string();
-        s.domain
-            .pulls
-            .active
-            .insert(source.clone(), PullKind::Update);
-        s.domain.pulls.progress.insert(source, 63);
+        let source = crate::fixtures::WOLF_UI_IMAGE;
+        s.domain.pulls.start(source, PullKind::Update);
+        s.domain.pulls.set_progress(source, 63);
         let mut rt = Runtime::new(
             s,
             crate::screens::view,
@@ -325,14 +322,13 @@ mod tests {
         ];
         for (outcome, installed, shown, action) in cases {
             let mut s = fixture_state();
-            if let Some(image) = s.domain.wolf_ui_image.ready_mut() {
+            if let Some(image) = s.domain.wolf_ui_image.data.ready_mut() {
                 image.installed = installed;
             }
             if let Some(outcome) = outcome {
                 s.domain
                     .pulls
-                    .outcomes
-                    .insert(crate::fixtures::WOLF_UI_IMAGE.to_string(), outcome);
+                    .finish(crate::fixtures::WOLF_UI_IMAGE, outcome);
             }
             let mut rt = Runtime::new(
                 s,
@@ -383,7 +379,7 @@ mod tests {
     #[test]
     fn loading_shows_a_placeholder_and_failure_offers_to_check_again() {
         let mut s = fixture_state();
-        s.domain.wolf_ui_image.set_loading();
+        s.domain.wolf_ui_image.data.set_loading();
         let mut rt = Runtime::new(
             s,
             crate::screens::view,
@@ -399,7 +395,7 @@ mod tests {
         );
         assert!(!element(&rt, "settings/updates/loading").focusable);
 
-        rt.update(|s, _| s.domain.wolf_ui_image.set_failed("Wolf is offline."));
+        rt.update(|s, _| s.domain.wolf_ui_image.data.set_failed("Wolf is offline."));
         settle(&mut rt);
         let retry = element(&rt, RETRY_KEY);
         assert!(retry.focusable, "a retry row replaces the update row");

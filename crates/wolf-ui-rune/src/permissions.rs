@@ -22,8 +22,6 @@
 //! section only from its token, and the actions behind a section take the token as an argument,
 //! so a screen can't show or run something the admin didn't allow by forgetting a check.
 
-use crate::domain::settings::parse_env_flag;
-
 /// The capability list.
 pub const SETTINGS_ENV: &str = "WOLF_UI_SETTINGS";
 /// The single on/off flag `WOLF_UI_SETTINGS` replaced.
@@ -116,7 +114,7 @@ impl Permissions {
         let mut problems = Vec::new();
         let Some(list) = list else {
             let permissions = match legacy {
-                Some(value) if parse_env_flag(value) => {
+                Some(value) if crate::env::parse_flag(value) == Some(true) => {
                     Self::only(&[Capability::Device, Capability::Sounds, Capability::Update])
                 }
                 _ => Self::none(),

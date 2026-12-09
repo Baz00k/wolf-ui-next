@@ -4,7 +4,7 @@
 use wolf_api::apps::App;
 use wolf_api::types::{AppDocker, Runner};
 
-use crate::domain::Loadable;
+use crate::api::Update;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
@@ -22,21 +22,7 @@ pub struct WolfUiImageState {
 }
 
 pub fn auto_update_enabled() -> bool {
-    env_flag(AUTO_UPDATE_ENV, false)
-}
-
-fn env_flag(key: &str, default: bool) -> bool {
-    std::env::var(key)
-        .map(|value| parse_env_flag(&value))
-        .unwrap_or(default)
-}
-
-/// `1`, `true`, `yes` and `on` (any case) are true; anything else is false.
-pub(crate) fn parse_env_flag(value: &str) -> bool {
-    matches!(
-        value.to_ascii_lowercase().as_str(),
-        "1" | "true" | "yes" | "on"
-    )
+    crate::env::flag(AUTO_UPDATE_ENV, false)
 }
 
 /// Find the Wolf UI app in Wolf, work out its image, and check whether that image is present.
@@ -80,31 +66,22 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
 /// Refreshing data that is already ready keeps it on screen (no placeholder flash, the focused
 /// row stays focusable); a failed refresh keeps the last good data. Never stacks requests.
 pub fn load_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
-    if s.domain.wolf_ui_image_requesting {
+    if s.domain.wolf_ui_image.in_flight() {
         return;
     }
     let Some(api) = s.api.clone() else {
         return;
     };
 
-    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
-        s.domain.wolf_ui_image.set_loading();
-    }
-    s.domain.wolf_ui_image_requesting = true;
+    s.domain.wolf_ui_image.start();
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
-        |s, tx, result| {
-            s.domain.wolf_ui_image_requesting = false;
-            match result {
-                Ok(image) => s.domain.wolf_ui_image.set_ready(image),
-                Err(message) => {
-                    tracing::warn!(%message, "Wolf UI image lookup failed");
-                    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
-                        s.domain.wolf_ui_image.set_failed(message);
-                    }
-                }
+        |s, _tx, result| {
+            if let Err(message) = &result {
+                tracing::warn!(%message, "Wolf UI image lookup failed");
             }
-            tx.instant();
+            s.domain.wolf_ui_image.land(result);
+            Update::Changed
         },
     );
 }
@@ -114,6 +91,7 @@ pub fn update_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
     let Some(image) = s
         .domain
         .wolf_ui_image
+        .data
         .ready()
         .map(|state| state.source.clone())
     else {
@@ -130,17 +108,20 @@ pub fn startup_auto_update(s: &mut State) {
 
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
-        |s, tx, result| {
-            match result {
-                Ok(image) => start_image_pull(
+        |s, _tx, result| match result {
+            Ok(image) => {
+                start_image_pull(
                     s,
                     image.source,
                     PullKind::StartupUpdate,
                     WOLF_UI_IMAGE_TITLE.to_string(),
-                ),
-                Err(error) => tracing::warn!(%error, "startup auto-update failed"),
+                );
+                Update::Changed
             }
-            tx.instant();
+            Err(error) => {
+                tracing::warn!(%error, "startup auto-update failed");
+                Update::Unchanged
+            }
         },
     );
 }
@@ -217,22 +198,8 @@ mod tests {
 
     #[test]
     fn env_flag_uses_default_when_unset() {
-        assert!(!env_flag("WOLF_UI_TEST_FLAG_MISSING", false));
-        assert!(env_flag("WOLF_UI_TEST_FLAG_MISSING", true));
-    }
-
-    #[test]
-    fn env_flag_parses_truthy_values() {
-        for value in ["1", "true", "TRUE", "Yes", "on"] {
-            assert!(parse_env_flag(value), "{value} should be true");
-        }
-    }
-
-    #[test]
-    fn env_flag_parses_other_values_as_false() {
-        for value in ["0", "false", "off", ""] {
-            assert!(!parse_env_flag(value), "{value} should be false");
-        }
+        assert!(!crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", false));
+        assert!(crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", true));
     }
 
     #[test]

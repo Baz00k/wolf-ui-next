@@ -8,7 +8,8 @@ use wolf_api::lobbies::Lobby;
 use wolf_api::profiles::App;
 use wolf_api::types::{AppDocker, Runner};
 
-use crate::domain::Loadable;
+use crate::api::Update;
+use crate::domain::{Loadable, Outcome};
 use crate::state::State;
 
 /// Shown when a profile's apps cannot be fetched. Same wording as the Dioxus app.
@@ -187,15 +188,14 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
                 (profile_id, result)
             }
         },
-        |s, tx, (profile_id, result)| {
+        |s, _tx, (profile_id, result)| {
             crate::startup_trace::mark("app.apps.loaded");
-            s.apps.poll_in_flight = false;
-            if store_apps_result(s, &profile_id, result) {
-                // The loading skeleton had no cards; the Dioxus grid remount autofocuses its
-                // first card (or the error alert's Retry) when the load lands.
-                crate::screens::apps::focus_after_load(s, tx, &profile_id);
-                tx.instant();
-            }
+            let changed = store_apps_result(s, &profile_id, result);
+            Update::Done(Outcome::AppsLoaded {
+                profile_id,
+                first: true,
+                changed,
+            })
         },
     );
 }
@@ -219,13 +219,13 @@ pub fn refresh_apps(s: &mut State, profile_id: &str) -> bool {
                 (profile_id, result)
             }
         },
-        |s, tx, (profile_id, result)| {
-            s.apps.poll_in_flight = false;
-            if store_apps_result(s, &profile_id, result) {
-                // A focused card can vanish in a refresh; Dioxus moves focus to the first card.
-                crate::screens::apps::focus_after_refresh(s, tx, &profile_id);
-                tx.instant();
-            }
+        |s, _tx, (profile_id, result)| {
+            let changed = store_apps_result(s, &profile_id, result);
+            Update::Done(Outcome::AppsLoaded {
+                profile_id,
+                first: false,
+                changed,
+            })
         },
     );
     true
