@@ -1,4 +1,4 @@
-//! Held-direction key repeat, ported from `wolf-ui/src/input/repeat.rs`.
+//! Held-direction key repeat.
 //!
 //! The first press moves immediately; a held direction repeats after `INITIAL_REPEAT_DELAY`,
 //! then every `REPEAT_DELAY`. The desktop timings are the product spec, not the OS auto-repeat.
@@ -12,9 +12,9 @@ use crate::input::Action;
 pub(crate) const INITIAL_REPEAT_DELAY: Duration = Duration::from_millis(500);
 pub(crate) const REPEAT_DELAY: Duration = Duration::from_millis(175);
 
-/// The four directions a device is holding, and which one wins when several are held: the Dioxus
-/// priority (horizontal before vertical). Shared by the keyboard repeat worker and the gamepad
-/// D-pad, so both resolve a held chord the same way.
+/// The four directions a device is holding, and which one wins when several are held: horizontal
+/// before vertical. Shared by the keyboard repeat worker and the gamepad D-pad, so both resolve a
+/// held chord the same way.
 #[derive(Default)]
 pub(crate) struct HeldDirections {
     pub(crate) up: bool,
