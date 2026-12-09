@@ -9,7 +9,7 @@ use crate::dev::fixtures;
 use crate::dialogs::Dialog;
 use crate::input::{Action, dispatch};
 use crate::permissions::{Capability, Permissions};
-use crate::screens::settings::{SOUNDS_KEY, device_key, pair_key};
+use crate::screens::settings::{DEVICE_RETRY_KEY, SOUNDS_KEY, device_key, pair_key};
 use crate::state::{Screen, State};
 
 const TV: (f32, f32) = (1920.0, 1080.0);
@@ -150,6 +150,48 @@ fn settings_rows_that_load_after_entry_are_one_press_away() {
         &rt,
         crate::screens::image_updates::UPDATE_KEY,
         "Down reaches the update row that loaded below",
+    );
+}
+
+#[test]
+fn settings_entry_moves_to_its_entry_row_when_the_section_loads() {
+    let mut rt = runtime(|| {
+        let mut s = settings_loading();
+        s.domain.permissions =
+            Permissions::only(&[Capability::Device, Capability::Pairing, Capability::Update]);
+        s
+    });
+    navigate(&mut rt, Screen::Settings);
+    let standing_in = focused(&rt);
+    assert!(
+        standing_in.is_some(),
+        "something stands in while every section loads"
+    );
+
+    land_settings_sections(&mut rt);
+    assert_focus(
+        &rt,
+        &device_key(crate::domain::device::DeviceSetting::Controller),
+        "the entry row takes over from the stand-in when it loads",
+    );
+}
+
+#[test]
+fn settings_entry_lands_on_retry_when_the_device_fails_to_load() {
+    let mut rt = runtime(|| {
+        let mut s = settings_loading();
+        s.domain.permissions = Permissions::only(&[Capability::Device]);
+        s
+    });
+    navigate(&mut rt, Screen::Settings);
+    land(&mut rt, |s| {
+        s.domain.device.land(Err("Couldn't load".to_string()));
+        Update::Changed
+    });
+    assert_focus(
+        &rt,
+        DEVICE_RETRY_KEY,
+        "the failed section's Retry is the entry",
     );
 }
 

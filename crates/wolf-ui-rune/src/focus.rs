@@ -690,6 +690,21 @@ pub fn entry_ready(s: &mut State, tx: &mut Tx, key: String) {
     }
 }
 
+/// Wolf data landed (`api::commit`). While the current screen's first candidate is standing in
+/// for an entry control that was still loading, the entry control takes over as soon as this
+/// data builds it (`entry`: the screen's [`crate::screens::entry_focus`]). Every screen gets
+/// this from the one place data lands, so a screen whose sections load into placeholder rows of
+/// the same size (Settings) does not need a layout change to hand focus over.
+pub fn data_landed(s: &mut State, tx: &mut Tx, entry: fn(&State) -> Option<String>) {
+    if s.focus.entry != Entry::Fallback {
+        return;
+    }
+    if let Some(key) = entry(s) {
+        s.focus.entry = Entry::Placed;
+        request_when_shown(s, tx, key);
+    }
+}
+
 /// Focus went back to `key` without an ask: a closing dialog's modal layer hands Rune's focus back
 /// to the control that opened it; the rest of the app sees it at once.
 pub fn returned_to(s: &mut State, key: String) {
