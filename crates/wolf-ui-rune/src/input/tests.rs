@@ -112,7 +112,7 @@ fn pointer_and_touch_presses_update_the_mode() {
 }
 
 #[test]
-fn every_dioxus_key_is_mapped_and_nothing_else_is() {
+fn every_navigation_key_is_mapped_and_nothing_else_is() {
     // The capture map, key for key.
     for (key, action) in [
         (Key::Enter, Some(Action::Confirm)),

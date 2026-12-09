@@ -272,22 +272,22 @@ fn journey(device: Device) {
 }
 
 #[test]
-fn keyboard_journey_focus_matches_dioxus() {
+fn keyboard_journey_focus_lands_on_the_expected_controls() {
     journey(Device::Keyboard);
 }
 
 #[test]
-fn gamepad_journey_focus_matches_dioxus() {
+fn gamepad_journey_focus_lands_on_the_expected_controls() {
     journey(Device::Gamepad);
 }
 
 #[test]
-fn mouse_journey_focus_matches_dioxus() {
+fn mouse_journey_focus_lands_on_the_expected_controls() {
     journey(Device::Mouse);
 }
 
 #[test]
-fn touch_journey_focus_matches_dioxus() {
+fn touch_journey_focus_lands_on_the_expected_controls() {
     journey(Device::Touch);
 }
 

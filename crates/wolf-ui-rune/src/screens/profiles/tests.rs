@@ -136,11 +136,7 @@ fn the_connected_players_badge_leads_with_the_group_icon() {
         .position(|e| e.parent == Some(pill) && e.key.as_deref() == Some("glyph"))
         .map(|index| &elements[index])
         .expect("HiUserGroup leads the connected-players badge");
-    assert_eq!(
-        (glyph.rect[2], glyph.rect[3]),
-        (14.0, 14.0),
-        "Dioxus h-3.5 w-3.5"
-    );
+    assert_eq!((glyph.rect[2], glyph.rect[3]), (14.0, 14.0), "a 14 pt icon");
     let pill_rect = elements[pill].rect;
     assert!(
         glyph.rect[0] >= pill_rect[0] && glyph.rect[1] >= pill_rect[1],

@@ -625,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn app_errors_use_dioxus_wording() {
+    fn app_errors_use_player_facing_wording() {
         assert_eq!(
             error_message(AppAction::Start, &ActionError::Timeout),
             "Start timed out. Try again."
@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn lobby_errors_use_dioxus_wording() {
+    fn lobby_errors_use_player_facing_wording() {
         assert_eq!(
             lobby_error_message(LobbyAction::Join, &ActionError::InvalidPin),
             INCORRECT_PIN_MESSAGE

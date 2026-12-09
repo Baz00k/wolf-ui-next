@@ -195,7 +195,7 @@ mod tests {
     use crate::domain::{AppAction, PullKind, PullOutcome};
 
     #[test]
-    fn a_finished_app_action_dismisses_its_dialog_like_dioxus() {
+    fn a_finished_app_action_dismisses_its_dialog() {
         use crate::dialogs::Dialog;
 
         let mut s = crate::state::State::default();

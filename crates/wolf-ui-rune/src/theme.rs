@@ -29,7 +29,7 @@ use std::sync::LazyLock;
 use rune::{Color, Cx, oklch, oklcha};
 
 /// The bundled family. `main.rs` puts it behind the sans slot
-/// (`AppSpec::families = (theme::FAMILY, theme::MONO_FALLBACK)`), so [`TextStyle`]s that keep
+/// (`AppSpec::families = (theme::FAMILY, theme::MONO_FALLBACK)`), so [`rune::TextStyle`]s that keep
 /// `Family::Sans` render in Bai Jamjuree with no per-call family name.
 pub const FAMILY: &str = "Bai Jamjuree";
 
@@ -496,7 +496,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn palette_matches_tailwind_contrast_relationships() {
+    fn palette_keeps_its_contrast_relationships() {
         let c = palette();
         // Background is pure black; foreground near-white.
         assert!(c.foreground.r > 0.9);
@@ -581,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn breakpoints_match_tailwind_css() {
+    fn breakpoints_sit_at_1280_1536_1920() {
         assert_eq!(bp::step(1279.9), bp::Step::Base);
         assert_eq!(bp::step(1280.0), bp::Step::Sm);
         assert_eq!(bp::step(1536.0), bp::Step::Md);
@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn responsive_titles_match_the_dioxus_ramps() {
+    fn responsive_titles_follow_their_ramps() {
         assert_eq!(type_::profile_page_title(1280.0 - 1.0).size, 48.0);
         assert_eq!(type_::profile_page_title(1280.0).size, 60.0);
         assert_eq!(type_::profile_page_title(1536.0).size, 72.0);

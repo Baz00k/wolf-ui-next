@@ -59,6 +59,11 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      - name: Docs
+        run: cargo doc --no-deps --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
   build:
     needs: check
     runs-on: ubuntu-latest

@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_bar_matches_the_dioxus_metrics() {
+    fn progress_bar_metrics() {
         let c = palette();
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             col().w_full().child(progress(35, ProgressTone::Primary))

@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn button_sizes_match_the_dioxus_metrics() {
+    fn button_sizes_and_metrics() {
         use crate::theme::{radius, space};
         // (size, height, horizontal padding, corner radius, square/icon-only)
         let expected = [

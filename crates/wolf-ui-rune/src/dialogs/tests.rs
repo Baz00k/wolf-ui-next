@@ -287,7 +287,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
 
     assert!(
         rt.state.dialogs.open.is_none(),
-        "Dioxus closes the prompt on a wrong profile PIN"
+        "a wrong profile PIN closes the prompt"
     );
     assert!(
         rt.state
@@ -574,7 +574,7 @@ fn cancelling_the_coop_pin_returns_to_the_protect_question() {
     assert_eq!(
         rt.state.dialogs.app_step(),
         Some(&AppStep::ProtectCoop),
-        "Dioxus returns the co-op PIN prompt to 'Protect lobby?'"
+        "the co-op PIN prompt returns to 'Protect lobby?'"
     );
     assert!(focused(&rt, "dialog/protect/no"));
 }
@@ -599,7 +599,7 @@ fn cancelling_the_lobby_pin_returns_to_the_action_list() {
     assert_eq!(
         rt.state.dialogs.lobby_step(),
         Some(&LobbyStep::Actions),
-        "Dioxus dismisses the PIN prompt back to the lobby action list"
+        "the PIN prompt goes back to the lobby action list"
     );
     assert!(focused(&rt, "dialog/lobby/join"));
 }
@@ -627,7 +627,7 @@ fn app_busy_cancel_and_escape_are_ignored() {
     key(&mut rt, Key::Escape);
     assert!(
         rt.state.dialogs.open.is_some(),
-        "Dioxus refuses to close a loading action menu"
+        "a loading action menu refuses to close"
     );
 }
 
@@ -665,7 +665,7 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
 }
 
 #[test]
-fn dialog_widths_match_the_dioxus_max_widths() {
+fn dialog_widths_follow_their_max_widths() {
     let mut rt = runtime(fixture_state());
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
@@ -984,7 +984,7 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
 
     assert!(
         rt.state.dialogs.open.is_some(),
-        "Dioxus does not close the lobby menu when the request starts"
+        "the lobby menu stays open when the request starts"
     );
     assert_eq!(rt.state.dialogs.lobby_step(), Some(&LobbyStep::Actions));
 }

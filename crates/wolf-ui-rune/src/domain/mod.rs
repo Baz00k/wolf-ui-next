@@ -11,7 +11,7 @@
 //!
 //! - Profiles: [`load_profiles`], [`join_lobby`], [`stop_lobby`],
 //!   [`session::stop_current_session`].
-//! - Apps: [`load_apps`], [`run_app_action`], [`refresh_apps`].
+//! - Apps: [`load_apps`], [`run_app_action`], [`apps::refresh_apps`].
 //! - Settings: [`device::load_device`], [`device::save_device_choice`],
 //!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`],
 //!   [`pairing::load_requests`], [`pairing::submit_pin`]. Each takes its

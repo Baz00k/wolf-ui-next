@@ -67,7 +67,7 @@ impl PointerHost for () {}
 type Back<S> = dyn Fn(&mut S, &mut Tx);
 
 /// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
-/// on a scrim as a modal layer; [`DialogShell::panel`] is the bare card for stories.
+/// on a scrim as a modal layer; `DialogShell::panel` (dev scenes only) is the bare card.
 pub struct DialogShell<S> {
     key: String,
     title: String,
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn chrome_matches_dioxus_without_a_header_close_button() {
+    fn chrome_has_no_header_close_button() {
         let mut rt = rune::Runtime::new(
             S { open: true },
             view,
@@ -370,7 +370,7 @@ mod tests {
             !elements
                 .iter()
                 .any(|e| e.key.as_deref() == Some("dlg-close")),
-            "Dioxus dialogs have no header close button"
+            "dialogs have no header close button"
         );
         let panel = elements
             .iter()

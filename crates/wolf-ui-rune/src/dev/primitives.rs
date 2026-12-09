@@ -237,7 +237,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
                         .color(c.foreground),
                 )
                 .child(
-                    text("Dioxus ToastViewport: fixed inset-x-4 bottom-16 z-1000, flex-col-reverse, items-center, gap-3, w-[min(28rem,100vw-2rem)], rounded-lg, border, px-4 py-3, text-sm font-semibold leading-6")
+                    text("Toast viewport: fixed inset-x-4 bottom-16 z-1000, flex-col-reverse, items-center, gap-3, w-[min(28rem,100vw-2rem)], rounded-lg, border, px-4 py-3, text-sm font-semibold leading-6")
                         .key("hint")
                         .font(CAPTION)
                         .color(c.muted_foreground)
@@ -295,7 +295,7 @@ pub fn view_status(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Status alerts",
-        "Dioxus StatusAlert: max-w-2xl (672 pt), rounded-xl, border, px-8 py-8, gap-4, centered text; error = destructive/40 border + destructive/10 fill + destructive-foreground heading",
+        "Status alert: max-w-2xl (672 pt), rounded-xl, border, px-8 py-8, gap-4, centered text; error = destructive/40 border + destructive/10 fill + destructive-foreground heading",
         body,
     )
 }
@@ -319,7 +319,7 @@ pub fn view_skeletons(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Loading skeletons",
-        "Dioxus: animate-pulse 2 s (1 → 0.5 → 1) on bg-muted, rounded-md; persona avatar 176 round, label 160×40; app poster aspect 3/4 with 20+28 badge placeholders and a 144 icon placeholder",
+        "Pulse: 2 s (1 → 0.5 → 1) on bg-muted, rounded-md; persona avatar 176 round, label 160×40; app poster aspect 3/4 with 20+28 badge placeholders and a 144 icon placeholder",
         body,
     )
 }
@@ -448,7 +448,7 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .gap(space::S3)
                 .child(
-                    text("Spinners — Dioxus has no indeterminate progress bar; this is its indeterminate state (32 pt default, 2 pt ring, 1 s linear turn)")
+                    text("Spinners — the indeterminate progress state (32 pt default, 2 pt ring, 1 s linear turn)")
                         .key("hint")
                         .font(CAPTION)
                         .color(c.muted_foreground)
@@ -468,7 +468,7 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Progress",
-        "Dioxus Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms",
+        "Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms",
         body,
     )
 }

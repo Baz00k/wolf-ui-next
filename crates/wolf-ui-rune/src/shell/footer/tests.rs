@@ -109,7 +109,7 @@ fn focus_changes_land_every_hint_in_place_on_the_first_frame() {
 }
 
 #[test]
-fn app_card_focused_shows_the_four_dioxus_hints() {
+fn app_card_focused_shows_four_hints() {
     let mut rt = runtime(apps());
     let card = first_card(&rt);
     rt.update(|s, tx| crate::focus::focus_key(s, tx, card));
@@ -147,7 +147,7 @@ fn filter_focus_drops_the_sort_hint_and_uses_the_filter_label() {
 }
 
 #[test]
-fn header_back_focus_matches_the_dioxus_element_actions() {
+fn header_back_focus_shows_its_own_actions() {
     let mut rt = runtime(apps());
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/back"));
     settle(&mut rt);
@@ -224,7 +224,7 @@ fn dialog_swaps_the_back_hint_for_cancel_and_names_the_focused_action() {
 }
 
 #[test]
-fn pointer_and_touch_keep_the_keyboard_chips_like_dioxus() {
+fn pointer_and_touch_keep_the_keyboard_chips() {
     for mode in [InputMode::Keyboard, InputMode::Pointer, InputMode::Touch] {
         assert_eq!(glyph(mode, Kind::Navigate), "Arrows");
         assert_eq!(glyph(mode, Kind::Confirm), "Enter");
@@ -273,7 +273,7 @@ fn gamepad_families_use_their_own_button_names() {
 }
 
 #[test]
-fn bar_and_keycaps_keep_the_dioxus_pixel_geometry() {
+fn bar_and_keycaps_keep_their_fixed_geometry() {
     let rt = runtime(apps());
     let elements = rt.elements();
 
@@ -281,10 +281,7 @@ fn bar_and_keycaps_keep_the_dioxus_pixel_geometry() {
         .iter()
         .find(|e| e.key.as_deref() == Some("shell/footer"))
         .expect("footer bar");
-    assert_eq!(
-        bar.rect[3], HEIGHT,
-        "Dioxus h-14: 56 pt, not scaled by the theme"
-    );
+    assert_eq!(bar.rect[3], HEIGHT, "a 56 pt bar, not scaled by the theme");
 
     let caps: Vec<_> = elements
         .iter()
@@ -292,10 +289,10 @@ fn bar_and_keycaps_keep_the_dioxus_pixel_geometry() {
         .collect();
     assert!(!caps.is_empty(), "the footer draws keycaps");
     for cap in caps {
-        assert_eq!(cap.rect[3], KEY_HEIGHT, "Dioxus min-h-8: 32 pt tall");
+        assert_eq!(cap.rect[3], KEY_HEIGHT, "keycaps are 32 pt tall");
         assert!(
             cap.rect[2] >= KEY_HEIGHT,
-            "Dioxus min-w-8: never narrower than a square"
+            "a keycap is never narrower than a square"
         );
     }
 }

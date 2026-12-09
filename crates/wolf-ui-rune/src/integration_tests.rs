@@ -789,7 +789,7 @@ fn profiles_and_apps_are_idle_after_settling() {
     }
     assert!(
         rt.state.apps.poll_due.is_some(),
-        "the apps screen arms its periodic refresh, like the Dioxus loop"
+        "the apps screen arms its periodic refresh"
     );
     assert!(
         rt.wake_deadline().is_some(),

@@ -693,7 +693,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn dioxus_held_direction_order_is_preserved() {
+    fn held_direction_priority_is_stable() {
         let mut dpad = HeldDirections::default();
         dpad.set(Action::Up, true);
         dpad.set(Action::Down, true);

@@ -75,7 +75,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tracks_follow_the_dioxus_breakpoints() {
+    fn tracks_follow_the_breakpoints() {
         // 1920: the 1752 pt content fits four 22 rem tracks; every card reaches the cap.
         let grid = CardGrid::at(1920.0);
         assert_eq!((grid.gap, grid.pad), (space::S8, space::S5));

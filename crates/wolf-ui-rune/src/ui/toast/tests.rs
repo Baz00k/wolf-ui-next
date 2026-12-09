@@ -124,7 +124,7 @@ fn success_toast_uses_the_info_tone() {
     assert_eq!(
         toast.fill,
         crate::theme::palette().toast_card,
-        "Dioxus has no success tone; success messages use bg-card/95"
+        "success messages use the neutral card tone"
     );
 }
 

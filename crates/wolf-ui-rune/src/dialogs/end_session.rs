@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn the_confirmation_opens_on_cancel_with_the_dioxus_body_height() {
+    fn the_confirmation_opens_on_cancel_with_a_192pt_body() {
         let mut rt = runtime(state(false));
         // `focus_key` resolves against the laid-out elements on the next frame.
         rt.frame(1.0 / 60.0);
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(
             rt.state.focus.current(),
             Some(super::CANCEL_KEY),
-            "Dioxus opens End session with Cancel focused"
+            "End session opens with Cancel focused"
         );
         let elements = rt.elements();
         let cancel = elements
@@ -181,7 +181,7 @@ mod tests {
             .expect("dialog body");
         assert!(
             (body.rect[3] - 192.0).abs() < 0.5,
-            "Dioxus min-h-48 keeps the body 192 pt tall: {:?}",
+            "the body is at least 192 pt tall: {:?}",
             body.rect
         );
     }

@@ -92,7 +92,7 @@ mod tests {
     }
 
     #[test]
-    fn error_alert_matches_the_dioxus_tone_and_width() {
+    fn error_alert_tone_and_width() {
         let c = palette();
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             status_alert(

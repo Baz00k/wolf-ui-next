@@ -103,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn a_badge_can_lead_with_an_icon_like_dioxus() {
+    fn a_badge_can_lead_with_an_icon() {
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             el().size(400.0, 100.0)
                 .child(el().key("players-badge").child(badge(
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn badge_matches_the_dioxus_tones_and_metrics() {
+    fn badge_tones_and_metrics() {
         use crate::theme::radius;
         let c = palette();
         let cases = [

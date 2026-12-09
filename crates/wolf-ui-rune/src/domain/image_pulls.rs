@@ -305,14 +305,14 @@ mod tests {
     }
 
     #[test]
-    fn progress_labels_match_the_dioxus_app() {
+    fn progress_labels_describe_each_pull_phase() {
         assert_eq!(PullKind::Download.progress_label(), "Downloading");
         assert_eq!(PullKind::Update.progress_label(), "Updating");
         assert_eq!(PullKind::StartupUpdate.progress_label(), "Updating");
     }
 
     #[test]
-    fn result_messages_match_the_dioxus_app() {
+    fn result_messages_describe_each_pull_outcome() {
         let download = PullKind::Download;
         let update = PullKind::Update;
         let startup = PullKind::StartupUpdate;

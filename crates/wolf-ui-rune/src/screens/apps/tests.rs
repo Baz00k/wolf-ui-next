@@ -94,7 +94,7 @@ fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> 
 }
 
 #[test]
-fn the_grid_matches_the_dioxus_tailwind_tracks_at_1080p() {
+fn the_grid_tracks_at_1080p() {
     let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
     let ids = card_ids(&rt.state);
     let cards = ids
@@ -142,7 +142,7 @@ fn the_grid_matches_the_dioxus_tailwind_tracks_at_1080p() {
 }
 
 #[test]
-fn grid_track_sizing_follows_the_dioxus_breakpoints_and_max_width() {
+fn grid_track_sizing_follows_the_breakpoints_and_max_width() {
     let columns = |window: f32| {
         let layout = grid_layout(window);
         (layout.columns, layout.column, layout.gap)
@@ -221,7 +221,7 @@ fn boot_focuses_the_first_card() {
     assert_eq!(
         focused(&rt),
         Some(format!("{CARD_PREFIX}{}", ids[0])),
-        "the Dioxus app autofocuses the first card"
+        "the first card takes focus"
     );
 }
 
@@ -343,7 +343,7 @@ fn filter_switching_sorts_alphabetically_and_refocuses() {
 }
 
 #[test]
-fn menu_focuses_the_first_sort_filter_like_dioxus() {
+fn menu_focuses_the_first_sort_filter() {
     // Sort focuses the first filter button (Available), not the active one.
     let mut rt = runtime();
     rt.update(|s, tx| {
@@ -491,7 +491,7 @@ fn the_sort_action_from_a_focused_card_returns_to_the_top() {
 }
 
 #[test]
-fn empty_state_shows_the_dioxus_wording() {
+fn empty_state_explains_there_are_no_apps() {
     let mut s = State::default();
     s.images.fixtures = true;
     crate::dev::scenes::apps::empty(&mut s);
@@ -510,7 +510,7 @@ fn empty_state_shows_the_dioxus_wording() {
 }
 
 #[test]
-fn error_state_shows_the_dioxus_alert_and_a_focusable_retry() {
+fn error_state_shows_an_alert_and_a_focusable_retry() {
     let mut s = State::default();
     s.images.fixtures = true;
     crate::dev::scenes::apps::error(&mut s);
@@ -622,7 +622,7 @@ fn the_loading_pulse_stops_when_the_library_arrives() {
 }
 
 #[test]
-fn the_pull_bar_matches_the_dioxus_card_metrics() {
+fn the_pull_bar_fits_the_card() {
     let c = palette();
     let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::pulling);
     let elements = rt.elements();
@@ -839,7 +839,7 @@ fn a_removed_focused_card_falls_back_to_the_first_card() {
     assert_eq!(
         focused(&rt),
         Some(format!("{CARD_PREFIX}{}", ids[0])),
-        "the Dioxus focus observer focuses the first card when the focused one disappears"
+        "the first card takes focus when the focused one disappears"
     );
 }
 
@@ -873,7 +873,7 @@ fn reentering_the_profile_resets_the_filter_and_focuses_the_first_card() {
     assert_eq!(
         rt.state.apps.filter,
         AppFilter::Available,
-        "the Dioxus route remount resets the sort to Available"
+        "re-entering the screen resets the sort to Available"
     );
     assert_eq!(
         focused(&rt),

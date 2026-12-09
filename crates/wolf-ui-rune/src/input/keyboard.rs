@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn confirm_and_back_map_like_the_dioxus_app() {
+    fn confirm_and_back_keys_map_to_actions() {
         assert_eq!(map_key(&Key::Enter), Some(Action::Confirm));
         assert_eq!(map_key(&Key::Text(" ".into())), Some(Action::Confirm));
         assert_eq!(map_key(&Key::Escape), Some(Action::Back));
