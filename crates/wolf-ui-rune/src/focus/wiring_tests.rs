@@ -5,6 +5,7 @@
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::api::{Update, commit};
+use crate::audio::Sound;
 use crate::dev::fixtures;
 use crate::dialogs::Dialog;
 use crate::input::{Action, dispatch};
@@ -376,4 +377,50 @@ fn a_press_reads_the_frame_at_most_once() {
         );
         settle(&mut rt);
     }
+}
+// --- #3: Menu and Page belong to the dialog while one is open ---
+
+#[test]
+fn menu_and_page_do_nothing_behind_an_open_dialog() {
+    // 720p: the stress library scrolls.
+    let mut rt = runtime_at((1280.0, 720.0), fixture_state);
+    navigate(
+        &mut rt,
+        Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        },
+    );
+    pad(&mut rt, Action::Confirm);
+    assert!(
+        rt.state.dialogs.open.is_some(),
+        "A opened the app's actions"
+    );
+    let first = focused(&rt).expect("a dialog control has focus");
+    pad(&mut rt, Action::Down);
+    let in_dialog = focused(&rt).expect("a dialog control has focus");
+    assert_ne!(first, in_dialog, "Down moved to the second action");
+    let scroll = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(crate::screens::apps::SCROLL_KEY))
+            .map(|e| e.scrolled)
+    };
+    let scrolled = scroll(&rt);
+    rt.state.audio.take_requested();
+
+    pad(&mut rt, Action::Menu);
+    pad(&mut rt, Action::PageDown);
+    key(&mut rt, Key::PageDown);
+
+    assert_focus(&rt, &in_dialog, "Menu leaves focus in the dialog");
+    assert_eq!(
+        scroll(&rt),
+        scrolled,
+        "Page does not scroll the grid behind"
+    );
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        Vec::<Sound>::new(),
+        "nothing happened, so nothing sounds"
+    );
 }

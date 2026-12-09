@@ -58,8 +58,11 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 
 /// Menu / gamepad Y / F: the apps screen focuses its sort filter; nothing else owns a menu
-/// action.
+/// action. An open dialog owns input, and none has a menu.
 pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
+    if s.dialogs.open.is_some() {
+        return false;
+    }
     match s.screen {
         Screen::ProfileApps { .. } => apps::focus_filter(s, tx),
         Screen::Profiles | Screen::Settings => false,
@@ -67,8 +70,11 @@ pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 
 /// PageUp (-1) / PageDown (+1): the apps screen pages its grid viewport; every other screen pages
-/// the viewport nearest the focused element.
+/// the viewport nearest the focused element. An open dialog owns input, and none scrolls.
 pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
+    if s.dialogs.open.is_some() {
+        return false;
+    }
     match s.screen {
         Screen::ProfileApps { .. } => apps::page(s, tx, pages),
         Screen::Profiles | Screen::Settings => crate::focus::page(s, tx, pages),
