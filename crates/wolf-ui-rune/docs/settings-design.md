@@ -1,14 +1,12 @@
 # Settings page design
 
-The old page was a Dioxus port: a sidebar with one item ("Image Updates") next to a card of
-four tiles and an Update button. This design starts over from what someone holding a
-controller in front of a TV can actually change, and from what the server's admin allows.
+The page is one centred column of sections, built around what someone holding a controller in
+front of a TV can change and what the server's admin allows.
 
 ## Permissions
 
-Wolf UI is a drop-in replacement for the original Wolf UI, which had no settings. So settings
-are off unless the admin turns them on, one capability at a time, in the Wolf UI app's `env`
-in Wolf's `config.toml`:
+Settings are off unless the admin turns them on, one capability at a time, in the Wolf UI app's
+`env` in Wolf's `config.toml`:
 
 ```toml
 env = [ "WOLF_UI_SETTINGS=device,sounds,update,pairing" ]
@@ -27,9 +25,10 @@ env = [ "WOLF_UI_SETTINGS=device,sounds,update,pairing" ]
   focus. A player can't tell what the admin left out.
 - Parsing never fails. Names are split on commas or whitespace, case-insensitive; an unknown
   name is skipped with a warning naming the valid ones. The resulting set is logged at startup.
-- `WOLF_UI_SETTINGS_ENABLED=true` (the old single switch) means `device,sounds,update`. Pairing
-  decides who can stream from the server, so nothing turns it on except its own name. There is
-  no `all` keyword for the same reason. If `WOLF_UI_SETTINGS` is set the old switch is ignored.
+- `WOLF_UI_SETTINGS_ENABLED=true` is the legacy single switch and means `device,sounds,update`.
+  Pairing decides who can stream from the server, so nothing turns it on except its own name.
+  There is no `all` keyword for the same reason. If `WOLF_UI_SETTINGS` is set the legacy switch
+  is ignored.
 - Admin documentation lives in the crate README. The page itself never mentions env vars,
   image names or tags.
 
@@ -58,13 +57,10 @@ Wolf finds this device's client through `WOLF_SESSION_ID`. Saved settings come f
 `GET /api/v1/clients`; the settings this session is using come from the session itself.
 
 **Changes apply the next time you connect.** Wolf saves client settings to its config, but a
-running session keeps the copy it started with (`input_handler.cpp` and `create_new_joypad`
-read `session.client_settings`). The page says this once, on the row it is true for: when a
-row's saved value differs from the session's, the row's help line is replaced by "Applies the
-next time you connect". The page used to also say it in the section header on every visit;
-that line was always there, so it stopped meaning anything, and it doubled the row note. The
-note takes the help line's place, so a row never grows when it appears. It is derived from
-Wolf's data, not a local flag, so it is also right after a `config.toml` edit or a restart.
+running session keeps the copy it started with. When a row's saved value differs from the
+session's, its help line is replaced by "Applies the next time you connect". The note takes the
+help line's place, so a row never grows when it appears. It is derived from Wolf's data, not a
+local flag, so it is also right after a `config.toml` edit or a restart.
 
 ### Pairing
 
@@ -74,7 +70,7 @@ Moonlight on a new device asks Wolf to pair and shows a 4-digit PIN. Wolf lists 
 1. The section lists the waiting clients by IP, each with an "Enter PIN" action. With none it
    shows one row, "No devices waiting", with the one hint a player needs ("In Moonlight on the
    new device, pick this server to get a PIN.") and a "Check again" action.
-2. A opens the shared PIN dialog with the digits shown, not masked: the PIN is on another
+2. Confirm opens the shared PIN dialog with the digits shown, not masked: the PIN is on another
    screen in the room, and seeing it is how you catch a typo. Pair is disabled until four
    digits are in; a fifth is ignored.
 3. Pair sends the PIN. Wolf answers as soon as it has passed the PIN on, before the handshake
@@ -91,13 +87,13 @@ Moonlight on a new device asks Wolf to pair and shows a 4-digit PIN. Wolf lists 
 
 No polling while idle. The list loads when the page opens, after each attempt, on "Check
 again", and when Wolf's event stream reports `wolf::core::events::PairSignal` while the
-settings page is open. That stream is the profiles screen's lobby listener, which keeps running
-under settings (settings is only reachable from profiles), so pairing adds no connection.
+settings page is open. One process-wide event listener runs for the whole app, so pairing adds
+no connection.
 
 ### Considered and dropped
 
 - **Stream summary** (resolution, refresh, audio, client IP). Nothing on it can be changed and
-  no player needs it to pick a controller type. Removed with its code.
+  no player needs it to pick a controller type.
 - **Automatic updates note** ("Automatic updates are off (WOLF_UI_AUTOUPDATE)") and the image
   reference under the update row. Admin facts; they are in the README and the logs.
 - **Motion controller override.** Depends on motion routing in Wolf that hasn't landed.
@@ -149,16 +145,17 @@ the title on the column's left edge (`settings::column_left`), so the page reads
                │ Wolf UI                        [ Check for updates ] │
                └──────────────────────────────────────────────────────┘
 
- (footer)                                  ↕ Navigate   Ⓑ Back   Ⓐ Change
+ (footer)                          Arrows Navigate   Esc Back   Enter Change
 ```
 
-- Column: capped at 1040 pt at 1080p (`ui::list::column_max_width`), centred, never closer than
-  48 pt to the window edge (24 pt below `sm`). On a phone-sized window rows go full width.
-  Sizes are designed at 1920×1080; resolution scaling is owned by the app-wide scaling work.
+- Column: capped at 1040 pt from `sm` up (`ui::list::column_max_width`), centred, never closer
+  than 48 pt to the window edge (24 pt below `sm`). On a phone-sized window rows go full width.
+  Sizes are design points on the 1920×1080 canvas; `theme::ui_scale` keeps their share of the
+  screen at every resolution.
 - Sections: a 14 pt uppercase muted heading, then a card of rows with hairline dividers. No
   section captions: each row says what it is.
-- Rows: at least 88 pt, a 20 pt semibold title, the trailing element on the title's line, and
-  one muted line under it at most.
+- Rows: 80 pt below `sm`, 88 pt from `sm` up, a 20 pt semibold title, the trailing element on the
+  title's line, and one muted line under it at most.
 - Trailing elements: a value and chevron for choice rows; a switch plus "On"/"Off" for toggles;
   a button-shaped label for action rows ("Check for updates", "Enter PIN", "Try again") so a
   row whose point is pressing looks pressable; a status word ("Up to date") when the answer is
@@ -196,8 +193,9 @@ Strictly one column, top to bottom, over the granted sections only: device rows,
 sounds, pairing rows, Wolf UI.
 
 - **Entering from the cog** focuses the first row that can act, every visit: Controller type,
-  else Interface sounds, else the first pairing row, else the update row. When nothing granted
-  is ready yet, the shared fallback applies; a late load never steals focus.
+  else Interface sounds, else the first pairing row, else the update row. While none of the
+  granted sections can act yet, the screen's first candidate stands in; when the data lands, the
+  entry row takes over.
 - **Up** from the first row goes to the header Back button. **Down** from Back lands on the
   first row: Back sits on the column's edge, so the first row is straight below it. (With a
   centred column and a left-aligned header, the geometric search picked a lower row inside its
