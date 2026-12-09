@@ -209,7 +209,7 @@ fn screen_change_restores_the_remembered_card() {
     focus_on(&mut rt, "grid/card-6");
 
     rt.update(|s, tx| {
-        s.screen = Screen::SettingsImageUpdates;
+        s.screen = Screen::Settings;
         on_screen_changed(s, tx);
     });
     settle(&mut rt);
@@ -396,5 +396,42 @@ fn styled_current_key_follows_focus_and_not_the_stale_snapshot() {
         rt.state.focus.current(),
         Some("dialog/keep"),
         "the view styles the same key Rune focused, not the previous frame's"
+    );
+}
+
+/// A small control above a column of full-width rows: Down lands on the first row and Up from
+/// any row in its span reaches the control, even though the rows' centres are far to the side.
+/// Centre-only geometry sent Down from the settings header Back button to the second row.
+#[test]
+fn wide_rows_under_a_small_control_are_straight_ahead() {
+    let item = |key: &str, rect: [f32; 4]| super::FocusItem {
+        key: key.to_owned(),
+        rect,
+        inert: false,
+        scroll: None,
+        label: None,
+    };
+    let items = [
+        item("back", [48.0, 40.0, 64.0, 64.0]),
+        item("row-1", [56.0, 232.0, 1024.0, 88.0]),
+        item("row-2", [56.0, 321.0, 1024.0, 88.0]),
+        item("row-3", [56.0, 410.0, 1024.0, 88.0]),
+    ];
+    assert_eq!(
+        super::nearest(&items, "back", NavDirection::Down, false),
+        Some("row-1")
+    );
+    assert_eq!(
+        super::nearest(&items, "row-1", NavDirection::Up, false),
+        Some("back")
+    );
+    assert_eq!(
+        super::nearest(&items, "row-2", NavDirection::Down, false),
+        Some("row-3")
+    );
+    assert_eq!(
+        super::nearest(&items, "row-3", NavDirection::Down, false),
+        None,
+        "no wrap at the edge"
     );
 }
