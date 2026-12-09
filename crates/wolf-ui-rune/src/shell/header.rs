@@ -7,6 +7,11 @@
 //!
 //! The titles are top-aligned (profiles) or centred in the 64 pt row, and their line height is 1
 //! so the ink sits at the top of its box.
+//!
+//! Below `sm` the header tightens its side padding and gaps, the profiles title drops to the
+//! section size, and the apps filter wraps onto its own row under the Back / title / End session
+//! row. Titles always truncate, so a narrow window ellipsizes the heading instead of pushing the
+//! controls off the right edge.
 
 use rune::{Cx, El, el, row, text};
 
@@ -21,14 +26,26 @@ use super::session;
 /// Header icon button: a 64 pt square, the header row's height. Never scaled.
 const CONTROL: f32 = 64.0;
 
+/// The apps filter pill: 4 pt padding around a 48 pt button row.
+const FILTER: f32 = 56.0;
+
 /// Height of the header for a screen.
 ///
-/// Width matters because the padding and the profiles title ramp with the breakpoints.
+/// Width matters because the padding and the profiles title ramp with the breakpoints, and below
+/// `sm` the apps filter gets a second row.
 pub fn height(screen: &Screen, width: f32) -> f32 {
     let pad_top = pad_top(screen, width);
     match screen {
-        Screen::Profiles => pad_top + type_::profile_page_title(width).size,
-        Screen::ProfileApps { .. } => pad_top + CONTROL,
+        Screen::Profiles => pad_top + profile_title(width).size,
+        Screen::ProfileApps { .. } => {
+            pad_top
+                + CONTROL
+                + if filter_wraps(screen, width) {
+                    gap(screen, width) + FILTER
+                } else {
+                    0.0
+                }
+        }
         Screen::Settings => pad_top + CONTROL + 24.0,
     }
 }
@@ -41,18 +58,46 @@ fn pad_top(screen: &Screen, width: f32) -> f32 {
     }
 }
 
+/// Side padding: 16 → 64 pt on profiles, 16 → 48 pt on apps. The settings header follows the
+/// edge of the centred settings column.
+fn pad(screen: &Screen, width: f32) -> f32 {
+    match screen {
+        Screen::Profiles => bp::at(width, 16.0, 64.0, 64.0, 64.0),
+        Screen::ProfileApps { .. } => bp::at(width, 16.0, 48.0, 48.0, 48.0),
+        Screen::Settings => crate::screens::settings::column_left(width),
+    }
+}
+
+/// 8 pt below `sm` so the narrow header gives its controls more room; 16 pt from `sm` up.
+fn gap(screen: &Screen, width: f32) -> f32 {
+    match screen {
+        Screen::Profiles | Screen::ProfileApps { .. } => bp::at(width, 8.0, 16.0, 16.0, 16.0),
+        Screen::Settings => bp::at(width, 12.0, 16.0, 16.0, 16.0),
+    }
+}
+
+/// The profiles heading. Below `sm` it uses the section size, so a phone can still show most of
+/// "Who's playing?" instead of ellipsizing nearly all of it.
+fn profile_title(width: f32) -> rune::TextStyle {
+    if bp::sm(width) {
+        type_::profile_page_title(width)
+    } else {
+        type_::section_page_title(width)
+    }
+}
+
+/// Whether the apps filter needs its own row below the title. On a narrow canvas the Back
+/// button, title, filter and End session cannot share one row without pushing a control off
+/// screen.
+fn filter_wraps(screen: &Screen, width: f32) -> bool {
+    matches!(screen, Screen::ProfileApps { .. }) && !bp::sm(width)
+}
+
 /// The header for the current screen.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let width = cx.window_size().0;
-    // Side padding: 24 → 64 pt on profiles, 24 → 48 pt on apps.
-    let pad = match &s.screen {
-        Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0),
-        Screen::ProfileApps { .. } => bp::at(width, 24.0, 48.0, 48.0, 48.0),
-        // On the edge of the centred settings column (48 pt where the column is full width).
-        Screen::Settings => crate::screens::settings::column_left(width),
-    };
-    // 12 pt, then 16 pt from the first breakpoint.
-    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0);
+    let pad = pad(&s.screen, width);
+    let gap = gap(&s.screen, width);
     let c = palette();
 
     match &s.screen {
@@ -73,8 +118,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(
                     text("Who's playing?")
                         .key("shell/title")
-                        .font(type_::profile_page_title(width))
-                        .color(c.foreground),
+                        .font(profile_title(width))
+                        .color(c.foreground)
+                        .truncate(),
                 )
                 .child(
                     row()
@@ -85,27 +131,51 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .child(session::control(s, width)),
                 )
         }
-        Screen::ProfileApps { .. } => row()
-            .key("shell/header/row")
-            .w_full()
-            .h_full()
-            .px(pad)
-            .pt(pad_top(&s.screen, width))
-            .items_center()
-            .gap(gap)
-            .child(back_button(width))
-            .child(
-                text("Applications")
-                    .key("shell/title")
-                    .font(type_::section_page_title(width))
-                    .color(c.foreground),
-            )
-            .child(el().key("shell/header/spacer").grow(1.0))
+        Screen::ProfileApps { .. } => {
             // The Available / A-Z segment lives in the header beside the session control. The
             // body below is only the grid, so the title is never drawn twice and the grid gets
-            // the whole body height.
-            .child(crate::screens::apps::filter_control(s))
-            .child(session::control(s, width)),
+            // the whole body height. Below `sm` the filter wraps under the title row.
+            let top = row()
+                .w_full()
+                .px(pad)
+                .items_center()
+                .gap(gap)
+                .child(back_button(width))
+                .child(
+                    text("Applications")
+                        .key("shell/title")
+                        .font(type_::section_page_title(width))
+                        .color(c.foreground)
+                        .truncate(),
+                )
+                .child(el().key("shell/header/spacer").grow(1.0));
+            if filter_wraps(&s.screen, width) {
+                let top = top
+                    .key("shell/header/top")
+                    .child(session::control(s, width));
+                rune::col()
+                    .key("shell/header/row")
+                    .w_full()
+                    .h_full()
+                    .px(pad)
+                    .pt(pad_top(&s.screen, width))
+                    .gap(gap)
+                    .child(top)
+                    .child(
+                        row()
+                            .key("shell/header/filter")
+                            .w_full()
+                            .justify_end()
+                            .child(crate::screens::apps::filter_control(s)),
+                    )
+            } else {
+                top.key("shell/header/row")
+                    .h_full()
+                    .pt(pad_top(&s.screen, width))
+                    .child(crate::screens::apps::filter_control(s))
+                    .child(session::control(s, width))
+            }
+        }
         Screen::Settings => row()
             .key("shell/header/row")
             .w_full()
@@ -182,9 +252,112 @@ mod tests {
     use rune::{Cx, El, Env, Runtime};
 
     use super::*;
+    use crate::dev::fixtures;
 
     fn view(s: &State, cx: &mut Cx<State>) -> El {
         super::view(s, cx)
+    }
+
+    fn profiles_state() -> State {
+        let mut s = State::default();
+        fixtures::fill(&mut s);
+        s.screen = Screen::Profiles;
+        s
+    }
+
+    fn apps_state() -> State {
+        let mut s = State::default();
+        fixtures::fill(&mut s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_owned(),
+        };
+        s
+    }
+
+    fn runtime_at(state: State, size: (f32, f32)) -> Runtime<State> {
+        let mut rt = Runtime::new(state, crate::root_view, size, Env::new(true, 1.0));
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        rt
+    }
+
+    /// Every header control puts its whole layout rect inside the window.
+    fn assert_controls_on_screen(rt: &Runtime<State>, size: (f32, f32), keys: &[&str]) {
+        for key in keys {
+            let element = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{key}: header control missing"));
+            let [x, y, w, h] = element.rect;
+            assert!(
+                x >= -0.5 && x + w <= size.0 + 0.5,
+                "{key}: horizontally off screen at {}x{}: rect {:?}",
+                size.0,
+                size.1,
+                element.rect
+            );
+            assert!(
+                y >= -0.5 && y + h <= size.1 + 0.5,
+                "{key}: vertically off screen at {}x{}: rect {:?}",
+                size.0,
+                size.1,
+                element.rect
+            );
+            assert!(w > 0.0 && h > 0.0, "{key}: collapsed to {:?}", element.rect);
+        }
+    }
+
+    #[test]
+    fn profiles_header_controls_stay_on_screen_on_a_portrait_phone() {
+        let size = (412.0, 915.0);
+        let rt = runtime_at(profiles_state(), size);
+        assert_controls_on_screen(
+            &rt,
+            size,
+            &["shell/settings", "shell/title", "shell/session"],
+        );
+    }
+
+    #[test]
+    fn apps_header_controls_stay_on_screen_on_a_portrait_phone() {
+        let size = (412.0, 915.0);
+        let rt = runtime_at(apps_state(), size);
+        assert_controls_on_screen(
+            &rt,
+            size,
+            &[
+                "shell/back",
+                "shell/title",
+                "apps/filter/available",
+                "apps/filter/alphabetical",
+                "shell/session",
+            ],
+        );
+    }
+
+    #[test]
+    fn headers_keep_their_tv_layout_at_1080p() {
+        let size = (1920.0, 1080.0);
+        let profiles = runtime_at(profiles_state(), size);
+        assert_controls_on_screen(
+            &profiles,
+            size,
+            &["shell/settings", "shell/title", "shell/session"],
+        );
+        let apps = runtime_at(apps_state(), size);
+        assert_controls_on_screen(
+            &apps,
+            size,
+            &[
+                "shell/back",
+                "shell/title",
+                "apps/filter/available",
+                "apps/filter/alphabetical",
+                "shell/session",
+            ],
+        );
     }
 
     #[test]
