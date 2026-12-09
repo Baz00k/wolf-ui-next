@@ -1,20 +1,12 @@
 //! The top bar: Back, the screen title, the settings entry and the End session control.
 //!
-//! Port of the header parts of `crates/wolf-ui/src/views/app_layout.rs`,
-//! `crates/wolf-ui/src/views/profiles/index.rs` (`ProfilesHeader`),
-//! `crates/wolf-ui/src/components/profile_apps.rs` (`AppsHeader`),
-//! `crates/wolf-ui/src/views/settings/layout.rs` (`SettingsLayout`),
-//! `crates/wolf-ui/src/components/back_button.rs` and
-//! `crates/wolf-ui/src/components/session_controls.rs` (icon buttons only — the dialog lives in
-//! [`super::session`]).
+//! Header heights at 1920×1080:
+//! - profiles: 48 pt top padding + the 72 pt title line box = 120;
+//! - apps: 40 pt top padding + the 64 pt icon-button row = 104;
+//! - settings: 40 pt + 64 pt row + 24 pt header bottom padding = 128.
 //!
-//! Sizes come straight from the Dioxus classes at 1920×1080:
-//! - profiles: `pt-12` (48) + the `text-7xl` line box (72) = 120;
-//! - apps: `pt-10` (40) + the 64 pt icon-button row = 104 (`pt-6` stays in the apps body);
-//! - settings: `pt-10` (40) + 64 pt row + header `pb-6` (24) = 128.
-//!
-//! The titles are top-aligned (profiles `items-start`) or centred in the 64 pt row, and their
-//! line height matches the Dioxus `line-height: 1` so the ink lands where the browser puts it.
+//! The titles are top-aligned (profiles) or centred in the 64 pt row, and their line height is 1
+//! so the ink sits at the top of its box.
 
 use rune::{Cx, El, el, row, text};
 
@@ -26,12 +18,12 @@ use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::session;
 
-/// Dioxus `ButtonSize::IconLg`: a 64 pt square (the header row's height). Never scaled.
+/// Header icon button: a 64 pt square, the header row's height. Never scaled.
 const CONTROL: f32 = 64.0;
 
 /// Height of the header for a screen.
 ///
-/// Width matters because the padding and the profiles title ramp at `sm:`/`md:`.
+/// Width matters because the padding and the profiles title ramp with the breakpoints.
 pub fn height(screen: &Screen, width: f32) -> f32 {
     let pad_top = pad_top(screen, width);
     match screen {
@@ -41,7 +33,7 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
     }
 }
 
-/// Dioxus profiles `pt-8 sm:pt-12`; apps/settings `pt-6 sm:pt-10`.
+/// Top padding: 32 → 48 pt on profiles, 24 → 40 pt elsewhere.
 fn pad_top(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0),
@@ -52,14 +44,15 @@ fn pad_top(screen: &Screen, width: f32) -> f32 {
 /// The header for the current screen.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let width = cx.window_size().0;
-    // Dioxus profiles page is `px-6 sm:px-16`; apps and settings are `px-6 sm:px-12`.
+    // Side padding: 24 → 64 pt on profiles, 24 → 48 pt on apps.
     let pad = match &s.screen {
         Screen::Profiles => bp::at(width, 24.0, 64.0, 64.0, 64.0),
         Screen::ProfileApps { .. } => bp::at(width, 24.0, 48.0, 48.0, 48.0),
         // On the edge of the centred settings column (48 pt where the column is full width).
         Screen::Settings => crate::screens::settings::column_left(width),
     };
-    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
+    // 12 pt, then 16 pt from the first breakpoint.
+    let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0);
     let c = palette();
 
     match &s.screen {
@@ -108,9 +101,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .color(c.foreground),
             )
             .child(el().key("shell/header/spacer").grow(1.0))
-            // Dioxus keeps the Available / A-Z segment in the apps page header, beside the
-            // session control. The body below it is only the grid, so "Applications" is never
-            // drawn twice and the grid gets the whole body height.
+            // The Available / A-Z segment lives in the header beside the session control. The
+            // body below is only the grid, so the title is never drawn twice and the grid gets
+            // the whole body height.
             .child(crate::screens::apps::filter_control(s))
             .child(session::control(s, width)),
         Screen::Settings => row()
@@ -132,9 +125,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
-/// The shared header control: Dioxus `Button { variant: Outline, size: IconLg }` — a 64 pt
-/// rounded square with a `border-input` hairline. It is the shared [`crate::ui::Button`], so the
-/// header looks, focuses and hovers exactly like every other button.
+/// The shared header control: a 64 pt rounded square with a hairline border, so the header looks,
+/// focuses and hovers exactly like every other button.
 pub(super) fn icon_button(
     key: &'static str,
     label: &'static str,
@@ -153,9 +145,8 @@ pub(super) fn icon_button(
         .on_press_tx(on_press)
 }
 
-/// `HiArrowLeft` in the Dioxus header: the outline-styled icon button that goes back one level.
-///
-/// Dioxus sizes it `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
+/// The back button: an outline-styled icon button that goes back one level, with a 28 → 32 pt
+/// arrow inside the 64 pt button.
 fn back_button(width: f32) -> El {
     let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(
@@ -170,9 +161,8 @@ fn back_button(width: f32) -> El {
     )
 }
 
-/// `HiCog` in the Dioxus header: the app-level settings entry on the profiles screen.
-///
-/// Dioxus sizes the icon `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
+/// The app-level settings entry on the profiles screen: a cog 28 → 32 pt wide inside the 64 pt
+/// button.
 fn settings_button(width: f32) -> El {
     let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(

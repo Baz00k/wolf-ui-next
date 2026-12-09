@@ -1,26 +1,24 @@
 //! The bottom action-hint bar: what Navigate / Back / Sort / Confirm do right now, with glyphs
 //! that match the device the user last touched.
 //!
-//! Port of `crates/wolf-ui/src/components/action_footer.rs` and the keyboard/gamepad label maps in
-//! `crates/wolf-ui/src/input/`. The browser resolves hints from DOM attributes:
+//! The hint list is derived from [`State`], one scope per source:
 //!
-//! * the root scope always promises `Navigate`, plus `Cancel "Back"` once history exists;
+//! * the root scope always offers `Navigate`, plus `Cancel "Back"` once history exists;
 //! * the apps grid scope adds `Menu "Sort"`;
-//! * an open dialog's scope promises `Cancel "Cancel"`;
-//! * the focused control promises `Accept` with its own action label.
+//! * an open dialog's scope offers `Cancel "Cancel"`;
+//! * the focused control offers `Accept` with its own action label, the Confirm verb it declared
+//!   through [`crate::ui::interactive::Confirm`] (captured by [`crate::focus`] with every element
+//!   snapshot).
 //!
-//! Here the same list is derived from `State`: the Confirm verb the focused control declared
-//! ([`crate::ui::interactive::Confirm`], captured by [`crate::focus`] with every element snapshot)
-//! replaces the `data-actions` attribute, and the scopes above are the screen/state checks in
-//! [`hints`]. Nothing polls.
+//! Nothing polls.
 //!
-//! Geometry is **not** scaled per breakpoint: the Dioxus footer is a fixed 56 pt bar
-//! with 32 pt keycaps and 14 pt mono labels at every window size, and 1:1 fidelity is the point.
-//! Those are design points: the global UI scale ([`crate::theme::ui_scale`]) draws them at 2×
-//! the pixels on a 4K stream, so the bar keeps its share of the screen.
-//! The hints are informational; in Dioxus the bar is `pointer-events-none`, so touch and pointer
-//! users go back through the header button, and every input mode keeps the same chip labels
-//! (a mouse and a touch screen both count as `MouseKeyboard` there).
+//! Geometry is fixed, not scaled per breakpoint: a 56 pt bar with 32 pt keycaps and 14 pt mono
+//! labels at every window size. Those are design points, so the global UI scale
+//! ([`crate::theme::ui_scale`]) draws them at 2× the pixels on a 4K stream and the bar keeps its
+//! share of the screen.
+//!
+//! The hints are informational and take no pointer input, so touch and pointer users go back
+//! through the header button. A mouse and a touch screen both show the keyboard chips.
 
 use rune::{Cx, El, Shadow, TextStyle, el, row, text};
 
@@ -28,14 +26,14 @@ use crate::input::{GamepadFamily, InputMode, input_mode};
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
 
-/// Dioxus `h-14`.
+/// Bar height: 56 pt at every window size.
 const HEIGHT: f32 = 56.0;
-/// Dioxus `min-h-8`.
+/// Keycap minimum height and width: 32 pt.
 const KEY_HEIGHT: f32 = 32.0;
-/// Dioxus `px-2.5` (10 pt each side). The extra 1 pt is the border: the browser draws it
-/// outside the padding box, while Rune's border paints inside the element's box.
+/// Horizontal keycap padding: 10 pt plus the 1 pt border, which Rune paints inside the element's
+/// box.
 const KEY_PAD: f32 = 11.0;
-/// Dioxus `text-sm font-bold` in a monospace family.
+/// Keycap label: 14 pt bold monospace.
 const KEY_FONT: TextStyle = TextStyle::new(14.0, 700.0).lh(14.0).mono();
 
 /// What a footer entry does, so the glyph follows the input source.
@@ -67,18 +65,16 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
         .justify_end()
         .px(space::S8)
         .gap(space::S6)
-        // The hints are right-aligned, so a label change or a hint appearing/disappearing
-        // re-lays out every hint to its left. Rune animates layout by default, which slid the
-        // whole bar in peripheral vision on every focus move. Land this bar's layout at once:
-        // hints take their final places on the frame they change. Delete this line to bring the
-        // slide back.
+        // Right-aligned hints, so a label change re-lays out every hint to its left. Rune
+        // animates layout by default, which slid the whole bar sideways on every focus move;
+        // land this bar's layout at once so hints take their final places on the frame they
+        // change.
         .instant_changes()
-        // Dioxus `border-t border-border/30`: 1 px of 15 % white at 30 %.
+        // A hairline rule above the card fill.
         .border_sides([1.0, 0.0, 0.0, 0.0], c.border.alpha(0.15 * 0.3))
-        // Dioxus `bg-card/90`.
         .fill(c.card.alpha(0.9))
-        // Dioxus `z-500`: the footer paints over the dialog scrim (`z-100`) and under toasts
-        // (`z-1000`), so its hints stay readable while a dialog is open.
+        // Above the dialog scrim and below toasts, so the hints stay readable while a dialog is
+        // open.
         .paint_order(500);
 
     for hint in hints(s) {
@@ -87,9 +83,9 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
     bar
 }
 
-/// The hint list, in the order the Dioxus footer collects it: root scope, focused scope, then the
-/// focused control. A hint keyed by action replaces an earlier one in place (`Cancel` takes the
-/// `Back` slot while a dialog is open), which is why the order below is root → dialog → accept.
+/// The hint list in display order: root scope, dialog scope, then the focused control. A hint
+/// keyed by action replaces an earlier one in place (`Cancel` takes the `Back` slot while a
+/// dialog is open), which is why the order below is root → dialog → accept.
 fn hints(s: &State) -> Vec<Hint> {
     let modal = s.dialogs.open.is_some();
     let mut hints = Vec::with_capacity(4);
@@ -100,7 +96,7 @@ fn hints(s: &State) -> Vec<Hint> {
         label: "Navigate".to_owned(),
     });
     if modal {
-        // Every Dioxus dialog scope promises `Cancel "Cancel"`.
+        // An open dialog offers `Cancel "Cancel"`.
         hints.push(Hint {
             key: "shell/footer/back",
             kind: Kind::Cancel,
@@ -114,8 +110,8 @@ fn hints(s: &State) -> Vec<Hint> {
         });
     }
     if !modal && crate::screens::apps::sort_in_scope(s) {
-        // `apps.rs` puts `data-scope-actions` on the grid section only: the filter buttons and
-        // header controls live in the top-bar scope and show no Sort hint.
+        // Sort applies to the app grid only: the filter buttons and header controls live in the
+        // top-bar scope and show no Sort hint.
         hints.push(Hint {
             key: "shell/footer/sort",
             kind: Kind::Menu,
@@ -143,14 +139,12 @@ fn hint_el(hint: Hint, mode: InputMode) -> El {
         .child(
             text(hint.label)
                 .key("label")
-                // Dioxus `text-base font-medium leading-none text-muted-foreground`.
                 .font(type_::BUTTON)
                 .color(c.muted_foreground),
         )
 }
 
-/// Dioxus `kbd`: 32 pt tall, 10 pt side padding, 1 px border at 80 % of the border token, card
-/// fill, a 14 pt bold uppercase monospace label and a 1 px inset highlight at the bottom.
+/// A keycap: 32 pt tall, card fill, hairline border and a 1 px inset highlight along the bottom.
 fn keycap(label: &'static str) -> El {
     let c = palette();
 
@@ -179,8 +173,8 @@ fn keycap(label: &'static str) -> El {
         )
 }
 
-/// Dioxus glyph labels per source. Pointer and touch use the keyboard labels: the browser treats
-/// both as `MouseKeyboard`, and a touch screen has no buttons to name.
+/// Chip labels per input source. Pointer and touch use the keyboard labels: a touch screen has no
+/// buttons to name.
 fn glyph(mode: InputMode, kind: Kind) -> &'static str {
     match mode {
         InputMode::Keyboard | InputMode::Pointer | InputMode::Touch => keyboard_label(kind),

@@ -1,17 +1,12 @@
 //! The app frame every screen lives in: header (back / title / settings / end session), the
-//! bottom action-hint footer and safe-area padding. OWNER: shell agent.
-//!
-//! Ported from `crates/wolf-ui/src/views/app_layout.rs`,
-//! `crates/wolf-ui/src/views/settings/layout.rs` (header only),
-//! `crates/wolf-ui/src/components/{back_button,action_footer,session_controls}.rs` and the
-//! keyboard part of `crates/wolf-ui/src/input/`.
+//! bottom action-hint footer and safe-area padding.
 //!
 //! # Layout order (and focus order)
 //!
 //! The header is painted as an absolute layer **after** the body in tree order. Visually it is
 //! the top bar; for spatial focus it comes after the screen content, so the first focusable on a
-//! freshly opened screen is its first card/button (the Dioxus app autofocuses the same thing),
-//! not the header chrome. Arrow-Up from the first row still reaches the header.
+//! freshly opened screen is its first card/button rather than the header chrome. Arrow-Up from
+//! the first row still reaches the header.
 
 pub mod footer;
 pub mod header;
@@ -26,9 +21,9 @@ pub fn can_go_back(s: &State) -> bool {
     s.dialogs.open.is_some() || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
 }
 
-/// The app frame around a routed screen body: black background, safe-area insets, header,
-/// footer. `overlays` (the open dialog) stack between the body and the footer,
-/// matching the Dioxus z-order (dialog `z-100`, footer `z-500`).
+/// The app frame around a routed screen body: black background, safe-area insets, header and
+/// footer. `overlays` (the open dialog) stack above the body and header, and under the footer's
+/// paint order.
 pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
     // Every routed view commit is built through here.
     s.focus.committing();
@@ -72,8 +67,8 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
         .pl(safe[3])
         .child(content);
 
-    // Painted above the body, after it in tree/focus order, but below dialogs so the scrim dims
-    // it exactly like the Dioxus header inside the screen content.
+    // Painted above the body, after it in tree/focus order, but below dialogs so a scrim dims it
+    // too.
     let header = header::view(s, cx)
         .key("shell/header")
         .absolute(0.0, 0.0)

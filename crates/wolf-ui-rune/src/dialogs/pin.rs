@@ -1,13 +1,10 @@
-//! The PIN keypad, its masked display and its keyboard entry, shared by every PIN step
-//! (`crates/wolf-ui/src/components/pin_dialog.rs` + `primitives/numpad.rs`).
+//! The PIN keypad, its masked display and its keyboard entry, shared by every PIN step.
 //!
 //! Keys are `<prefix>-1` … `<prefix>-0`, `<prefix>-backspace`, `<prefix>-clear`. One dialog is
 //! open at a time, so the prefix is a constant and tests/scenes can target digits by key.
 //!
-//! Dioxus (`PinInputDialog`) renders a `max-w-md` card whose `CardContent` holds the dot display
-//! and the numpad, and whose footer is a two-column grid: the Ghost Cancel with its X glyph and
-//! the primary submit with a check glyph. The dialog does not auto-submit at eight digits; a
-//! wrong PIN is reported by the caller as a toast (Dioxus has no inline error slot).
+//! The display is masked dots plus a digit count, and entry does not auto-submit at eight digits.
+//! A wrong PIN is reported by the caller as a toast: the dialog has no inline error slot.
 
 use rune::{Color, El, Key, KeyEvent, Tx, col, row, text, tok::TextStyle};
 
@@ -19,7 +16,7 @@ use crate::ui::dialog::{DialogShell, WIDTH_MD, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, numpad};
 
-/// Dioxus `MAX_PIN_DIGITS`.
+/// Longest PIN the keypad accepts (profiles and co-op lobbies; pairing uses four digits).
 pub const MAX_PIN_DIGITS: usize = 8;
 pub const PREFIX: &str = "dialog-pin";
 
@@ -87,7 +84,7 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
 }
 
-/// Masked dots for `len` digits and the digit count (Dioxus `PinDisplay`).
+/// Masked dots for `len` digits and the digit count.
 pub(super) fn body(len: usize) -> El {
     body_with(display(len))
 }
@@ -157,8 +154,8 @@ fn display(len: usize) -> El {
         )
 }
 
-/// The PIN modal: the shared dialog shell at `max-w-md` with [`on_key`] on its panel, so digits
-/// typed on a keyboard land wherever focus is inside the keypad. Back steps out through
+/// The PIN modal: the dialog shell at medium width with [`on_key`] on its panel, so digits typed
+/// on a keyboard land wherever focus is inside the keypad. Back steps out through
 /// [`super::back`] like every dialog.
 pub(super) fn pin_dialog(title: &str, description: impl Into<String>, body: El, footer: El) -> El {
     DialogShell::new("dialog", title, body)
@@ -170,7 +167,7 @@ pub(super) fn pin_dialog(title: &str, description: impl Into<String>, body: El, 
 }
 
 /// Cancel / submit pair. Cancel is the muted Ghost button with its X glyph; submit is primary
-/// with the check glyph and stays disabled until a digit is entered, as in Dioxus.
+/// with the check glyph and stays disabled until a digit is entered.
 pub(super) fn buttons(
     digits: &[i64],
     submit_label: &str,

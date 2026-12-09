@@ -1,11 +1,10 @@
 //! App action dialog: Start / Start Co-op / Connect / Stop / Check for Update / Download.
 //!
-//! Port of `crates/wolf-ui/src/components/app_action_dialog.rs`. The co-op PIN question and the
-//! keypad replace the action list inside the same modal (Dioxus's `PinPrompt` signal).
+//! The co-op PIN question and the keypad replace the action list inside the same modal.
 //!
-//! Matching Dioxus means the card is just title + "Select action" + one row per action + Cancel:
-//! no cover, badge or runner line (the Dioxus `AppActionDialog` has none). A running action shows
-//! its row's spinner, disables every other row and holds the menu open until Wolf answers.
+//! The card is just title + "Select action" + one row per action + Cancel: no cover, badge or
+//! runner line. A running action shows its row's spinner, disables every other row and holds the
+//! menu open until Wolf answers.
 
 use rune::{El, Tx, col, row, text, tok::TextStyle};
 
@@ -23,7 +22,7 @@ use crate::ui::interactive::Confirm;
 /// "No PIN": where "Protect lobby?" opens, and where its keypad backs out to.
 const PROTECT_NO: &str = "dialog/protect/no";
 
-/// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
+/// The "Protect lobby?" copy: 16 pt medium with a 28 pt line height.
 const PROTECT_BODY: TextStyle = TextStyle::new(16.0, 500.0).lh(28.0);
 
 pub(super) fn view(s: &State, profile_id: &str, app_id: &str, step: &AppStep) -> El {
@@ -110,8 +109,8 @@ fn run(s: &mut State, tx: &mut Tx, action: AppAction, pin: Option<Vec<i64>>) {
     };
     set_step(s, AppStep::Actions);
     crate::domain::run_app_action(s, profile_id, card, action, pin);
-    // A pull runs in the background and dismisses the menu at once (Dioxus does the same); a
-    // lobby request keeps the dialog open with its busy row until Wolf answers.
+    // A pull runs in the background and dismisses the menu at once; a lobby request keeps the
+    // dialog open with its busy row until Wolf answers.
     if action.is_pull() {
         close(s, tx);
     }
@@ -193,7 +192,6 @@ pub(super) fn step_back(s: &mut State, tx: &mut Tx) -> bool {
     };
     match step {
         AppStep::Actions => false,
-        // Dioxus returns a `StartCoop` keypad to its `PinPrompt::ProtectCoop` question.
         AppStep::CoopPin(_) => {
             *step = AppStep::ProtectCoop;
             crate::focus::request(s, tx, PROTECT_NO);
@@ -253,7 +251,7 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
-    // Dioxus `text-emerald-400`, `text-blue-400`, `text-red-400`, `text-yellow-300`.
+    // Green for play, blue for co-op, red for stop, amber for updates.
     let c = palette();
     let (mark, color) = match action {
         AppAction::Start | AppAction::Connect => (Icon::Play, c.success_dot),

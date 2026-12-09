@@ -1,9 +1,9 @@
 //! Lobby action dialog: join (with the lobby PIN) or stop (with the lobby PIN or the owner's
-//! profile PIN). Port of `crates/wolf-ui/src/components/lobby_action_dialog.rs`.
+//! profile PIN).
 //!
-//! Dioxus renders only the two action rows; requests keep the menu open with a busy row until
-//! Wolf answers, then the completion closes it. Cancelling a PIN prompt returns to the action
-//! list (where the request started), not out of the dialog.
+//! Only the two action rows are drawn; requests keep the menu open with a busy row until Wolf
+//! answers, then the completion closes it. Cancelling a PIN prompt returns to the action list
+//! (where the request started), not out of the dialog.
 
 use rune::{El, Tx, col};
 use wolf_api::lobbies::Lobby;
@@ -141,7 +141,7 @@ fn owner_pin(digits: &[i64]) -> El {
 
 /// Submit the PIN step on screen. Either way the menu returns to its action list: with the
 /// action's busy row while Wolf answers (the completion closes it), or, after a wrong owner PIN,
-/// with Stop focused and an error toast, as Dioxus dismisses the prompt.
+/// with Stop focused and an error toast.
 fn submit_pin(s: &mut State, tx: &mut Tx) {
     let Some(Dialog::LobbyActions { lobby_id, step }) = &s.dialogs.open else {
         return;
