@@ -101,7 +101,7 @@ fn a_missing_image_cover_is_grayed_once_per_source() {
         assert_eq!(px[0], px[1], "red == green (grayscale)");
         assert_eq!(px[1], px[2], "green == blue (grayscale)");
     }
-    // Dioxus `brightness-40` on top of `grayscale`: the green fixture lands dark.
+    // Grayscale then brightness(0.4): the green fixture lands dark.
     assert!(rgba[1] < 60, "brightness(0.4): {}", rgba[1]);
     // A focus rebuild asks again; the cached handle is reused, not rescanned.
     let again = s.images.dimmed(&pixels);
@@ -344,7 +344,7 @@ fn a_disk_miss_leaves_the_placeholder_for_the_first_fetch() {
         Resolved::Pending
     ));
     assert_eq!(stats(&s).disk_hits, 0);
-    // The first fetch lands: decoded and drawn like before the cache existed.
+    // The first fetch lands: decoded and drawn like any cache miss.
     s.images
         .finish_fetch(&key, 267.0, fetched(BALL, ball_bytes()), None);
     let _ = decoded_pixels(&s, BALL);
@@ -612,11 +612,10 @@ fn apps_view(s: &State, cx: &mut Cx<State>) -> El {
     crate::root_view(s, cx)
 }
 
-/// Alice's app covers: "Broken Pull" draws the remote icon with `grayscale brightness-40`
-/// (`cover_unavailable`, only computable once the decode lands) and "Steam" draws its normal
-/// `cover` from a local icon. Both had the identical race: the loading commit drew the
-/// placeholder, and the decode's plain wake never made the view rebuild, so neither cover
-/// appeared.
+/// Alice's app covers: "Broken Pull" draws the remote icon dimmed (`cover_unavailable`, only
+/// computable once the decode lands) and "Steam" draws its normal `cover` from a local icon. Both
+/// hit the same race: the loading commit draws the placeholder, and only the decode's waker makes
+/// the view rebuild once the pixels arrive.
 #[test]
 fn a_decode_that_lands_after_the_loading_commit_repaints_the_app_covers() {
     let spec = AppSpec {

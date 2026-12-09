@@ -1,5 +1,4 @@
 //! Docker image pulls (download / update) with progress, outcomes and result toasts.
-//! Ported from `crates/wolf-ui/src/domain/image_pulls.rs` without Dioxus.
 //!
 //! Pulls are keyed by image reference and live in [`crate::domain::DomainState`], so they outlive
 //! the dialog or screen that started them. Progress updates push into state and only redraw when

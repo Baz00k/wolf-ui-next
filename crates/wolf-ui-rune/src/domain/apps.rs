@@ -1,5 +1,5 @@
 //! Apps screen data: a profile's apps, their live status, the actions each offers, and the
-//! lobbies started from them. Ported from `crates/wolf-ui/src/domain/apps.rs` without Dioxus.
+//! lobbies started from them.
 
 use std::collections::HashMap;
 
@@ -12,13 +12,12 @@ use crate::api::Update;
 use crate::domain::{Loadable, Outcome};
 use crate::state::State;
 
-/// Shown when a profile's apps cannot be fetched. Same wording as the Dioxus app.
+/// Shown when a profile's apps cannot be fetched.
 pub const APPS_LOAD_ERROR: &str =
     "Apps could not be loaded. Check that Wolf is running, then try again.";
 
-/// Shown when Wolf answers the apps request with `success: false`. The Dioxus `AppsContent`
-/// draws an "Apps unavailable" alert for that response instead of the empty library, so the
-/// load carries it as a failure and the screen offers Retry.
+/// Shown when Wolf answers the apps request with `success: false`. That is a failure, not an
+/// empty library: the screen shows this and offers Retry.
 pub const APPS_UNSUCCESSFUL: &str =
     "Wolf returned an unsuccessful app response. Try again once the service is ready.";
 
@@ -153,8 +152,7 @@ pub async fn fetch_apps(api: &wolf_api::WolfApi, profile_id: &str) -> Result<App
 
 /// The apps half of an apps response: `success: false` is a load failure, not an empty library.
 ///
-/// Dioxus's `AppsContent` has an explicit "Wolf returned an unsuccessful app response" alert, so
-/// treating it as `Ok(vec![])` would show the wrong message ("No apps found") to the user.
+/// Treating it as `Ok(vec![])` would tell the player "No apps found" when Wolf actually failed.
 pub fn checked_apps(response: wolf_api::profiles::AppListResponse) -> Result<Vec<App>, String> {
     if response.success {
         Ok(response.apps)
@@ -202,9 +200,9 @@ pub fn load_apps(s: &mut State, profile_id: &str) {
 /// Refresh after an action or on the apps screen's timer, without showing the loading state
 /// again (keeps the screen stable). Returns whether a request was started.
 ///
-/// A failed refresh becomes the error state, like Dioxus restarting its resource: the user sees
-/// "Apps unavailable" with Retry rather than a stale library pretending Wolf is healthy. An
-/// identical result does not touch state, so a quiet library never redraws on the timer.
+/// A failed refresh becomes the error state: the user sees "Apps unavailable" with Retry rather
+/// than a stale library pretending Wolf is healthy. An identical result does not touch state, so a
+/// quiet library never redraws on the timer.
 pub fn refresh_apps(s: &mut State, profile_id: &str) -> bool {
     let profile_id = profile_id.to_string();
     let Some(api) = s.api.clone() else {

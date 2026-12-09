@@ -1,4 +1,4 @@
-//! Approving a new Moonlight client by PIN from the couch. OWNER: settings agent.
+//! Approving a new Moonlight client by PIN from the couch.
 //!
 //! Moonlight on a new device asks Wolf to pair and shows a four-digit PIN. Wolf lists the request
 //! (`GET /api/v1/pair/pending`, the client's IP and a one-time secret) and waits for someone to

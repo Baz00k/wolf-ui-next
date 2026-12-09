@@ -1,5 +1,4 @@
 //! The `WOLF_UI_AUTOUPDATE` flag and the Wolf UI image update.
-//! Ported from `crates/wolf-ui/src/domain/settings.rs` without Dioxus.
 
 use wolf_api::apps::App;
 use wolf_api::types::{AppDocker, Runner};
