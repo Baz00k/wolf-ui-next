@@ -210,6 +210,8 @@ pub const SCENES: &[Scene] = &[
     ("apps-pulling", crate::screens::apps::scene_pulling),
     ("apps-scrolled", crate::screens::apps::scene_scrolled),
     ("apps-covers", crate::screens::apps::scene_covers),
+    ("apps-sort-scroll", crate::screens::apps::scene_sort_scroll),
+    ("apps-sort-action", crate::screens::apps::scene_sort_action),
     // Dialogs agent: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
     ("dialog-app", crate::dialogs::scene::app),
     ("dialog-app-playing", crate::dialogs::scene::app_playing),

@@ -94,6 +94,9 @@ pub struct AppsState {
     /// A scene seeded `s.focus` before the first layout, so `boot` must honour it instead of the
     /// screen's default first card. Never set by the product path.
     seed_focus: bool,
+    /// Scene-only (`apps-sort-scroll`): a library that arrives one frame after the skeleton has
+    /// laid out, like the real `/apps` response. Never set by the product path.
+    pub scene_late_load: Option<AppsData>,
     /// View models for the loaded library, reused across focus/pointer commits.
     cards: RefCell<Option<CardCache>>,
 }
@@ -219,6 +222,18 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             return false;
         }
     };
+    // Scene-only: `apps-sort-scroll` simulates the real `/apps` response arriving one frame
+    // after the skeleton laid out. The next views are the loaded grid; the skeleton's geometry
+    // snapshot is left alone because the grid keeps the same box (see `scene_sort_scroll`).
+    if s.apps.booted
+        && let Some(data) = s.apps.scene_late_load.take()
+    {
+        s.domain
+            .profile_apps
+            .insert(profile_id.clone(), Loadable::Ready(data));
+        focus_after_load(s, tx, &profile_id);
+        return true;
+    }
     match s.apps.poll_due {
         None => schedule_poll(s, clock, tx),
         Some(due) if clock + DUE_EPSILON < due => {
@@ -261,17 +276,16 @@ pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
     true
 }
 
-/// Focus the sort filter, as the Dioxus `Menu` action does. Hook in `input::dispatch`:
+/// Focus the sort filter, as the Dioxus `Menu` action does: its handler runs
+/// `__wolfUiFocusSelector('#apps-filter button')`, which is the *first* button (Available), not
+/// the one that is currently active. Pressing Confirm there re-sorts the grid to availability
+/// order, exactly like the browser. Hook in `input::dispatch`:
 /// `Action::Menu => apps::focus_filter(s, tx)`.
 pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
     if !matches!(s.screen, Screen::ProfileApps { .. }) {
         return false;
     }
-    let key = match s.apps.filter {
-        AppFilter::Available => "apps/filter/available",
-        AppFilter::Alphabetical => "apps/filter/alphabetical",
-    };
-    crate::focus::focus_key(s, tx, key);
+    crate::focus::focus_key(s, tx, "apps/filter/available");
     true
 }
 
@@ -324,7 +338,11 @@ fn filter_button(s: &State, item: AppFilter) -> El {
                     .and_then(Loadable::ready)
                     .and_then(|data| cards_for(s, &profile, data).first().map(card_key));
                 if let Some(first) = first {
-                    crate::focus::focus_key(s, tx, first);
+                    // Not `focus_key`: a sort is not a focus move through the old list. Its
+                    // snapshot describes the previous order, and revealing from it scrolls the
+                    // grid to where the new first card used to sit (the reported jump to the
+                    // bottom). Focus the card, then rebuild the snapshot from the new order.
+                    crate::focus::request_after_reorder(s, tx, first);
                 }
             }
             // The Dioxus filter also brings the first row back into view.
@@ -1072,16 +1090,36 @@ pub fn scene_scrolled(s: &mut State) {
     }
 }
 
+/// Proof scene for the sort-scroll bug: the screen boots the loading skeleton, and eight apps
+/// arrive on the next frame with their order reversed, so the alphabetical first card is the last
+/// one of the availability order. The grid keeps the skeleton's box (same rows), so no layout
+/// observer refreshes the focus snapshot: exactly the state the real app reports on.
+pub fn scene_sort_scroll(s: &mut State) {
+    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
+    s.domain.pulls = crate::domain::ImagePullsState::default();
+    let mut data = crate::fixtures::apps_data(crate::fixtures::STRESS_PROFILE_ID);
+    data.apps.truncate(8);
+    data.apps.reverse();
+    decorate_icons(&mut data);
+    s.domain.profile_apps.insert(
+        crate::fixtures::STRESS_PROFILE_ID.to_owned(),
+        Loadable::Loading,
+    );
+    s.apps.cards.borrow_mut().take();
+    s.apps.scene_late_load = Some(data);
+}
+
+/// `apps-sort-scroll` starting sorted A-Z, so the footer Sort action (Menu, then Confirm on
+/// Available) re-sorts while a card is focused. Same stale-snapshot state as the scene above.
+pub fn scene_sort_action(s: &mut State) {
+    scene_sort_scroll(s);
+    s.apps.filter = AppFilter::Alphabetical;
+}
+
 /// The stress profile's synthetic process apps have no icon paths. Give them the dev Wolf's
 /// checked-in fixture icons so the proof snapshot exercises the real `images::cover` path (data
 /// is otherwise untouched). The Dioxus app would draw these coverless.
 fn decorate_covers(s: &mut State, profile_id: &str) {
-    const ICONS: [&str; 4] = [
-        "icons/blue.png",
-        "icons/green.png",
-        "icons/orange.png",
-        "icons/purple.png",
-    ];
     let Some(data) = s
         .domain
         .profile_apps
@@ -1090,6 +1128,17 @@ fn decorate_covers(s: &mut State, profile_id: &str) {
     else {
         return;
     };
+    decorate_icons(data);
+}
+
+/// The checked-in fixture icons, cycled across the stress apps (which have no icon paths).
+fn decorate_icons(data: &mut AppsData) {
+    const ICONS: [&str; 4] = [
+        "icons/blue.png",
+        "icons/green.png",
+        "icons/orange.png",
+        "icons/purple.png",
+    ];
     for (index, app) in data.apps.iter_mut().enumerate() {
         if app.icon_png_path.as_deref().is_none_or(str::is_empty) {
             app.icon_png_path = Some(ICONS[index % ICONS.len()].to_owned());
@@ -1470,13 +1519,157 @@ mod tests {
     }
 
     #[test]
-    fn menu_focuses_the_active_sort_filter() {
+    fn menu_focuses_the_first_sort_filter_like_dioxus() {
+        // Dioxus' Sort action runs `__wolfUiFocusSelector('#apps-filter button')`, the first
+        // button (Available), not the active one.
         let mut rt = runtime();
         rt.update(|s, tx| {
             assert!(focus_filter(s, tx));
         });
         settle(&mut rt);
         assert_eq!(focused(&rt).as_deref(), Some("apps/filter/available"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Sorting a library that landed after the skeleton
+    // -----------------------------------------------------------------------
+
+    /// The real-server ordering that made sorting jump: the screen boots its skeleton grid, then
+    /// the library arrives in a change that leaves the grid the same size, so no `on_layout`
+    /// observer fires and the focus snapshot still describes the skeleton (no cards). Reversing
+    /// the 8 fixture apps makes the alphabetical first card the *last* one in the availability
+    /// order, so revealing it from the old snapshot travels to the bottom of the grid.
+    fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
+        let mut s = State::default();
+        s.images.fixtures = true;
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_owned(),
+        };
+        s.apps.filter = filter;
+        s.domain
+            .profile_apps
+            .insert(fixtures::STRESS_PROFILE_ID.to_owned(), Loadable::Loading);
+        s.domain.pulls = crate::domain::ImagePullsState::default();
+        let mut rt = Runtime::new(
+            s,
+            crate::screens::view,
+            (1920.0, 1080.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt);
+        let mut data = fixtures::apps_data(fixtures::STRESS_PROFILE_ID);
+        data.apps.truncate(8);
+        data.apps.reverse();
+        let profile = fixtures::STRESS_PROFILE_ID.to_owned();
+        rt.update(move |s, tx| {
+            s.domain
+                .profile_apps
+                .insert(profile.clone(), Loadable::Ready(data));
+            focus_after_load(s, tx, &profile);
+        });
+        settle(&mut rt);
+        assert!(
+            rt.state
+                .focus
+                .item_rects()
+                .iter()
+                .all(|(key, _)| !key.starts_with(CARD_PREFIX)),
+            "precondition: the late library is on screen but the geometry snapshot is the skeleton"
+        );
+        rt
+    }
+
+    fn dispatch_action(rt: &mut Runtime<State>, action: crate::input::Action) {
+        rt.update(|s, tx| {
+            crate::input::dispatch(s, tx, action);
+        });
+        settle(rt);
+    }
+
+    /// The sorted grid shows its first card at the top of the viewport, and focus is on it.
+    fn assert_sorted_grid_at_the_top(rt: &Runtime<State>) {
+        let ids = card_ids(&rt.state);
+        let first = format!("{CARD_PREFIX}{}", ids[0]);
+        assert_eq!(
+            focused(rt),
+            Some(first.clone()),
+            "focus lands on the first card of the new order"
+        );
+        let viewport = rect_of(rt, SCROLL_KEY);
+        let card = rt
+            .presented(&first)
+            .expect("the first card of the sorted grid is drawn")
+            .0;
+        assert!(
+            card[1] >= viewport[1] - 8.0 && card[1] <= viewport[1] + 80.0,
+            "the sorted grid shows its first row at the top (card {card:?}, viewport {viewport:?})"
+        );
+        assert!(
+            card[1] + card[3] <= viewport[1] + viewport[3] + 8.0,
+            "the first card is fully inside the viewport (card {card:?})"
+        );
+    }
+
+    /// Down from the sorted first card uses the new order's geometry, not the pre-sort one.
+    fn assert_down_uses_the_sorted_order(rt: &mut Runtime<State>) {
+        let ids = card_ids(&rt.state);
+        let column = first_row_columns(rt, &ids);
+        assert!(column >= 2, "the test window shows a wrapped grid");
+        dispatch_action(rt, crate::input::Action::Down);
+        assert_eq!(
+            focused(rt),
+            Some(format!("{CARD_PREFIX}{}", ids[column])),
+            "Down keeps the column in the re-sorted grid"
+        );
+    }
+
+    #[test]
+    fn a_pointer_press_on_the_sort_control_returns_to_the_top() {
+        let mut rt = late_load_runtime(AppFilter::Available);
+        rt.click("apps/filter/alphabetical");
+        settle(&mut rt);
+        assert_eq!(rt.state.apps.filter, AppFilter::Alphabetical);
+        assert_sorted_grid_at_the_top(&rt);
+        assert_down_uses_the_sorted_order(&mut rt);
+    }
+
+    #[test]
+    fn enter_on_the_focused_sort_control_returns_to_the_top() {
+        let mut rt = late_load_runtime(AppFilter::Available);
+        rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
+        settle(&mut rt);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("apps/filter/alphabetical"),
+            "the filter button holds keyboard focus"
+        );
+        dispatch_action(&mut rt, crate::input::Action::Confirm);
+        assert_eq!(rt.state.apps.filter, AppFilter::Alphabetical);
+        assert_sorted_grid_at_the_top(&rt);
+        assert_down_uses_the_sorted_order(&mut rt);
+    }
+
+    #[test]
+    fn the_sort_action_from_a_focused_card_returns_to_the_top() {
+        // Start sorted A-Z, as if the user had already switched once. The Sort action focuses
+        // Available, so pressing Confirm re-sorts the grid while a card was focused.
+        let mut rt = late_load_runtime(AppFilter::Alphabetical);
+        assert!(
+            focused(&rt)
+                .as_deref()
+                .is_some_and(|key| key.starts_with(CARD_PREFIX)),
+            "precondition: a card holds focus"
+        );
+        dispatch_action(&mut rt, crate::input::Action::Menu);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("apps/filter/available"),
+            "Sort focuses the first filter button"
+        );
+        dispatch_action(&mut rt, crate::input::Action::Confirm);
+        assert_eq!(rt.state.apps.filter, AppFilter::Available);
+        assert_sorted_grid_at_the_top(&rt);
+        assert_down_uses_the_sorted_order(&mut rt);
     }
 
     #[test]
