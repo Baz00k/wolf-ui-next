@@ -44,8 +44,25 @@ pub const WIDTH_XL: f32 = 576.0;
 /// Body padding from Dioxus `CardContent` (`px-4 py-4`).
 const BODY_PAD: [f32; 2] = [space::S4, space::S4];
 
+/// Pointer moves and presses over a dialog, forwarded to the app state.
+///
+/// An open modal owns the pointer inside it, so the window-wide handlers on the root
+/// (`input::track_root`) never hear a move or press over a dialog: hovering a dialog's controls
+/// used to leave focus where it was. Every dialog panel forwards them here instead; the app's
+/// state routes them to the same paths as the root.
+pub trait PointerHost: 'static {
+    fn pointer_moved(&mut self, _p: rune::PointerEvent, _tx: &mut rune::Tx) {}
+    fn pointer_pressed(
+        &mut self,
+        _button: rune::PointerButton,
+        _p: rune::PointerEvent,
+        _tx: &mut rune::Tx,
+    ) {
+    }
+}
+
 /// [`dialog`] with a pinned footer row (actions).
-pub fn dialog_with_footer<S: 'static>(
+pub fn dialog_with_footer<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -84,7 +101,7 @@ pub fn dialog_with_footer<S: 'static>(
 /// such as `max-w-xl` / `px-8 py-6` on `CardContent`). The dismissal gets [`Tx`] so a step inside
 /// the dialog (a PIN prompt, the "Protect lobby?" question) can back out to where it came from
 /// and move focus, exactly like Dioxus's nested prompts.
-pub fn dialog_with_footer_sized<S: 'static>(
+pub fn dialog_with_footer_sized<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -110,7 +127,7 @@ pub fn dialog_with_footer_sized<S: 'static>(
 /// [`dialog_with_footer_sized`] with a centred heading. The End session confirmation centres its
 /// title (and its copy, which the caller aligns) in the Dioxus app.
 #[allow(clippy::too_many_arguments)]
-pub fn dialog_with_footer_sized_centered<S: 'static>(
+pub fn dialog_with_footer_sized_centered<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -134,7 +151,7 @@ pub fn dialog_with_footer_sized_centered<S: 'static>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn dialog_with_footer_sized_opts<S: 'static>(
+fn dialog_with_footer_sized_opts<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -171,7 +188,7 @@ fn dialog_with_footer_sized_opts<S: 'static>(
     dialog_scrim(key, panel, c, back)
 }
 
-fn dialog_scrim<S: 'static>(
+fn dialog_scrim<S: PointerHost>(
     key: String,
     panel: El,
     c: &crate::theme::Palette,
@@ -190,7 +207,7 @@ fn dialog_scrim<S: 'static>(
 
 /// The dialog card without a scrim or modal behaviour, for stories, side panels and the PIN
 /// dialog (which installs its own key handler on the panel).
-pub fn dialog_panel<S: 'static>(
+pub fn dialog_panel<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -211,7 +228,7 @@ pub fn dialog_panel<S: 'static>(
 }
 
 /// [`dialog_panel`] with an explicit max width (`max-w-md` … `max-w-xl`).
-pub fn dialog_panel_sized<S: 'static>(
+pub fn dialog_panel_sized<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -235,7 +252,7 @@ pub fn dialog_panel_sized<S: 'static>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn dialog_panel_sized_with<S: 'static>(
+fn dialog_panel_sized_with<S: PointerHost>(
     key: impl Into<String>,
     title: impl Into<String>,
     description: Option<String>,
@@ -293,6 +310,8 @@ fn dialog_panel_sized_with<S: 'static>(
 
     let mut panel = col()
         .key(format!("{key}-panel"))
+        .on_pointer_move_local(|s: &mut S, p, tx| s.pointer_moved(p, tx))
+        .on_any_press(|s: &mut S, button, p, tx| s.pointer_pressed(button, p, tx))
         .role("dialog")
         .label(dialog_label)
         .w_full()
@@ -386,6 +405,8 @@ mod tests {
     struct S {
         open: bool,
     }
+
+    impl PointerHost for S {}
 
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         if s.open {

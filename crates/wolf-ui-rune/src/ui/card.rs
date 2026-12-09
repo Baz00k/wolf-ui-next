@@ -1,13 +1,14 @@
 //! Card shell, its parts, the focusable grid trigger and the responsive card grid.
 //!
 //! Port of `crates/wolf-ui/src/components/primitives/{card,card_grid}.rs`. The trigger is the
-//! product-critical one: a poster card must read as focused from a couch. It gets a 4 pt ring
-//! at a 4 pt offset, a warm fill wash, a spring `press_scale`, and a keyboard/gamepad press
+//! product-critical one: a poster card must read as focused from a couch. It gets a 3 pt ring
+//! at a 4 pt offset, the accent fill, a spring `press_scale`, and a keyboard/gamepad press
 //! path identical to the pointer path.
 
 use rune::{El, Tx, el};
 
-use crate::theme::{border, focus, motion, palette, radius};
+use super::interactive::{Look, Ring, interactive};
+use crate::theme::{border, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
 ///
@@ -24,27 +25,15 @@ pub fn card(key: impl Into<String>, content: El) -> El {
         .child(content)
 }
 
-/// The focus/press behaviour shared by every grid card.
+/// The focus/press behaviour shared by every grid card: the shared interactive surface with the
+/// card look and the couch-distance `outline-3 outline-offset-4` ring clear of the poster.
 fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
-    let c = palette();
-    el().key(key)
-        .role("button")
-        .label(action_label)
-        .focusable(true)
-        .focus_on_press()
-        .press_on_return()
+    interactive(key, action_label, Look::Card, Ring::Card, false)
         .motion(motion::LIFT)
         .w_full()
         .aspect_ratio(0.75)
         .radius(radius::XL)
-        .border(border::THICK, c.border)
-        .fill(c.card)
-        .hover(c.foreground.alpha(0.06))
-        .hover_brightness(1.08)
         .press_scale(0.985)
-        // Dioxus `outline-3 outline-offset-4`: a couch-distance ring clear of the poster.
-        .focus_ring(focus::CARD_WIDTH, focus::CARD_OFFSET, c.ring)
-        .focus_ring_radius(radius::XL + 7.0)
 }
 
 /// A focusable poster/grid card.

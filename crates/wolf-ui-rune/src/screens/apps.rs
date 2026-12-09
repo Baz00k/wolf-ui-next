@@ -633,33 +633,36 @@ fn app_card(
     let app_id = card.id.clone();
     let lift = crate::focus::focus_lift(s, &key);
     let ring_key = key.clone();
-    col()
-        .key(key)
-        .role("button")
-        .label(format!("Actions for {}", card.title))
-        .focusable(true)
-        .focus_on_press()
-        .press_on_return()
-        .motion(motion::LIFT)
-        .w_full()
-        // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
-        .offset(0.0, lift)
-        .press_offset(0.0, 2.0)
-        // The ring belongs to the poster, not to the trigger + caption: the poster draws it for
-        // this key so the caption stays outside the outline, exactly like Dioxus.
-        .no_focus_ring()
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-            dialogs::open(
-                s,
-                tx,
-                Dialog::AppActions {
-                    profile_id: profile.clone(),
-                    app_id: app_id.clone(),
-                },
-            );
-        })
-        .child(app_poster(s, cx, card, layout, focused, &ring_key))
-        .child(caption(card, focused))
+    // The ring belongs to the poster, not to the trigger + caption: the poster draws it for this
+    // key so the caption stays outside the outline, exactly like Dioxus.
+    ui::interactive::interactive(
+        key,
+        format!("Actions for {}", card.title),
+        ui::interactive::Look::Bare,
+        ui::interactive::Ring::Child,
+        false,
+    )
+    .motion(motion::LIFT)
+    .w_full()
+    // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
+    .offset(0.0, lift)
+    .press_offset(0.0, 2.0)
+    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        dialogs::open(
+            s,
+            tx,
+            Dialog::AppActions {
+                profile_id: profile.clone(),
+                app_id: app_id.clone(),
+            },
+        );
+    })
+    .child(
+        col()
+            .w_full()
+            .child(app_poster(s, cx, card, layout, focused, &ring_key))
+            .child(caption(card, focused)),
+    )
 }
 
 fn app_poster(

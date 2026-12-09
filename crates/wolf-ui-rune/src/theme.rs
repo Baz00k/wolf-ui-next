@@ -625,8 +625,9 @@ pub fn card_width_for(window_width: f32, content_width: f32, columns: usize, ite
         .floor()
 }
 
-/// Set the app's global element defaults on every frame: text colour, the focus ring, the
-/// pointer cursor over controls, and Enter activation for focused controls.
+/// Set the app's global element defaults on every frame: text colour, the focus ring and Enter
+/// activation for focused controls. The pointer cursors belong to the input mode and are set by
+/// [`crate::input::pointer_cursor`].
 ///
 /// Call once at the top of the root view. Buttons and cards override the ring offset/width
 /// where Dioxus does (`focus_ring` on the element wins).
@@ -635,8 +636,6 @@ pub fn apply<S>(cx: &mut Cx<S>) {
     cx.foreground(c.foreground);
     // Dioxus: `outline-3 outline-offset-2 outline-foreground` on focused controls.
     cx.focus_ring(focus::WIDTH, focus::OFFSET, c.ring);
-    cx.press_cursor(rune::Cursor::Pointer);
-    cx.disabled_cursor(rune::Cursor::NotAllowed);
     // AppKit only presses on Space by default; the product spec wants Enter too.
     cx.press_on_return();
 }

@@ -49,6 +49,12 @@ pub struct InputState {
     pub dispatched: u64,
     /// Keyboard repeat worker; `None` headless or before `start_services`.
     repeat: Option<mpsc::Sender<keyboard::RepeatEvent>>,
+    /// The keyboard or a gamepad drives, so the mouse cursor is hidden until it really moves.
+    cursor_hidden: bool,
+    /// Where the last mouse move put the pointer (window points). A move to the same point is
+    /// not the user moving the mouse: compositors re-send pointer enter/motion after the cursor
+    /// image changes, and layout changes under a still pointer are no movement either.
+    pointer_at: Option<(f32, f32)>,
 }
 
 /// The last-used device family. Keyboard until something else is used.
@@ -56,14 +62,55 @@ pub fn input_mode(s: &State) -> InputMode {
     s.input.mode
 }
 
+/// Record the device the user just used. Every keyboard or gamepad action hides the mouse cursor
+/// (even when the mode did not change: a hover in between showed it again); the next real mouse
+/// move shows it ([`pointer_moved`]). Returns whether anything visible changed.
 pub(crate) fn set_input_mode(s: &mut State, mode: InputMode) -> bool {
+    let hide = matches!(mode, InputMode::Keyboard | InputMode::Gamepad(_));
+    let cursor_changed = hide && !s.input.cursor_hidden;
+    if hide {
+        s.input.cursor_hidden = true;
+    }
     if s.input.mode == mode {
-        return false;
+        return cursor_changed;
     }
 
     tracing::debug!(target: "wolf-ui-input", "input mode {:?} -> {:?}", s.input.mode, mode);
     s.input.mode = mode;
     true
+}
+
+/// The mouse cursor for the root view `root`: the hand over controls (`not-allowed` over disabled
+/// ones) while the mouse is in use, and [`rune::Cursor::Hidden`] everywhere while the keyboard or
+/// a gamepad drives. Rune resolves the control cursors (`press_cursor`, `disabled_cursor`) before
+/// an ancestor's explicit cursor, so they are left unset while hidden; every element then
+/// inherits the root's.
+pub fn pointer_cursor(s: &State, cx: &mut rune::Cx<State>, root: rune::El) -> rune::El {
+    if s.input.cursor_hidden {
+        return root.cursor(rune::Cursor::Hidden);
+    }
+    cx.press_cursor(rune::Cursor::Pointer);
+    cx.disabled_cursor(rune::Cursor::NotAllowed);
+    root
+}
+
+/// A mouse move over the window: show the cursor again and let hover focus the control under it.
+///
+/// Only real movement counts. Touch never hovers, and a move to the point the pointer already
+/// was is synthetic: Wayland compositors re-send pointer enter/motion after a cursor image change
+/// (hiding the cursor would otherwise un-hide it at once and steal focus from the keyboard), and
+/// Rune re-reports a still pointer when layout moves under it (a keyboard scroll gliding a card
+/// under the cursor must not take focus, like the synthetic moves WebKit sends after scrolling).
+pub(crate) fn pointer_moved(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
+    if p.touch() {
+        return;
+    }
+    let at = (p.window_x, p.window_y);
+    if s.input.pointer_at.replace(at) == Some(at) {
+        return;
+    }
+    s.input.cursor_hidden = false;
+    crate::focus::hover_at(s, tx, p);
 }
 
 /// Spawn the gamepad reader and the keyboard repeat worker (called once from
@@ -155,33 +202,54 @@ pub fn on_key_up_capture(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
     true
 }
 
+/// A pointer or touch press anywhere: mirror it into the shared focus and the input mode.
+fn pointer_pressed(
+    s: &mut State,
+    button: rune::PointerButton,
+    point: rune::PointerEvent,
+    tx: &mut Tx,
+) {
+    // Mirror the press's focus into the shared state, like `document.activeElement` in the
+    // browser app: screens can then resume navigation from the card the user clicked or tapped
+    // without each wiring its own observer.
+    crate::focus::refresh_on_press(s, button, point, tx);
+    crate::focus::press_at(s, tx, &point);
+    let mode = if point.touch() || tx.touch_tap() {
+        InputMode::Touch
+    } else {
+        InputMode::Pointer
+    };
+    set_input_mode(s, mode);
+}
+
 /// Wrap the root view so pointer and touch presses update the input mode, mouse hover moves focus
 /// and the mouse's back side button goes back. Wired in main.rs.
 pub fn track_root(root: rune::El) -> rune::El {
-    root.on_any_press(|s: &mut State, button, point, tx| {
-        // Mirror the press's focus into the shared state, like `document.activeElement` in the
-        // browser app: screens can then resume navigation from the card the user clicked or
-        // tapped without each wiring its own observer.
-        crate::focus::refresh_on_press(s, button, point, tx);
-        let mode = if point.touch() || tx.touch_tap() {
-            InputMode::Touch
-        } else {
-            InputMode::Pointer
-        };
-        set_input_mode(s, mode);
-    })
-    // Hover focus (`pointermove` in `focus-navigation.js`): a mouse shares the one focus state
-    // without scrolling, touch and held drags never do.
-    .on_pointer_move_local(|s: &mut State, point, tx| crate::focus::hover_at(s, tx, &point))
-    // The mouse's back side button (`MouseButton::Fourth` in the Dioxus `onmouseup`): same as
-    // Escape. Forward and the other extra buttons are left to Rune.
-    .on_button(|s: &mut State, button, tx| {
-        if button != rune::PointerButton::Back {
-            return false;
-        }
-        set_input_mode(s, InputMode::Pointer);
-        dispatch(s, tx, Action::Back)
-    })
+    root.on_any_press(pointer_pressed)
+        // Hover focus (`pointermove` in `focus-navigation.js`): a mouse shares the one focus state
+        // without scrolling, touch and held drags never do.
+        .on_pointer_move_local(|s: &mut State, point, tx| pointer_moved(s, tx, &point))
+        // The mouse's back side button (`MouseButton::Fourth` in the Dioxus `onmouseup`): same as
+        // Escape. Forward and the other extra buttons are left to Rune.
+        .on_button(|s: &mut State, button, tx| {
+            if button != rune::PointerButton::Back {
+                return false;
+            }
+            set_input_mode(s, InputMode::Pointer);
+            dispatch(s, tx, Action::Back)
+        })
+}
+
+/// Dialog panels forward pointer moves and presses here: a modal layer owns the pointer inside
+/// it, so the root's handlers in [`track_root`] do not hear them.
+impl crate::ui::dialog::PointerHost for State {
+    fn pointer_moved(&mut self, p: rune::PointerEvent, tx: &mut Tx) {
+        pointer_moved(self, tx, &p);
+    }
+
+    fn pointer_pressed(&mut self, button: rune::PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
+        pointer_pressed(self, button, p, tx);
+    }
 }
 
 /// Route an action: directions → focus::move_focus, Confirm → focus::activate_focused,
@@ -483,6 +551,162 @@ mod tests {
                 .child(el().key("b").focusable(true).size(100.0, 100.0))
                 .child(el().key("c").focusable(true).size(100.0, 100.0)),
         )
+    }
+
+    /// Two shared buttons under the window-wide input wiring, as the app draws them.
+    fn buttons_view(s: &State, cx: &mut Cx<State>) -> El {
+        track_root(pointer_cursor(
+            s,
+            cx,
+            row()
+                .size(320.0, 240.0)
+                .gap(10.0)
+                .child(
+                    crate::ui::Button::new("One")
+                        .key("one")
+                        .on_press(|s: &mut State| s.input.dispatched += 100),
+                )
+                .child(
+                    crate::ui::Button::new("Two")
+                        .key("two")
+                        .on_press(|s: &mut State| s.input.dispatched += 100),
+                ),
+        ))
+    }
+
+    fn buttons_runtime() -> Runtime<State> {
+        let app = App::new(AppSpec::new(
+            "input-buttons-test",
+            (320.0, 240.0),
+            State::default,
+            buttons_view,
+        ))
+        .on_key_capture(on_key_capture)
+        .on_key_up_capture(on_key_up_capture);
+        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
+        rt.frame(0.0);
+        rt
+    }
+
+    fn shows_focus(rt: &Runtime<State>, key: &str) -> bool {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .is_some_and(|e| e.focused && e.focus_visible)
+    }
+
+    /// The hovered look of a shared Button is its keyboard focus look, pixel for pixel. The
+    /// wrapper's padding keeps the ring (drawn outside the button) inside the capture.
+    #[test]
+    fn a_hovered_button_looks_exactly_like_a_focused_one() {
+        fn view(_s: &State, _cx: &mut Cx<State>) -> El {
+            track_root(
+                row().size(320.0, 240.0).child(
+                    el().key("wrap").padding(12.0).child(
+                        crate::ui::Button::new("Back")
+                            .key("button")
+                            .variant(crate::ui::ButtonVariant::Outline)
+                            .size(crate::ui::ButtonSize::IconLg)
+                            .content(el().size(24.0, 24.0).fill(rune::Color::WHITE))
+                            .on_press(|_: &mut State| {}),
+                    ),
+                ),
+            )
+        }
+        let capture = |hovered: bool| {
+            let app = App::new(AppSpec::new("look", (320.0, 240.0), State::default, view));
+            let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
+            rt.frame(0.0);
+            if hovered {
+                let (x, y) = rt.find("button").expect("button");
+                rt.pointer_move(x, y);
+            } else {
+                rt.pointer_move(300.0, 220.0);
+                rt.update(|_, tx| tx.focus("button", true));
+            }
+            for _ in 0..30 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert!(shows_focus(&rt, "button"));
+            rt.capture_subtree_pixels("wrap")
+                .expect("rasterizes")
+                .rgba()
+        };
+        assert!(
+            capture(false) == capture(true),
+            "hovered and keyboard-focused buttons must paint the same pixels"
+        );
+    }
+
+    /// Item 5: the keyboard hides the mouse cursor everywhere, including over a control whose
+    /// cursor is the hand; a synthetic move to the same point (a compositor re-sending pointer
+    /// enter after the cursor changed) neither shows it nor takes focus; a real move does both.
+    #[test]
+    fn the_keyboard_hides_the_cursor_until_the_mouse_really_moves() {
+        let mut rt = buttons_runtime();
+        let (x, y) = rt.find("one").expect("button");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.cursor(),
+            rune::Cursor::Pointer,
+            "the hand over a control"
+        );
+        assert!(shows_focus(&rt, "one"));
+
+        press(&mut rt, Key::Right);
+        rt.frame(1.0 / 60.0);
+        assert!(shows_focus(&rt, "two"), "the keyboard moved focus");
+        assert!(rt.state.input.cursor_hidden);
+        assert_eq!(
+            rt.cursor(),
+            rune::Cursor::Hidden,
+            "hidden over the hovered button"
+        );
+
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.cursor(),
+            rune::Cursor::Hidden,
+            "a zero-distance move is not the mouse"
+        );
+        assert!(shows_focus(&rt, "two"), "and it does not steal focus back");
+
+        rt.pointer_move(x + 4.0, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.cursor(),
+            rune::Cursor::Pointer,
+            "a real move shows it again"
+        );
+        assert!(shows_focus(&rt, "one"), "and hovers the control under it");
+
+        // A gamepad hides it the same way.
+        rt.update(|s, tx| {
+            set_input_mode(s, InputMode::Gamepad(GamepadFamily::Xbox));
+            dispatch(s, tx, Action::Right);
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.cursor(), rune::Cursor::Hidden);
+    }
+
+    #[test]
+    fn a_mouse_click_keeps_the_hovered_focus_look() {
+        let mut rt = buttons_runtime();
+        let (x, y) = rt.find("one").expect("button");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(shows_focus(&rt, "one"), "hover shows the focus ring");
+
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.input.dispatched, 100, "the click pressed once");
+        assert!(
+            shows_focus(&rt, "one"),
+            "a click on the hovered control keeps the look hover gave it"
+        );
     }
 
     fn targets_runtime() -> Runtime<State> {
