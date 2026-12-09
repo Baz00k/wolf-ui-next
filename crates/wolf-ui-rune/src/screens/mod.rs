@@ -24,6 +24,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::PrimitivesStatus => crate::ui::scene::view_status(s, cx),
         Screen::PrimitivesSkeletons => crate::ui::scene::view_skeletons(s, cx),
         Screen::PrimitivesProgress => crate::ui::scene::view_progress(s, cx),
+        Screen::Icons => crate::ui::scene::view_icons(s, cx),
     };
 
     // The app frame goes around the routed body; dialogs and toasts paint above it.

@@ -13,10 +13,9 @@ use crate::state::State;
 use crate::theme::space;
 use crate::ui::dialog::WIDTH_LG;
 use crate::ui::dialog::{cancel_button, dialog_with_footer_sized};
+use crate::ui::icon::{Icon, icon};
 
-use super::{
-    DialogStep, PLAY, PinStep, STOP, action_row, icon_glyph, icon_ready, icon_stop, lobby, pin,
-};
+use super::{DialogStep, PinStep, action_row, icon_ready, icon_stop, lobby, pin};
 
 pub(super) fn view(s: &State, _cx: &mut Cx<State>, lobby_id: &str) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -153,9 +152,9 @@ pub(super) fn focus_key_action(action: LobbyAction) -> String {
 }
 
 fn action_icon(action: LobbyAction) -> El {
-    let (paths, color) = match action {
-        LobbyAction::Join => (PLAY, icon_ready()),
-        LobbyAction::Stop => (STOP, icon_stop()),
+    let (mark, color) = match action {
+        LobbyAction::Join => (Icon::Play, icon_ready()),
+        LobbyAction::Stop => (Icon::Stop, icon_stop()),
     };
-    icon_glyph(paths, color)
+    icon(mark, 20.0, color)
 }

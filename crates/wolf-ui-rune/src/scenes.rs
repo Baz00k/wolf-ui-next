@@ -129,6 +129,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.screen = Screen::FocusGrid;
         s.focus.seed("grid/card-12");
     }),
+    // Icon set (icon agent): every `ui::icon::Icon` at 32 and 64 pt on the app background.
+    ("icons", |s| {
+        s.screen = Screen::Icons;
+    }),
     ("primitives", crate::ui::scene::showcase),
     ("primitives-plain", crate::ui::scene::showcase_plain),
     ("primitives-button", crate::ui::scene::showcase_button),

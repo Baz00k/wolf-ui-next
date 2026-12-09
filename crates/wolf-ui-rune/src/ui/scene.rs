@@ -9,6 +9,7 @@ use rune::{Cx, El, col, el, row, text};
 use crate::state::{Screen, State};
 use crate::theme::{palette, radius, space, type_};
 
+use super::icon::{Icon, icon};
 use super::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone, StatusAlertVariant, ToastKind,
     badge, card_trigger, dialog_panel, numpad, progress, progress_panel, skeleton, skeleton_line,
@@ -637,4 +638,53 @@ fn card(key: &str, title: &str, hue: usize) -> El {
                     .truncate(),
             ),
     ))
+}
+
+/// `--scene icons`: every [`Icon`] at 32 and 64 pt on the app background, five to a row. The
+/// 64 pt still is the flat "TV at a glance" check; the 32 pt one is what the header and dialog
+/// rows actually use.
+pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
+    let c = palette();
+    let mut rows = col().gap(space::S8).w_full();
+    for chunk in Icon::ALL.chunks(5) {
+        let mut strip = row().w_full().gap(space::S6).items_center();
+        for &mark in chunk {
+            strip = strip.child(
+                col()
+                    .grow(1.0)
+                    .items_center()
+                    .gap(space::S3)
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(space::S5)
+                            .child(icon(mark, 32.0, c.foreground))
+                            .child(icon(mark, 64.0, c.foreground)),
+                    )
+                    .child(
+                        text(format!("{mark:?}"))
+                            .key(format!("icons/{mark:?}"))
+                            .font(type_::BODY_SM)
+                            .color(c.muted_foreground),
+                    ),
+            );
+        }
+        rows = rows.child(strip);
+    }
+    col()
+        .key("icons-scene")
+        .w_full()
+        .h_full()
+        .fill(c.background)
+        .padding(space::S10)
+        .gap(space::S8)
+        .items_center()
+        .justify_center()
+        .child(
+            text("Wolf UI icons — 32 pt / 64 pt")
+                .key("icons/title")
+                .font(type_::DIALOG_TITLE)
+                .color(c.foreground),
+        )
+        .child(rows)
 }

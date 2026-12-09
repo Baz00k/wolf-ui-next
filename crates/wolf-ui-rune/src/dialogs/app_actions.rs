@@ -14,11 +14,12 @@ use crate::domain::{AppAction, AppCardData};
 use crate::state::State;
 use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{WIDTH_LG, cancel_button, dialog_with_footer_sized};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::{
-    DOWNLOAD, DialogStep, GROUP, PLAY, PinStep, REFRESH, STOP, action_row, app_card, close,
-    icon_coop, icon_glyph, icon_ready, icon_stop, icon_update, pin,
+    DialogStep, PinStep, action_row, app_card, close, icon_coop, icon_ready, icon_stop,
+    icon_update, pin,
 };
 
 /// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
@@ -146,7 +147,7 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
         .size(ButtonSize::Xl)
         .grow()
         .content(action_content(
-            lock_glyph(c.primary_foreground, 20.0),
+            icon(Icon::LockClosed, 20.0, c.primary_foreground),
             "Add PIN",
             c.primary_foreground,
         ))
@@ -243,14 +244,14 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
-    let (paths, color) = match action {
-        AppAction::Start | AppAction::Connect => (PLAY, icon_ready()),
-        AppAction::StartCoop => (GROUP, icon_coop()),
-        AppAction::Stop => (STOP, icon_stop()),
-        AppAction::CheckUpdate => (REFRESH, icon_update()),
-        AppAction::Download => (DOWNLOAD, icon_update()),
+    let (mark, color) = match action {
+        AppAction::Start | AppAction::Connect => (Icon::Play, icon_ready()),
+        AppAction::StartCoop => (Icon::UserGroup, icon_coop()),
+        AppAction::Stop => (Icon::Stop, icon_stop()),
+        AppAction::CheckUpdate => (Icon::Refresh, icon_update()),
+        AppAction::Download => (Icon::Download, icon_update()),
     };
-    icon_glyph(paths, color)
+    icon(mark, 20.0, color)
 }
 
 fn action_content(icon: El, label: &str, color: rune::Color) -> El {
@@ -266,18 +267,4 @@ fn action_content(icon: El, label: &str, color: rune::Color) -> El {
                 .color(color)
                 .a11y_hidden(),
         )
-}
-
-/// Material `lock` glyph on a 24×24 view box, the Dioxus `HiLockClosed` stand-in.
-fn lock_glyph(color: rune::Color, size: f32) -> El {
-    rune::el().key("lock").size(size, size).a11y_hidden().child(
-        rune::el()
-            .key("glyph")
-            .size(size, size)
-            .a11y_hidden()
-            .shape(rune::Shape::new().view_box(24.0, 24.0).fill_svg(
-                "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2z",
-                color,
-            )),
-    )
 }

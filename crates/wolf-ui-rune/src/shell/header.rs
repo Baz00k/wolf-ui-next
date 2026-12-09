@@ -16,10 +16,11 @@
 //! The titles are top-aligned (profiles `items-start`) or centred in the 64 pt row, and their
 //! line height matches the Dioxus `line-height: 1` so the ink lands where the browser puts it.
 
-use rune::{Color, Cx, El, el, row, text};
+use rune::{Cx, El, el, row, text};
 
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, type_};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::session;
@@ -89,7 +90,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .grow(1.0)
                         .items_center()
                         .justify_end()
-                        .child(session::control(s)),
+                        .child(session::control(s, width)),
                 )
         }
         Screen::ProfileApps { .. } => row()
@@ -100,7 +101,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pt(pad_top(&s.screen, width))
             .items_center()
             .gap(gap)
-            .child(back_button())
+            .child(back_button(width))
             .child(
                 text("Applications")
                     .key("shell/title")
@@ -112,7 +113,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             // session control. The body below it is only the grid, so "Applications" is never
             // drawn twice and the grid gets the whole body height.
             .child(crate::screens::apps::filter_control(s))
-            .child(session::control(s)),
+            .child(session::control(s, width)),
         Screen::SettingsImageUpdates => row()
             .key("shell/header/row")
             .w_full()
@@ -122,7 +123,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pb(24.0)
             .items_center()
             .gap(gap)
-            .child(back_button())
+            .child(back_button(width))
             .child(
                 text("Settings")
                     .key("shell/title")
@@ -152,13 +153,16 @@ pub(super) fn icon_button(
         .on_press_tx(on_press)
 }
 
-/// `HiArrowLeft` in the Dioxus header: an outline icon button that goes back one level.
-fn back_button() -> El {
+/// `HiArrowLeft` in the Dioxus header: the outline-styled icon button that goes back one level.
+///
+/// Dioxus sizes it `h-7 w-7 sm:h-8 sm:w-8` (28 → 32 pt) inside the 64 pt `IconLg` button.
+fn back_button(width: f32) -> El {
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0, 32.0, 32.0);
     icon_button(
         "shell/back",
         "Back",
         false,
-        back_glyph(palette().foreground, 32.0),
+        icon(Icon::ArrowLeft, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             if crate::screens::on_back(s, tx) {
                 crate::audio::play(s, crate::audio::Sound::Back);
@@ -176,40 +180,9 @@ fn settings_button(width: f32) -> El {
         "shell/settings",
         "Open settings",
         false,
-        crate::ui::glyph::heroicon(COG, size, palette().foreground),
+        icon(Icon::Cog, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::SettingsImageUpdates);
         },
     )
-}
-
-/// `HiCog` (Heroicons solid) path data, copied verbatim from `hi_solid_icons` (20×20 view box,
-/// `fill_rule="evenodd"`): the eight-tooth gear with the hub punched out.
-const COG: &[&str] = &[
-    "M11.4892 3.17094C11.1102 1.60969 8.8898 1.60969 8.51078 3.17094C8.26594 4.17949 7.11045 4.65811 6.22416 4.11809C4.85218 3.28212 3.28212 4.85218 4.11809 6.22416C4.65811 7.11045 4.17949 8.26593 3.17094 8.51078C1.60969 8.8898 1.60969 11.1102 3.17094 11.4892C4.17949 11.7341 4.65811 12.8896 4.11809 13.7758C3.28212 15.1478 4.85218 16.7179 6.22417 15.8819C7.11045 15.3419 8.26594 15.8205 8.51078 16.8291C8.8898 18.3903 11.1102 18.3903 11.4892 16.8291C11.7341 15.8205 12.8896 15.3419 13.7758 15.8819C15.1478 16.7179 16.7179 15.1478 15.8819 13.7758C15.3419 12.8896 15.8205 11.7341 16.8291 11.4892C18.3903 11.1102 18.3903 8.8898 16.8291 8.51078C15.8205 8.26593 15.3419 7.11045 15.8819 6.22416C16.7179 4.85218 15.1478 3.28212 13.7758 4.11809C12.8896 4.65811 11.7341 4.17949 11.4892 3.17094ZM10 13C11.6569 13 13 11.6569 13 10C13 8.34315 11.6569 7 10 7C8.34315 7 7 8.34315 7 10C7 11.6569 8.34315 13 10 13Z",
-];
-
-/// A left-pointing chevron with a shaft.
-fn back_glyph(color: Color, size: f32) -> El {
-    use crate::ui::glyph::bar;
-    let (w, h) = (size * 0.46, size * 0.11);
-    let arms = bar(
-        rune::Shape::new(),
-        (size * 0.43, size * 0.37),
-        w,
-        h,
-        -0.66,
-        color,
-    );
-    let arms = bar(arms, (size * 0.43, size * 0.63), w, h, 0.66, color);
-    el().size(size, size)
-        .a11y_hidden()
-        .child(
-            el().key("shaft")
-                .absolute(size * 0.52 - size * 0.27, size * 0.5 - h * 0.5)
-                .size(size * 0.54, h)
-                .radius(h * 0.5)
-                .fill(color),
-        )
-        .child(crate::ui::glyph::layer("arms", size, arms))
 }

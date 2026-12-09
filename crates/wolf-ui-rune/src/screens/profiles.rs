@@ -19,7 +19,7 @@
 //!
 //! Scenes prove every state; see `crate::scenes` for the `profiles*` rows.
 
-use rune::{Color, Cx, El, ScrollSpec, Shape, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use wolf_api::lobbies::Lobby;
 use wolf_api::types::Profile;
 
@@ -28,6 +28,7 @@ use crate::domain::Loadable;
 use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger_tx,
     pulse, skeleton_still, status_alert,
@@ -511,26 +512,11 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     .offset(0.0, lift)
 }
 
-/// Dioxus's default avatar (`HiUser`): a person silhouette on the muted circle.
+/// Dioxus's default avatar (`HiUser`): the solid person on the muted 176 pt circle, as a
+/// `h-24 w-24` icon (`mb-2`, so it sits 4 pt above the circle's centre).
 fn person_avatar() -> El {
     let c = palette();
-    let ink = c.muted_foreground;
-    // Matching the `h-24 w-24` icon inside the 176 pt circle: 28 pt head, 68 pt shoulders,
-    // shoulders rising 32 pt from the circle's lower third.
-    let shape = Shape::new()
-        .fill(circle(88.0, 65.0, 14.0, 32), ink)
-        .fill(shoulders(88.0, 121.0, 34.0, 32.0, 32), ink);
-    col()
-        .size(crate::images::AVATAR, crate::images::AVATAR)
-        .radius(radius::FULL)
-        .fill(c.muted)
-        .center()
-        .a11y_hidden()
-        .child(
-            el().size(crate::images::AVATAR, crate::images::AVATAR)
-                .a11y_hidden()
-                .shape(shape),
-        )
+    avatar(icon(Icon::User, 96.0, c.muted_foreground))
 }
 
 /// The Dioxus PIN badge: the neutral pill plus the `HiLockClosed` mark before the label.
@@ -545,7 +531,7 @@ fn pin_badge() -> El {
         .fill(c.background.alpha(0.5))
         .border(1.0, c.border)
         .a11y_hidden()
-        .child(lock_icon(14.0, c.muted_foreground))
+        .child(icon(Icon::LockClosed, 14.0, c.muted_foreground))
         .child(
             text("PIN")
                 .key("label")
@@ -553,34 +539,6 @@ fn pin_badge() -> El {
                 .color(c.muted_foreground)
                 .text_case(rune::TextCase::Uppercase)
                 .truncate(),
-        )
-}
-
-/// `HiLockClosed` at badge size: a solid body under an open shackle.
-fn lock_icon(size: f32, color: Color) -> El {
-    let cx = size * 0.5;
-    let cy = size * 0.46;
-    let r = size * 0.23;
-    let shackle: Vec<[f32; 2]> = (0..=12)
-        .map(|i| {
-            let angle = PI + i as f32 / 12.0 * PI;
-            [cx + r * angle.cos(), cy + r * angle.sin()]
-        })
-        .collect();
-    el().size(size, size)
-        .a11y_hidden()
-        .child(
-            el().absolute(0.0, 0.0)
-                .size(size, size)
-                .a11y_hidden()
-                .shape(Shape::new().stroke(shackle, size * 0.13, color)),
-        )
-        .child(
-            el().key("body")
-                .absolute(size * 0.16, size * 0.45)
-                .size(size * 0.68, size * 0.45)
-                .radius(size * 0.1)
-                .fill(color),
         )
 }
 
@@ -655,45 +613,22 @@ fn skeleton_card(index: usize, window_width: f32) -> El {
     )
 }
 
-/// Dioxus `HiUserGroup`: two people drawn as shapes (no icon font in Rune).
+/// Dioxus `HiUserGroup`: the solid group on the muted 176 pt circle, `h-24 w-24` with `mb-2`.
 fn group_avatar() -> El {
     let c = palette();
-    let back = c.muted_foreground.alpha(0.5);
-    let ink = c.muted_foreground;
-    let shape = Shape::new()
-        .fill(shoulders(64.0, 94.0, 22.0, 49.0, 28), back)
-        .fill(circle(64.0, 32.0, 13.0, 24), back)
-        .fill(shoulders(36.0, 94.0, 28.0, 40.0, 28), ink)
-        .fill(circle(36.0, 38.0, 16.0, 24), ink);
+    avatar(icon(Icon::UserGroup, 96.0, c.muted_foreground))
+}
+
+/// The 176 pt muted avatar circle that holds a fallback icon (`mb-2` on the icon lifts it 4 pt).
+fn avatar(content: El) -> El {
     col()
         .size(crate::images::AVATAR, crate::images::AVATAR)
         .radius(radius::FULL)
-        .fill(c.muted)
+        .fill(palette().muted)
         .center()
+        .pb(8.0)
         .a11y_hidden()
-        .child(el().size(96.0, 96.0).a11y_hidden().shape(shape))
-}
-
-const TAU: f32 = std::f32::consts::TAU;
-const PI: f32 = std::f32::consts::PI;
-
-fn circle(cx: f32, cy: f32, r: f32, n: usize) -> Vec<[f32; 2]> {
-    (0..n)
-        .map(|i| {
-            let angle = i as f32 / n as f32 * TAU;
-            [cx + r * angle.cos(), cy + r * angle.sin()]
-        })
-        .collect()
-}
-
-/// Upper half of an ellipse, closed along `base_y`: a pair of shoulders.
-fn shoulders(cx: f32, base_y: f32, rx: f32, ry: f32, n: usize) -> Vec<[f32; 2]> {
-    (0..=n)
-        .map(|i| {
-            let angle = PI + i as f32 / n as f32 * PI;
-            [cx + rx * angle.cos(), base_y + ry * angle.sin()]
-        })
-        .collect()
+        .child(content)
 }
 
 // ---------------------------------------------------------------------------

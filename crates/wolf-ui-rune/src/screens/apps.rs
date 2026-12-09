@@ -38,6 +38,7 @@ use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, motion, palette, radius, space};
+use crate::ui::icon::{Icon, icon};
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
 /// The Dioxus `APP_GRID_COLUMNS`: caps a row so the grid stays centered on ultra-wide screens.
@@ -67,12 +68,6 @@ const CAPTION: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
 const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
 /// Coverless card title: Dioxus `text-2xl font-bold leading-tight tracking-tight`.
 const FALLBACK_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
-/// Dioxus `HiCube` fallback glyph (`w-24 h-24`, Heroicons solid cube).
-const CUBE: rune::Icon = rune::Icon {
-    name: "cube",
-    view: 24.0,
-    body: r#"<path fill-rule="evenodd" d="M10.362 1.093a.75.75 0 0 0-.724 0L2.523 5.18 12 10.443l9.477-5.262-7.115-4.087a.75.75 0 0 0-.724 0ZM12 11.75 2.25 6.336V17.25a.75.75 0 0 0 .387.655l8.738 5.023A.75.75 0 0 0 12 22.5V11.75Zm1.5 10.75a.75.75 0 0 0 .625-.007l8.738-5.023a.75.75 0 0 0 .387-.655V6.336L13.5 11.75V22.5Z" clip-rule="evenodd"/>"#,
-};
 
 /// Dioxus `ACTIVE_POLL_DELAY`: refetch while the apps screen is on screen.
 pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
@@ -809,9 +804,8 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
             .items_center()
             .gap(space::S4)
             .px(space::S6)
-            // `text-muted-foreground` on the Dioxus glyph; the icon takes the window's
-            // foreground, so dim it to the muted tone.
-            .child(rune::icon(&CUBE, 96.0).dim(0.68))
+            // Dioxus keeps the glyph `text-muted-foreground` even while the card is focused.
+            .child(icon(Icon::Cube, 96.0, c.muted_foreground))
             .child(
                 text(card.title.clone())
                     .font(FALLBACK_TITLE)

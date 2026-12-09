@@ -29,6 +29,8 @@ pub enum Screen {
     PrimitivesStatus,
     PrimitivesSkeletons,
     PrimitivesProgress,
+    /// Every [`crate::ui::icon::Icon`] at 32 and 64 pt (`--scene icons`), to review the set.
+    Icons,
 }
 
 #[derive(Default)]
