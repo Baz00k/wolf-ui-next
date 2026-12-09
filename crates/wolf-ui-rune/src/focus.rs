@@ -909,7 +909,7 @@ fn read_elements_on_screen(
 /// underneath (it did not move), and those items are candidates again the moment the dialog
 /// closes, even if the next commit has not rebuilt them without the inert flag yet.
 fn modal_open(s: &State) -> bool {
-    s.dialogs.open.is_some() || s.shell.session_dialog || s.focus.demo.dialog
+    s.dialogs.open.is_some() || s.focus.demo.dialog
 }
 
 fn screen_id(screen: &Screen) -> String {

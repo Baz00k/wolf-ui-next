@@ -49,17 +49,13 @@ pub const SCENES: &[Scene] = &[
     ("footer-nintendo", |s| {
         footer_apps(s, InputMode::Gamepad(GamepadFamily::Switch))
     }),
-    // The End session confirmation (shell-owned dialog), for a static proof of the dialog.
+    // The End session confirmation, for a static proof of the dialog.
     ("shell-session-dialog", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
-        s.shell.session_dialog = true;
-        // Same focus path as opening it: the dialog starts on Cancel, as its Dioxus twin does.
-        s.shell.session_opener = Some("shell/session".to_owned());
-        s.shell.session_focus_pending = true;
-        s.focus.seed("shell/session/cancel");
+        open_end_session(s, false);
     }),
     // The same confirmation after a failed stop: inline alert, confirm reads Retry.
     ("shell-session-failed", |s| {
@@ -67,11 +63,7 @@ pub const SCENES: &[Scene] = &[
         s.screen = Screen::ProfileApps {
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
-        s.shell.session_dialog = true;
-        s.shell.session_failed = true;
-        s.shell.session_opener = Some("shell/session".to_owned());
-        s.shell.session_focus_pending = true;
-        s.focus.seed("shell/session/cancel");
+        open_end_session(s, true);
     }),
     // Interaction proof (hover = focus, pending dialogs). The End session confirmation while
     // its stop request is in flight: both buttons are disabled (no focus look) and only the
@@ -81,8 +73,7 @@ pub const SCENES: &[Scene] = &[
         s.screen = Screen::ProfileApps {
             profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
         };
-        s.shell.session_dialog = true;
-        s.shell.session_opener = Some("shell/session".to_owned());
+        open_end_session(s, false);
         s.domain.stopping_session = true;
     }),
     // Alice's library. Replay `ArrowUp` (keyboard focus on the header Back button) or a pointer
@@ -245,4 +236,12 @@ fn footer_apps(s: &mut State, mode: InputMode) {
         s.focus.seed(key.clone());
         rune::scene_focus(key, true);
     }
+}
+
+/// Open the End session confirmation the way its header control does, focus starting on Cancel.
+fn open_end_session(s: &mut State, failed: bool) {
+    s.focus.seed("shell/session");
+    let dialog = crate::dialogs::Dialog::EndSession { failed };
+    crate::dialogs::open(s, &mut rune::Tx::default(), dialog);
+    s.focus.seed(crate::dialogs::end_session::CANCEL_KEY);
 }

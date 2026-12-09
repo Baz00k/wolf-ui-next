@@ -1,9 +1,10 @@
-//! Modal dialogs: app actions, lobby actions, profile PIN. OWNER: wave-2 dialogs agent.
-//! Signatures below are a contract other agents code against — keep them.
+//! Every modal in the app: app actions, lobby actions, the PIN gates, the settings pickers and
+//! the End session confirmation. One dialog is open at a time ([`DialogState::open`]).
 //!
-//! Ported from `crates/wolf-ui/src/components/{app_action_dialog,lobby_action_dialog,pin_dialog}.rs`
-//! and the primitive dialog/numpad. The shell draws [`view`] above the current screen; the modal
-//! layer itself (scrim, focus trap, focus return, Escape) comes from `ui::dialog*`.
+//! Ported from `crates/wolf-ui/src/components/{app_action_dialog,lobby_action_dialog,pin_dialog,
+//! session_controls}.rs` and the primitive dialog/numpad. The shell draws [`view`] above the
+//! current screen; the modal layer itself (scrim, focus trap, focus return, Escape) comes from
+//! [`crate::ui::dialog::DialogShell`].
 //!
 //! Flow, matching the Dioxus app:
 //!
@@ -30,6 +31,7 @@
 
 mod app_actions;
 pub mod device_setting;
+pub mod end_session;
 mod lobby_actions;
 pub mod pair_device;
 mod pin;
@@ -89,6 +91,9 @@ pub enum Dialog {
         request: crate::domain::pairing::PairRequest,
         pin: Vec<i64>,
     },
+    /// "End session?" from the header. `failed`: the last attempt failed, so the confirmation
+    /// shows an inline error and its confirm reads Retry.
+    EndSession { failed: bool },
 }
 
 impl Dialog {
@@ -146,7 +151,8 @@ impl Dialog {
                 step: LobbyStep::Actions,
                 ..
             }
-            | Self::DeviceSetting { .. } => None,
+            | Self::DeviceSetting { .. }
+            | Self::EndSession { .. } => None,
         }
     }
 }
@@ -230,7 +236,11 @@ impl DialogState {
 /// layer also restores it natively when the layer unmounts).
 pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
     if s.dialogs.open.is_none() {
-        s.dialogs.opener = s.focus.current().map(str::to_owned);
+        // Rune's focus first: a pointer press focuses through Rune before the app mirrors it.
+        s.dialogs.opener = tx
+            .focused()
+            .or_else(|| s.focus.current())
+            .map(str::to_owned);
     }
     s.dialogs.focus_pending = first_focus(s, &dialog);
     if let Some(key) = s.dialogs.focus_pending.clone() {
@@ -300,7 +310,9 @@ fn busy(s: &State) -> bool {
             .is_some_and(|pending| pending.lobby_id == *lobby_id),
         // The PIN is with Wolf: the dialog reports how it went before it can close.
         Some(Dialog::PairDevice { .. }) => s.domain.pairing.is_submitting(),
-        _ => false,
+        // Dioxus's Cancel command only runs while the stop is not pending.
+        Some(Dialog::EndSession { .. }) => s.domain.stopping_session,
+        Some(Dialog::ProfilePin { .. } | Dialog::DeviceSetting { .. }) | None => false,
     }
 }
 
@@ -352,6 +364,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         Dialog::ProfilePin { profile_id, pin } => profile_pin::view(s, profile_id, pin),
         Dialog::DeviceSetting { setting } => device_setting::view(s, *setting),
         Dialog::PairDevice { request, pin } => pair_device::view(s, request, pin),
+        Dialog::EndSession { failed } => end_session::view(s, *failed),
     };
     Some(overlay.on_layout_tx(boot))
 }
@@ -378,6 +391,7 @@ fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
         Dialog::LobbyActions { .. } => Some(lobby_actions::focus_key_action(LobbyAction::Join)),
         Dialog::ProfilePin { .. } | Dialog::PairDevice { .. } => Some(pin::digit_key(1)),
         Dialog::DeviceSetting { setting } => Some(device_setting::first_focus_key(s, *setting)),
+        Dialog::EndSession { .. } => Some(end_session::CANCEL_KEY.to_owned()),
     }
 }
 

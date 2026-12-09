@@ -1,5 +1,5 @@
 //! The app frame every screen lives in: header (back / title / settings / end session), the
-//! bottom action-hint footer, safe-area padding and the session-stop dialog. OWNER: shell agent.
+//! bottom action-hint footer and safe-area padding. OWNER: shell agent.
 //!
 //! Ported from `crates/wolf-ui/src/views/app_layout.rs`,
 //! `crates/wolf-ui/src/views/settings/layout.rs` (header only),
@@ -29,14 +29,6 @@ use crate::state::{Screen, State};
 
 /// Shell-owned state that is not domain data.
 pub struct ShellState {
-    /// The "End session?" confirmation is open.
-    pub session_dialog: bool,
-    /// Control that opened the session dialog; focus returns to it when it closes.
-    pub session_opener: Option<String>,
-    /// Focus the dialog's confirm action once it has laid out.
-    pub session_focus_pending: bool,
-    /// The last End session attempt failed; the dialog stays open and the confirm becomes Retry.
-    pub session_failed: bool,
     /// A screen change (or the first frame) asked for focus to be resolved once the new layout
     /// exists. Navigation happens before the new elements have rects, so `focus::on_screen_changed`
     /// is applied from the shell's next layout callback instead of inside the handler.
@@ -47,10 +39,6 @@ impl Default for ShellState {
     fn default() -> Self {
         // The first frame resolves the app's initial focus, like the Dioxus autofocus card.
         Self {
-            session_dialog: false,
-            session_opener: None,
-            session_focus_pending: false,
-            session_failed: false,
             focus_pending: true,
         }
     }
@@ -66,13 +54,11 @@ pub fn has_chrome(screen: &Screen) -> bool {
 
 /// Whether Back / Escape / gamepad B would do something on this screen.
 pub fn can_go_back(s: &State) -> bool {
-    s.dialogs.open.is_some()
-        || s.shell.session_dialog
-        || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
+    s.dialogs.open.is_some() || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
 }
 
 /// The app frame around a routed screen body: black background, safe-area insets, header,
-/// footer. `overlays` (dialogs, the session confirmation) stack between the body and the footer,
+/// footer. `overlays` (the open dialog) stack between the body and the footer,
 /// matching the Dioxus z-order (dialog `z-100`, footer `z-500`). Debug scenes are returned
 /// unchanged except for the overlays (they own the whole window and have no footer).
 pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {

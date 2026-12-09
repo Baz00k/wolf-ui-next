@@ -601,12 +601,12 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     settle(&mut rt);
                     // The dialog starts on Cancel; this step is about the destructive action.
                     rt.update(|s, tx| {
-                        crate::focus::focus_key(s, tx, crate::shell::session::CONFIRM_KEY);
+                        crate::focus::focus_key(s, tx, crate::dialogs::end_session::CONFIRM_KEY);
                     });
                     settle(&mut rt);
                     assert_eq!(
                         focused(&rt).as_deref(),
-                        Some(crate::shell::session::CONFIRM_KEY),
+                        Some(crate::dialogs::end_session::CONFIRM_KEY),
                         "the session dialog takes focus"
                     );
                     // Exercise the destructive press from its focused state.
@@ -731,15 +731,21 @@ fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     assert_eq!(focused(&rt).as_deref(), Some("shell/session"));
 
     enter(&mut rt);
-    assert!(rt.state.shell.session_dialog);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::EndSession { .. })
+    ));
     settle(&mut rt);
     assert_eq!(
         focused(&rt).as_deref(),
-        Some(crate::shell::session::CANCEL_KEY)
+        Some(crate::dialogs::end_session::CANCEL_KEY)
     );
 
     back(&mut rt);
-    assert!(!rt.state.shell.session_dialog);
+    assert!(!matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::EndSession { .. })
+    ));
     assert_eq!(
         focused(&rt).as_deref(),
         Some("shell/session"),
@@ -1019,7 +1025,10 @@ fn session_dialog_focuses_cancel_by_default() {
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session"));
     settle(&mut rt);
     enter(&mut rt);
-    assert!(rt.state.shell.session_dialog);
+    assert!(matches!(
+        rt.state.dialogs.open,
+        Some(Dialog::EndSession { .. })
+    ));
     settle(&mut rt);
 
     assert_eq!(
@@ -1115,7 +1124,7 @@ fn back_from_alices_apps_then_three_rights_and_enter_opens_stress() {
     );
     assert!(rt.state.dialogs.open.is_none());
     assert!(
-        !rt.state.shell.session_dialog,
+        !matches!(rt.state.dialogs.open, Some(Dialog::EndSession { .. })),
         "the End session confirmation never opened"
     );
 }
@@ -1725,13 +1734,12 @@ fn hovering_a_dialog_row_focuses_it() {
 /// focus-visible panel used to paint its focus look: both buttons looked focused.
 #[test]
 fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
-    use crate::shell::session::{CANCEL_KEY, CONFIRM_KEY};
+    use crate::dialogs::end_session::{CANCEL_KEY, CONFIRM_KEY};
     let mut rt = tracked_runtime_at(SIZE);
     enter(&mut rt);
-    rt.update(|s, _| {
-        s.shell.session_opener = Some("shell/session".into());
-        s.shell.session_focus_pending = true;
-        s.shell.session_dialog = true;
+    rt.update(|s, tx| {
+        s.focus.seed("shell/session");
+        crate::dialogs::open(s, tx, Dialog::EndSession { failed: false });
     });
     settle(&mut rt);
     key(&mut rt, Key::Right);

@@ -90,7 +90,7 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
 /// focused control. A hint keyed by action replaces an earlier one in place (`Cancel` takes the
 /// `Back` slot while a dialog is open), which is why the order below is root → dialog → accept.
 fn hints(s: &State) -> Vec<Hint> {
-    let modal = s.dialogs.open.is_some() || s.shell.session_dialog;
+    let modal = s.dialogs.open.is_some();
     let mut hints = Vec::with_capacity(4);
 
     hints.push(Hint {
