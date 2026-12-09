@@ -2,7 +2,6 @@
 
 use wolf_api::events::WolfEvent;
 use wolf_api::lobbies::Lobby;
-use wolf_api::profiles::ProfileListResponse;
 use wolf_api::types::Profile;
 
 use crate::state::State;
@@ -11,31 +10,25 @@ use crate::state::State;
 pub const PROFILES_LOAD_ERROR: &str =
     "Profiles could not be loaded. Check that Wolf is running, then try again.";
 
-/// Everything the profiles screen needs, loaded together so it never renders half a list.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ProfilesData {
-    pub response: ProfileListResponse,
-}
+/// Shown when Wolf answers the profile list with `success: false`. That is a failure, not an
+/// empty list: the screen shows this and offers Retry.
+pub const PROFILES_UNSUCCESSFUL: &str =
+    "Wolf returned an unsuccessful profiles response. Try again once the service is ready.";
 
-impl Default for ProfilesData {
-    fn default() -> Self {
-        Self {
-            response: ProfileListResponse {
-                profiles: Vec::new(),
-                success: true,
-            },
-        }
-    }
+/// The profile list Wolf answered successfully.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ProfilesData {
+    pub profiles: Vec<Profile>,
 }
 
 impl ProfilesData {
     pub fn profiles(&self) -> &[Profile] {
-        &self.response.profiles
+        &self.profiles
     }
 
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
-        self.response.profiles.is_empty()
+        self.profiles.is_empty()
     }
 
     pub fn find(&self, profile_id: &str) -> Option<&Profile> {
@@ -64,13 +57,20 @@ pub async fn fetch_profiles(api: &wolf_api::WolfApi) -> Result<(ProfilesData, Ve
         tracing::warn!(%error, "failed to load profiles");
         PROFILES_LOAD_ERROR.to_string()
     })?;
+    // Fail fast, like the apps request: an unsuccessful response is the error state with Retry,
+    // and there is no reason to list lobbies to draw it.
+    if !response.success {
+        return Err(PROFILES_UNSUCCESSFUL.to_string());
+    }
     let lobbies = api.lobbies().list().await.map_err(|error| {
         tracing::warn!(%error, "failed to load lobbies");
         PROFILES_LOAD_ERROR.to_string()
     })?;
 
     Ok((
-        ProfilesData { response },
+        ProfilesData {
+            profiles: response.profiles,
+        },
         multi_user_lobbies(lobbies.lobbies),
     ))
 }
@@ -249,15 +249,15 @@ mod tests {
             name: "Bob".to_string(),
             pin: Some(vec![1, 2, 3, 4]),
         };
-        data.response.profiles.push(profile.clone());
+        data.profiles.push(profile.clone());
         profile.id = "alice".to_string();
         profile.pin = None;
-        data.response.profiles.push(profile);
+        data.profiles.push(profile);
 
         assert_eq!(data.pin("bob"), Some(vec![1, 2, 3, 4]));
         assert_eq!(data.pin("alice"), None);
         assert_eq!(data.pin("missing"), None);
-        data.response.profiles[0].pin = Some(Vec::new());
+        data.profiles[0].pin = Some(Vec::new());
         assert_eq!(data.pin("bob"), None, "an empty PIN is no PIN");
         assert!(data.find("bob").is_some());
         assert!(!data.is_empty());

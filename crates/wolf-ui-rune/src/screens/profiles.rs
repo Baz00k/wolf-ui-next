@@ -3,8 +3,8 @@
 //!
 //! States, all from one [`Loadable`]:
 //! - loading / not loaded → persona-card skeletons,
-//! - load failed → error alert with Retry (`crate::domain::load_profiles`),
-//! - ready but `success == false` → error alert,
+//! - load failed (Wolf unreachable, or `success: false`) → error alert with Retry
+//!   (`crate::domain::load_profiles`),
 //! - ready and empty → info alert telling the admin to create a profile,
 //! - ready → the persona grid: every profile card (avatar + name, PIN badge when protected)
 //!   followed by every multi-user lobby card (group glyph, connected-player badge, PIN badge).
@@ -40,6 +40,9 @@ pub struct ProfilesState {
     /// so a short list is centered vertically (`min-h-full`) while a long list still scrolls.
     /// `0.0` until the first layout.
     pub body_height: f32,
+    /// Retry was pressed: the button unmounted while the list reloads, so whatever replaces it
+    /// (the first card, or Retry again) takes focus when it lays out.
+    retried: bool,
 }
 
 /// The grid caps at five tracks: its `max-width` of `22rem * 5 + 2rem * 4` bounds the track
@@ -89,11 +92,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
     let body = match &s.domain.profiles.data {
         Loadable::Ready(_) => ready_body(s, window_width, min_height, page_pad, grid, grid_width),
-        Loadable::Failed(message) => alert_body(error_alert(
-            Some("Profiles unavailable".to_owned()),
-            message.clone(),
-            Some(retry_button()),
-        )),
+        Loadable::Failed(message) => alert_body(
+            error_alert(
+                Some("Profiles unavailable".to_owned()),
+                message.clone(),
+                Some(retry_button()),
+            )
+            // Like the grid: the failure lands after the shell's first layout, so Retry takes
+            // over from the header chrome that stood in for it. On the alert, not the body: the
+            // body keeps the loading body's key and rect, so it never reports a new layout.
+            .on_layout_tx(body_ready),
+        ),
         // `NotLoaded` is the first frame before services start: the same skeleton state as a
         // loading fetch.
         Loadable::NotLoaded | Loadable::Loading => {
@@ -110,7 +119,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
 }
 
-/// The ready-data body: grid, unsuccessful response alert, or empty alert.
+/// The ready-data body: grid or empty alert.
 fn ready_body(
     s: &State,
     window_width: f32,
@@ -122,16 +131,6 @@ fn ready_body(
     let Some(data) = s.domain.profiles_ready() else {
         return loading_body(window_width, min_height, page_pad, grid, grid_width);
     };
-    if !data.response.success {
-        // A 200 with `success: false` is still an error, no retry.
-        return alert_body(error_alert(
-            Some("Profiles unavailable".to_owned()),
-            "Wolf returned an unsuccessful profiles response. Try again once the service is ready."
-                .to_owned(),
-            None,
-        ));
-    }
-
     let profiles = data.profiles();
     let lobbies = &s.domain.lobbies;
     if profiles.is_empty() && lobbies.is_empty() {
@@ -169,7 +168,7 @@ fn ready_body(
                 // The laid-out grid is the entry focus arriving: with live data the profiles
                 // arrive after the shell's first layout, so the shell could only have focused
                 // header chrome (or Retry). The first card takes over once it mounts.
-                .on_layout_tx(grid_ready)
+                .on_layout_tx(body_ready)
                 .child(persona_grid(grid_width, grid, cards)),
         )
 }
@@ -279,6 +278,7 @@ fn retry_button() -> El {
         .size(ButtonSize::Lg)
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             crate::domain::load_profiles(s);
+            s.profiles.retried = s.domain.profiles.in_flight();
             tx.instant();
         })
 }
@@ -543,27 +543,36 @@ fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
-/// The ready grid laid out. With live data the profiles arrive after the shell's first layout, so
-/// the header chrome (or the error state's Retry) stood in for the first card; the card takes
-/// over now. Focus already placed (Back-restored, a scene's seed) is left alone.
-fn grid_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+/// The ready grid or the error alert laid out. With live data the profiles arrive after the
+/// shell's first layout, so the header chrome stood in for the first card (or the error state's
+/// Retry); that control takes over now. Focus already placed (Back-restored, a scene's seed) is
+/// left alone, unless Retry handed it on.
+fn body_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.screen != Screen::Profiles {
         return;
     }
-    if let Some(first) = entry_key(s) {
-        crate::focus::entry_ready(s, tx, first);
+    if let Some(key) = entry_key(s) {
+        if std::mem::take(&mut s.profiles.retried) {
+            crate::focus::focus_key(s, tx, key);
+        } else {
+            crate::focus::entry_ready(s, tx, key);
+        }
     }
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 /// The control entering Profiles focuses: the first profile, or the first lobby when no profile
-/// exists. `None` until the profiles have loaded.
+/// exists, or the error state's Retry. `None` while the profiles load.
 pub fn entry_key(s: &State) -> Option<String> {
-    let data = s.domain.profiles_ready()?;
-    data.profiles()
-        .first()
-        .map(|profile| profile_key(&profile.id))
-        .or_else(|| s.domain.lobbies.first().map(|lobby| lobby_key(&lobby.id)))
+    match &s.domain.profiles.data {
+        Loadable::Ready(data) => data
+            .profiles()
+            .first()
+            .map(|profile| profile_key(&profile.id))
+            .or_else(|| s.domain.lobbies.first().map(|lobby| lobby_key(&lobby.id))),
+        Loadable::Failed(_) => Some(RETRY_KEY.to_owned()),
+        Loadable::NotLoaded | Loadable::Loading => None,
+    }
 }
 
 #[cfg(test)]

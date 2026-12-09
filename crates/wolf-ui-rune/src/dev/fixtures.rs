@@ -198,7 +198,7 @@ pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
 /// Profiles screen data only.
 pub fn fill_profiles(s: &mut State) {
     s.domain.profiles.data.set_ready(ProfilesData {
-        response: profiles(),
+        profiles: profiles().profiles,
     });
     s.domain.lobbies = multi_user_lobbies(lobbies());
 }

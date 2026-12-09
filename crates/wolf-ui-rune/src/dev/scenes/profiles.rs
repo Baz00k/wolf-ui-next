@@ -49,7 +49,7 @@ pub fn lobby(s: &mut State) {
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
     if let Some(data) = s.domain.profiles.data.ready_mut() {
-        data.response.profiles.truncate(2);
+        data.profiles.truncate(2);
     }
     let mut party = fixtures::lobbies()
         .into_iter()

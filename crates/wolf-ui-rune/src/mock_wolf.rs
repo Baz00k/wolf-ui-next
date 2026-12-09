@@ -100,6 +100,10 @@ impl MockWolf {
         self.lock().pending = body.to_string();
     }
 
+    pub fn set_profiles(&self, body: &str) {
+        self.lock().profiles = body.to_string();
+    }
+
     /// Stop answering: requests are still logged as they arrive, so a test can count what the
     /// app sends while earlier requests are in flight. [`MockWolf::release`] answers them all.
     pub fn hold(&self) {

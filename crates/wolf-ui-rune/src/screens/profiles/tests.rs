@@ -136,7 +136,7 @@ fn an_empty_pin_is_no_pin() {
         .profiles
         .data
         .ready_mut()
-        .and_then(|data| data.response.profiles.iter_mut().find(|p| p.id == "bob"))
+        .and_then(|data| data.profiles.iter_mut().find(|p| p.id == "bob"))
         .expect("bob is a fixture profile")
         .pin = Some(Vec::new());
     assert_eq!(s.domain.profile_pin("bob"), None);
@@ -513,7 +513,7 @@ fn the_skeleton_pulse_stops_when_profiles_arrive() {
 
     rt.update(|s, _tx| {
         s.domain.profiles.data.set_ready(ProfilesData {
-            response: crate::dev::fixtures::profiles(),
+            profiles: crate::dev::fixtures::profiles().profiles,
         });
         s.domain.lobbies.clear();
     });

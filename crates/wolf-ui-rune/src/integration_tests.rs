@@ -1466,16 +1466,14 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
         .unwrap_or_else(|| panic!("profiles failed: {:?}", rt.state.domain.profiles));
     println!(
         "live wolf: {} profiles: {:?}",
-        profiles.response.profiles.len(),
+        profiles.profiles.len(),
         profiles
-            .response
             .profiles
             .iter()
             .map(|profile| format!("{} ({})", profile.name, profile.id))
             .collect::<Vec<_>>()
     );
     let profile_id = profiles
-        .response
         .profiles
         .iter()
         .find(|profile| !profile.apps.is_empty())

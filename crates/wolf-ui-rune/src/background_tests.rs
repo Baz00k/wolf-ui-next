@@ -403,3 +403,34 @@ fn another_profiles_response_does_not_unblock_this_librarys_refresh() {
     );
     wolf.release();
 }
+
+/// Wolf answering the profile list with `success: false` is a failure the player can retry from
+/// the root screen, with Retry focused, like the apps screen's.
+#[test]
+fn an_unsuccessful_profiles_response_offers_a_focused_retry() {
+    let wolf = MockWolf::start();
+    wolf.set_profiles(r#"{"success":false,"profiles":[]}"#);
+    let mut rt = boot(&wolf);
+    let retry = crate::screens::profiles::RETRY_KEY;
+    let mut offered = false;
+    for _ in 0..1000 {
+        rt.frame(0.001);
+        if shows(&rt, retry) {
+            offered = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(offered, "the failure offers Retry");
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some(retry), "Retry takes focus");
+
+    wolf.set_profiles(crate::dev::fixtures::PROFILES_JSON);
+    rt.update(|s, tx| {
+        crate::input::dispatch(s, tx, crate::input::Action::Confirm);
+    });
+    let alice_card = format!("profiles/card/{ALICE}");
+    assert!(pump(&mut rt, |s| s.domain.profiles_ready().is_some()));
+    settle(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some(alice_card.as_str()));
+}
