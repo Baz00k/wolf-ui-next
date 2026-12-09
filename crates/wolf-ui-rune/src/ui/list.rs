@@ -29,7 +29,6 @@ struct Metrics {
     value: TextStyle,
     heading: TextStyle,
     note: TextStyle,
-    control: f32,
 }
 
 fn metrics(width: f32) -> Metrics {
@@ -48,7 +47,6 @@ fn metrics(width: f32) -> Metrics {
             .lh(heading * 1.45)
             .tracking(heading * 0.05),
         note: TextStyle::new(body, 400.0).lh(body * 1.5),
-        control: 1.0,
     }
 }
 
@@ -214,7 +212,7 @@ impl ListRow {
                     .wrap(),
             );
         if loading {
-            line = line.child(crate::ui::skeleton_still(96.0 * m.control, m.value.size));
+            line = line.child(crate::ui::skeleton_still(96.0, m.value.size));
         } else if let Some(trailing) = self.trailing {
             line = line.child(trailing_el(trailing, &m));
         }
@@ -268,13 +266,13 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
     match trailing {
         Trailing::Choice(value) => group
             .child(value_text(value, c.foreground))
-            .child(chevron(20.0 * m.control, c.muted_foreground)),
+            .child(chevron(20.0, c.muted_foreground)),
         Trailing::Toggle(on) => group
             .child(value_text(
                 if on { "On" } else { "Off" }.to_string(),
                 if on { c.foreground } else { c.muted_foreground },
             ))
-            .child(switch(on, m.control)),
+            .child(switch(on)),
         Trailing::Status(value, tone) => group.child(value_text(value, tone.color())),
         Trailing::Action(label) => group.child(
             el().key("action")
@@ -287,7 +285,7 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
                 .child(value_text(label, c.secondary_foreground)),
         ),
         Trailing::Busy(value) => group
-            .child(crate::ui::spinner(20.0 * m.control, c.foreground))
+            .child(crate::ui::spinner(20.0, c.foreground))
             .child(value_text(value, c.foreground)),
     }
 }
@@ -305,11 +303,11 @@ fn chevron(size: f32, color: Color) -> El {
 }
 
 /// A pill switch: knob right and filled when on.
-fn switch(on: bool, scale: f32) -> El {
+fn switch(on: bool) -> El {
     let c = palette();
-    let (w, h) = (52.0 * scale, 30.0 * scale);
-    let knob = h - 8.0 * scale;
-    let inset = 4.0 * scale;
+    let (w, h) = (52.0, 30.0);
+    let knob = h - 8.0;
+    let inset = 4.0;
     let (track, knob_fill, track_border) = if on {
         (c.primary, c.primary_foreground, c.primary)
     } else {

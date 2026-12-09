@@ -75,12 +75,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --manifest-path crates/wolf-ui-rune/Cargo.toml
 
 # Real sources (and anything else the crate grows, e.g. assets/fonts). Only
-# this layer and the final link rerun on app changes. The dev worktrees'
-# `.cargo/config.toml` points the target dir at a host path, so drop it, and
-# touch everything: COPY preserves host mtimes that are older than the stub
-# build, which would make cargo consider the stub binary fresh.
+# this layer and the final link rerun on app changes. Touch everything: COPY
+# preserves host mtimes that are older than the stub build, which would make
+# cargo consider the stub binary fresh.
 COPY crates/wolf-ui-rune ./crates/wolf-ui-rune
-RUN rm -rf crates/wolf-ui-rune/.cargo && find crates/wolf-ui-rune -type f -exec touch {} +
+RUN find crates/wolf-ui-rune -type f -exec touch {} +
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \

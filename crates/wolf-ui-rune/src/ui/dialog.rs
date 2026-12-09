@@ -174,6 +174,7 @@ impl<S: PointerHost> DialogShell<S> {
     }
 
     /// The card alone, with no scrim or modal behaviour.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn panel(self) -> El {
         self.card(None)
     }

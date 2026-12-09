@@ -14,8 +14,8 @@ Protocol (files in OUT, which the host mounts from a run directory):
     socket                {"wayland_display": "wayland-N"} once the element listens
 
 The host converts the raw frame to PNG and deletes request/shot files. Nothing
-here measures or changes the compositor: caps, socket naming and the software
-render target are exactly what `scripts/measure-wolf-compositor.py` uses.
+here changes the compositor: caps, socket naming and the software render target
+are Wolf's own.
 
 Environment: XDG_RUNTIME_DIR (required), OUT (default /frames),
 WIDTH/HEIGHT/FPS (default 1920x1080@60), RENDER_NODE (default software).

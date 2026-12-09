@@ -142,59 +142,6 @@ impl UpdateState {
     }
 }
 
-// --- Scenes ---
-
-fn scene_on_update_row(s: &mut State, outcome: Option<PullOutcome>) {
-    crate::screens::settings::scene_page(s);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-    if let Some(outcome) = outcome {
-        s.domain
-            .pulls
-            .finish(crate::fixtures::WOLF_UI_IMAGE, outcome);
-    }
-    crate::screens::settings::scene_focus(s, UPDATE_KEY);
-}
-
-/// `--scene settings-update`: nothing tried yet; the row offers "Check for updates".
-pub fn scene_unchecked(s: &mut State) {
-    scene_on_update_row(s, None);
-}
-
-/// `--scene settings-update-pulling`: a Wolf UI update 63 % done, the row focused.
-pub fn scene_pulling(s: &mut State) {
-    scene_on_update_row(s, None);
-    let source = crate::fixtures::WOLF_UI_IMAGE;
-    s.domain
-        .pulls
-        .start(source, crate::domain::PullKind::Update);
-    s.domain.pulls.set_progress(source, 63);
-}
-
-/// `--scene settings-update-current`: the check found nothing newer.
-pub fn scene_up_to_date(s: &mut State) {
-    scene_on_update_row(s, Some(PullOutcome::UpToDate));
-}
-
-/// `--scene settings-update-downloaded`: a new image is on disk, used from the next session.
-pub fn scene_downloaded(s: &mut State) {
-    scene_on_update_row(s, Some(PullOutcome::Downloaded));
-}
-
-/// `--scene settings-update-pull-failed`: the download failed; the row offers to try again.
-pub fn scene_pull_failed(s: &mut State) {
-    scene_on_update_row(s, Some(PullOutcome::Failed));
-}
-
-/// `--scene settings-update-failed`: the image lookup failed; the row checks again.
-pub fn scene_lookup_failed(s: &mut State) {
-    crate::screens::settings::scene_page(s);
-    s.domain
-        .wolf_ui_image
-        .data
-        .set_failed("Wolf returned no Moonlight apps.");
-    crate::screens::settings::scene_focus(s, RETRY_KEY);
-}
-
 #[cfg(test)]
 mod tests {
     use rune::{App, AppSpec, Env, Runtime};
@@ -205,7 +152,7 @@ mod tests {
 
     fn fixture_state() -> State {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         // No pull in flight: the Update row must start a pull.
         s.domain.pulls = crate::domain::ImagePullsState::default();
         s.screen = Screen::Settings;
@@ -256,7 +203,10 @@ mod tests {
 
         rt.click(UPDATE_KEY);
         assert_eq!(
-            rt.state.domain.pulls.kind(crate::fixtures::WOLF_UI_IMAGE),
+            rt.state
+                .domain
+                .pulls
+                .kind(crate::dev::fixtures::WOLF_UI_IMAGE),
             Some(PullKind::Update),
             "pressing the row calls domain::update_wolf_ui_image -> start_image_pull"
         );
@@ -265,7 +215,7 @@ mod tests {
     #[test]
     fn a_running_pull_shows_progress_and_keeps_the_row_focusable() {
         let mut s = fixture_state();
-        let source = crate::fixtures::WOLF_UI_IMAGE;
+        let source = crate::dev::fixtures::WOLF_UI_IMAGE;
         s.domain.pulls.start(source, PullKind::Update);
         s.domain.pulls.set_progress(source, 63);
         let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
@@ -289,7 +239,10 @@ mod tests {
         rt.click(UPDATE_KEY);
         settle(&mut rt);
         assert_eq!(
-            rt.state.domain.pulls.kind(crate::fixtures::WOLF_UI_IMAGE),
+            rt.state
+                .domain
+                .pulls
+                .kind(crate::dev::fixtures::WOLF_UI_IMAGE),
             Some(PullKind::Update)
         );
     }
@@ -325,7 +278,7 @@ mod tests {
             if let Some(outcome) = outcome {
                 s.domain
                     .pulls
-                    .finish(crate::fixtures::WOLF_UI_IMAGE, outcome);
+                    .finish(crate::dev::fixtures::WOLF_UI_IMAGE, outcome);
             }
             let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
             settle(&mut rt);

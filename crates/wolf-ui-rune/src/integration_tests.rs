@@ -6,11 +6,11 @@
 
 use std::time::Duration;
 
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::dev::fixtures;
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
-use crate::fixtures;
 use crate::input::{self, Action};
 use crate::state::{Screen, State};
 
@@ -27,19 +27,21 @@ fn state() -> State {
     s
 }
 
-fn runtime() -> Runtime<State> {
-    // Install the same poll hook the real app has, so the apps screen's refresh timer is part
-    // of what these end-to-end tests observe.
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("integration", SIZE, state, crate::root_view)
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
-    let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
+/// The app exactly as `main` builds it (root view, poll hook, key capture hooks), on the fixture
+/// profiles, at `size` in a window of `scale` device pixels per point.
+fn runtime_scaled(size: (f32, f32), scale: f32) -> Runtime<State> {
+    let app = crate::app(crate::spec(size, state));
+    let mut rt = app.headless_runtime(size, Env::new(true, scale));
     settle(&mut rt);
     rt
+}
+
+fn runtime_at(size: (f32, f32)) -> Runtime<State> {
+    runtime_scaled(size, 1.0)
+}
+
+fn runtime() -> Runtime<State> {
+    runtime_at(SIZE)
 }
 
 /// The window Wolf's compositor captured the focus-restore bug in: five persona cards fit one
@@ -48,16 +50,7 @@ fn runtime() -> Runtime<State> {
 const WIDE: (f32, f32) = (1920.0, 1080.0);
 
 fn wide_runtime() -> Runtime<State> {
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-wide", WIDE, state, crate::root_view)
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
-    let mut rt = app.headless_runtime(WIDE, Env::new(true, 1.0));
-    settle(&mut rt);
-    rt
+    runtime_at(WIDE)
 }
 
 fn settle(rt: &mut Runtime<State>) {
@@ -119,7 +112,7 @@ fn app_card_keys(s: &State, profile_id: &str) -> Vec<String> {
         .domain
         .apps_ready(profile_id)
         .expect("fixture apps are loaded");
-    crate::domain::apps::app_cards(data, profile_id, s.apps.filter)
+    crate::dev::fixtures::app_cards(data, profile_id, s.apps.filter)
         .iter()
         .map(|card| format!("apps/card/{}", card.id))
         .collect()
@@ -279,13 +272,7 @@ fn gamepad_journey_matches_the_keyboard_one() {
 
 /// The production app with the `AppHandle` the gamepad reader thread posts to.
 fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-gamepad", WIDE, state, crate::root_view)
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
+    let app = crate::app(crate::spec(WIDE, state));
     let handle = app.handle();
     let mut rt = app.headless_runtime(WIDE, Env::new(true, 1.0));
     settle(&mut rt);
@@ -1215,14 +1202,10 @@ const REPRO: (f32, f32) = (1600.0, 900.0);
 const LOBBY_REPRO: (f32, f32) = (1920.0, 1080.0);
 
 fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
-    let spec = AppSpec {
+    let app = crate::app(AppSpec {
         setup: Some(crate::images::setup),
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-decode", size, State::default, crate::root_view)
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
+        ..crate::spec(size, State::default)
+    });
     let handle = app.handle();
     let mut rt = app
         .init(move || crate::state::initial_state(handle))
@@ -1247,7 +1230,7 @@ fn alice_avatar_path() -> String {
 }
 
 fn fixture_bytes(name: &str) -> Vec<u8> {
-    std::fs::read(crate::images::fixture_dir().join(name)).expect("fixture image")
+    std::fs::read(crate::dev::fixtures::image_dir().join(name)).expect("fixture image")
 }
 
 /// Wait for `expected` decodes to become drawable. The decode runs on Rune's worker threads; the
@@ -1448,12 +1431,10 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
         std::env::set_var("WOLF_SOCKET_PATH", "/tmp/sockets/wolf.sock");
     }
 
-    let config = rune::AppSpec {
+    let app = crate::app(AppSpec {
         setup: Some(crate::images::setup),
-        poll: Some(crate::state::poll),
-        ..rune::AppSpec::new("live-wolf", SIZE, State::default, crate::root_view)
-    };
-    let app = App::new(config).on_key_capture(input::on_key_capture);
+        ..crate::spec(SIZE, State::default)
+    });
     let handle = app.handle();
     let mut rt = app
         .on_ready(move |_| {
@@ -1590,29 +1571,6 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
 
 // --- Pointer parity: hover is focus, in every state the user reported broken. ---
 
-/// The production root as `main.rs` builds it: `input::track_root` around the routed view, so
-/// pointer moves reach the hover path.
-fn tracked_runtime_at(size: (f32, f32)) -> Runtime<State> {
-    tracked_runtime_scaled(size, 1.0)
-}
-
-/// [`tracked_runtime_at`] in a window whose own scale is `scale` device pixels per point (a
-/// HiDPI desktop, or the snapshot harness's `--scale`).
-fn tracked_runtime_scaled(size: (f32, f32), scale: f32) -> Runtime<State> {
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-tracked", size, state, |s, cx| {
-            crate::root_view(s, cx)
-        })
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
-    let mut rt = app.headless_runtime(size, Env::new(true, scale));
-    settle(&mut rt);
-    rt
-}
-
 fn hover(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
     rt.pointer_move(x, y);
@@ -1638,7 +1596,7 @@ fn paints_focus(rt: &Runtime<State>, key: &str) -> bool {
 /// kept the skeleton's header-only targets and hovering a card did nothing until an arrow press.
 #[test]
 fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
-    let mut rt = tracked_runtime_at(WIDE);
+    let mut rt = runtime_at(WIDE);
     let profile = fixtures::STRESS_PROFILE_ID;
     rt.update(|s, tx| {
         s.domain
@@ -1678,7 +1636,7 @@ fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
 /// product still remembered as focused was a no-op, so the header Back button showed nothing.
 #[test]
 fn hovering_back_again_after_a_background_click_focuses_it() {
-    let mut rt = tracked_runtime_at(SIZE);
+    let mut rt = runtime_at(SIZE);
     enter(&mut rt);
     hover(&mut rt, "shell/back");
     assert_eq!(focused(&rt).as_deref(), Some("shell/back"));
@@ -1702,7 +1660,7 @@ fn hovering_back_again_after_a_background_click_focuses_it() {
 /// root never heard those moves.
 #[test]
 fn hovering_a_dialog_row_focuses_it() {
-    let mut rt = tracked_runtime_at(SIZE);
+    let mut rt = runtime_at(SIZE);
     enter(&mut rt);
     enter(&mut rt);
     assert!(rt.state.dialogs.open.is_some(), "the app dialog is open");
@@ -1725,7 +1683,7 @@ fn hovering_a_dialog_row_focuses_it() {
 #[test]
 fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
     use crate::dialogs::end_session::{CANCEL_KEY, CONFIRM_KEY};
-    let mut rt = tracked_runtime_at(SIZE);
+    let mut rt = runtime_at(SIZE);
     enter(&mut rt);
     rt.update(|s, tx| {
         s.focus.seed("shell/session");
@@ -1764,7 +1722,7 @@ fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
 /// may keep (or inherit) the focus look.
 #[test]
 fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
-    let mut rt = tracked_runtime_at(SIZE);
+    let mut rt = runtime_at(SIZE);
     enter(&mut rt);
     enter(&mut rt);
     let Some(Dialog::AppActions {
@@ -1803,7 +1761,7 @@ fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
 #[test]
 fn the_hovered_header_button_looks_exactly_like_the_focused_one() {
     let capture = |hovered: bool| {
-        let mut rt = tracked_runtime_at(SIZE);
+        let mut rt = runtime_at(SIZE);
         enter(&mut rt);
         if hovered {
             hover(&mut rt, "shell/back");
@@ -1846,7 +1804,7 @@ fn hover_device_px(rt: &mut Runtime<State>, key: &str) {
 /// its ring and a working arrow and pointer path.
 #[test]
 fn resizing_mid_session_rescales_and_keeps_focus() {
-    let mut rt = tracked_runtime_at(WIDE);
+    let mut rt = runtime_at(WIDE);
     enter(&mut rt); // Alice's apps
     let cards = app_card_keys(&rt.state, ALICE);
     key(&mut rt, Key::Right);
@@ -1885,7 +1843,7 @@ fn resizing_mid_session_rescales_and_keeps_focus() {
 /// pixels, the host divides by the zoomed input scale, and the card under the pointer focuses.
 #[test]
 fn hover_hits_the_card_under_the_pointer_at_scale_2() {
-    let mut rt = tracked_runtime_at(UHD);
+    let mut rt = runtime_at(UHD);
     assert_eq!((rt.zoom(), rt.input_scale()), (2.0, 2.0));
     for card in ["profiles/card/bob", "profiles/card/stress", "shell/session"] {
         hover_device_px(&mut rt, card);
@@ -1903,8 +1861,8 @@ fn hover_hits_the_card_under_the_pointer_at_scale_2() {
 /// at scale 1: the rule reads device pixels, so both draw the identical design-point layout.
 #[test]
 fn a_hidpi_window_and_a_4k_window_lay_out_the_same() {
-    let hidpi = tracked_runtime_scaled(WIDE, 2.0);
-    let uhd = tracked_runtime_at(UHD);
+    let hidpi = runtime_scaled(WIDE, 2.0);
+    let uhd = runtime_at(UHD);
     assert_eq!(hidpi.zoom(), 1.0);
     assert_eq!(uhd.zoom(), 2.0);
     assert_eq!(hidpi.input_scale(), uhd.input_scale());

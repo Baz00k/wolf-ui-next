@@ -156,8 +156,8 @@ mod tests {
     #[test]
     fn a_lobby_event_updates_every_loaded_list_at_once() {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
-        let stress = crate::fixtures::STRESS_PROFILE_ID;
+        crate::dev::fixtures::fill(&mut s);
+        let stress = crate::dev::fixtures::STRESS_PROFILE_ID;
         let revision = s.domain.apps_revision;
         let mut tx = Tx::default();
 

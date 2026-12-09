@@ -84,6 +84,7 @@ impl Permissions {
     }
 
     /// Every capability, for scenes and tests that show the whole page.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn all() -> Self {
         Self::only(&Capability::ALL)
     }

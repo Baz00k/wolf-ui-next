@@ -14,7 +14,7 @@
 use rune::{El, Tx, text};
 
 use super::dialog::PointerHost;
-use super::interactive::{Confirm, Control, Look, Ring, interactive, surface};
+use super::interactive::{Confirm, Control, Look, Ring, interactive};
 use crate::audio::Sound;
 use crate::theme::{palette, radius, space, type_};
 
@@ -30,7 +30,6 @@ pub enum ButtonVariant {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum ButtonSize {
     /// `h-14 px-6 text-base` (the `sm:` value of `h-12`).
     #[default]
@@ -41,12 +40,7 @@ pub enum ButtonSize {
     Lg,
     /// `h-16 px-8 text-xl font-semibold`.
     Xl,
-    /// Square `sm:h-12 w-12`, round.
-    IconSm,
-    /// Square `sm:h-14 w-14`, rounded-lg.
-    Icon,
     /// Square `sm:h-16 w-16`, rounded-lg.
-    #[allow(dead_code)]
     IconLg,
 }
 
@@ -57,8 +51,6 @@ fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle, f32, bool) {
         ButtonSize::Sm => (48.0, space::S4, type_::BUTTON, radius::LG, false),
         ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG, radius::LG, false),
         ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL, radius::LG, false),
-        ButtonSize::IconSm => (48.0, 0.0, type_::BUTTON, radius::FULL, true),
-        ButtonSize::Icon => (56.0, 0.0, type_::BUTTON, radius::LG, true),
         ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG, radius::LG, true),
     }
 }
@@ -256,8 +248,9 @@ impl Button {
     }
 
     /// Finish a disabled or purely decorative button: no handler.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn build(self) -> El {
-        self.finish(surface)
+        self.finish(super::interactive::surface)
     }
 }
 
@@ -326,8 +319,6 @@ mod tests {
             (ButtonSize::Sm, 48.0, space::S4, radius::LG, false),
             (ButtonSize::Lg, 64.0, space::S8, radius::LG, false),
             (ButtonSize::Xl, 64.0, space::S8, radius::LG, false),
-            (ButtonSize::IconSm, 48.0, 0.0, radius::FULL, true),
-            (ButtonSize::Icon, 56.0, 0.0, radius::LG, true),
             (ButtonSize::IconLg, 64.0, 0.0, radius::LG, true),
         ];
         for (size, height, pad, corner, icon_only) in expected {

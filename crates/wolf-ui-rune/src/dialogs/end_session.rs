@@ -5,11 +5,11 @@
 //! control) and disabled while the request is pending, and a failed request keeps the dialog open
 //! with an inline error alert and turns the confirm label into "Retry".
 
-use rune::{El, Tx, row, text, tok::TextStyle};
+use rune::{El, Tx, row, text};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
-use crate::theme::{palette, space};
+use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, WIDTH_XL, cancel_button};
 use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
 
@@ -22,9 +22,6 @@ use super::Dialog;
 pub const CANCEL_KEY: &str = "shell/session/cancel";
 /// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
-
-/// Dioxus `text-lg leading-8` on the confirmation copy.
-const SESSION_BODY: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
 
 /// The End session request settled. A failure keeps the confirmation open with its inline alert
 /// and Retry; success leaves it as it is while Wolf tears the stream down.
@@ -78,7 +75,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
         .child(
             text("Are you sure you want to end this session? This will disconnect your stream.")
                 .key("shell/session/body")
-                .font(SESSION_BODY)
+                .font(type_::LG_RELAXED)
                 .color(c.muted_foreground)
                 .align(rune::Align::Center)
                 .wrap(),

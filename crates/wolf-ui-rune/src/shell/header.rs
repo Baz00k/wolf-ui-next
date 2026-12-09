@@ -29,7 +29,7 @@ use super::session;
 /// Dioxus `ButtonSize::IconLg`: a 64 pt square (the header row's height). Never scaled.
 const CONTROL: f32 = 64.0;
 
-/// Height of the header for a screen. Returns 0 for screens without chrome.
+/// Height of the header for a screen.
 ///
 /// Width matters because the padding and the profiles title ramp at `sm:`/`md:`.
 pub fn height(screen: &Screen, width: f32) -> f32 {
@@ -38,7 +38,6 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
         Screen::Profiles => pad_top + type_::profile_page_title(width).size,
         Screen::ProfileApps { .. } => pad_top + CONTROL,
         Screen::Settings => pad_top + CONTROL + 24.0,
-        _ => 0.0,
     }
 }
 
@@ -46,7 +45,7 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
 fn pad_top(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0),
-        _ => bp::at(width, 24.0, 40.0, 40.0, 40.0),
+        Screen::ProfileApps { .. } | Screen::Settings => bp::at(width, 24.0, 40.0, 40.0, 40.0),
     }
 }
 
@@ -59,7 +58,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::ProfileApps { .. } => bp::at(width, 24.0, 48.0, 48.0, 48.0),
         // On the edge of the centred settings column (48 pt where the column is full width).
         Screen::Settings => crate::screens::settings::column_left(width),
-        _ => 0.0,
     };
     let gap = bp::at(width, 12.0, 16.0, 16.0, 16.0); // `gap-3 sm:gap-4`
     let c = palette();
@@ -131,7 +129,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .font(type_::section_page_title(width))
                     .color(c.foreground),
             ),
-        _ => el(),
     }
 }
 

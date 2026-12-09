@@ -28,6 +28,11 @@ futures-util = "0.3"
 # Content hash for the persistent image cache (`src/image_cache.rs`). Already in Rune's graph.
 blake3 = "1.8"
 
+[features]
+# Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs
+# (`scripts/run.sh`). Off in the release image; tests always compile them.
+dev-scenes = []
+
 [patch.crates-io]
 # Only the patches the Wolf-only feature set pulls in (no accesskit, no sctk-adwaita CSD frame).
 winit = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }

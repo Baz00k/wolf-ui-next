@@ -31,24 +31,14 @@ use std::collections::HashMap;
 
 use wolf_api::lobbies::Lobby;
 
-#[allow(unused_imports)] // re-exported for the screen agents
 pub use app_actions::{
     LobbyAction, PendingAppAction, PendingLobbyAction, join_lobby, run_app_action, stop_lobby,
 };
-#[allow(unused_imports)]
-pub use apps::{
-    AppAction, AppCardData, AppFilter, AppStatus, AppStatusKind, AppStatusTone, AppsData,
-};
-#[allow(unused_imports)]
-pub use apps::{load_apps, refresh_apps};
-#[allow(unused_imports)]
+pub use apps::{AppAction, AppCardData, AppsData, load_apps};
 pub use image_pulls::{ImagePullsState, PullKind, PullOutcome};
 pub use loadable::{Loadable, Remote};
-#[allow(unused_imports)]
 pub use profiles::{ProfilesData, load_profiles};
-#[allow(unused_imports)]
 pub use session::stop_current_session;
-#[allow(unused_imports)]
 pub use settings::{WolfUiImageState, load_wolf_ui_image, update_wolf_ui_image};
 
 use crate::state::State;

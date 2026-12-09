@@ -116,6 +116,7 @@ impl ImagePullsState {
     }
 
     /// Running pulls: image, kind, progress (any order).
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn active(&self) -> impl Iterator<Item = (&str, PullKind, u8)> {
         self.pulls.iter().filter_map(|(image, pull)| match pull {
             Pull::Active { kind, progress } => Some((image.as_str(), *kind, *progress)),
@@ -124,6 +125,7 @@ impl ImagePullsState {
     }
 
     /// Finished pulls: image and outcome (any order).
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn outcomes(&self) -> impl Iterator<Item = (&str, PullOutcome)> {
         self.pulls.iter().filter_map(|(image, pull)| match pull {
             Pull::Finished(outcome) => Some((image.as_str(), *outcome)),

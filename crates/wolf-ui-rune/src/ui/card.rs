@@ -45,21 +45,8 @@ fn trigger_base<S: PointerHost>(
     .press_scale(0.985)
 }
 
-/// A focusable poster/grid card.
+/// A focusable poster/grid card. `on_press` gets [`Tx`] (open a dialog, push a toast, move focus).
 pub fn card_trigger<S: PointerHost>(
-    key: impl Into<String>,
-    action_label: impl Into<String>,
-    on_press: impl Fn(&mut S) + 'static,
-    content: El,
-) -> El {
-    trigger_base(key, action_label, move |s: &mut S, _tx: &mut Tx| {
-        on_press(s)
-    })
-    .child(content)
-}
-
-/// [`card_trigger`] with [`Tx`] (open a dialog, push a toast, move focus).
-pub fn card_trigger_tx<S: PointerHost>(
     key: impl Into<String>,
     action_label: impl Into<String>,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
@@ -89,7 +76,7 @@ mod tests {
                     col().key(format!("cell-{i}")).w(96.0).child(card_trigger(
                         format!("card-{i}"),
                         "Launch",
-                        |s: &mut S| s.n += 1,
+                        |s: &mut S, _: &mut rune::Tx| s.n += 1,
                         el(),
                     ))
                 })))

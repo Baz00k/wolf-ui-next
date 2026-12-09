@@ -1,16 +1,16 @@
-//! Headless behaviour tests for the spatial focus system. They drive the real `demo_view`
-//! through Rune's key routing (the same `on_key` path the app uses) and read Rune's focus.
+//! Headless behaviour tests for the spatial focus system. They drive the `focus-grid` scene's
+//! view (`dev::focus_grid`) through Rune's key routing (the same `on_key` path the app uses) and read Rune's focus.
 
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::state::{Screen, State};
 
-use super::{NavDirection, activate_focused, demo_view, focus_key, resolve_entry, screen_entered};
+use super::{NavDirection, activate_focused, focus_key, resolve_entry, screen_entered};
 
 /// The demo inside the production root's input tracker, so pointer presses and hover reach focus
 /// the way they do in the app.
-fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
-    crate::input::track_root(demo_view(s, cx))
+fn view(s: &State, _cx: &mut rune::Cx<State>) -> rune::El {
+    crate::input::track_root(crate::dev::focus_grid::view(s))
 }
 
 fn runtime() -> Runtime<State> {
@@ -158,7 +158,7 @@ fn down_repeatedly_scrolls_the_focused_card_into_view() {
 #[test]
 fn focus_cannot_escape_an_open_modal() {
     let mut rt = runtime();
-    rt.update(|s, _| s.focus.demo.dialog = true);
+    rt.update(|s, _| s.dev.focus_grid.dialog = true);
     settle(&mut rt);
     focus_on(&mut rt, "dialog/quit");
 
@@ -242,7 +242,10 @@ fn activate_focused_presses_the_focused_card() {
         assert!(activate_focused(s, tx));
     });
     settle(&mut rt);
-    assert_eq!(rt.state.focus.demo.pressed.as_deref(), Some("grid/card-3"));
+    assert_eq!(
+        rt.state.dev.focus_grid.pressed.as_deref(),
+        Some("grid/card-3")
+    );
 }
 
 #[test]
@@ -383,14 +386,16 @@ fn enter_key_presses_the_focused_card() {
     let mut rt = runtime();
     focus_on(&mut rt, "grid/card-3");
     key(&mut rt, Key::Enter);
-    eprintln!("pressed: {:?}", rt.state.focus.demo.pressed);
-    assert_eq!(rt.state.focus.demo.pressed.as_deref(), Some("grid/card-3"));
+    assert_eq!(
+        rt.state.dev.focus_grid.pressed.as_deref(),
+        Some("grid/card-3")
+    );
 }
 
 #[test]
 fn styled_current_key_follows_focus_and_not_the_stale_snapshot() {
     let mut rt = runtime();
-    rt.update(|s, _| s.focus.demo.dialog = true);
+    rt.update(|s, _| s.dev.focus_grid.dialog = true);
     settle(&mut rt);
     focus_on(&mut rt, "dialog/quit");
     key(&mut rt, Key::Right);

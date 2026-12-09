@@ -52,6 +52,20 @@ impl MockWolf {
         .expect("mock Wolf client")
     }
 
+    /// A client whose requests the kernel accepts but nobody ever answers, so an action stays in
+    /// flight for as long as the returned listener lives.
+    pub fn unanswered() -> (TcpListener, wolf_api::WolfApi) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind silent Wolf");
+        let addr = listener.local_addr().expect("silent Wolf address");
+        let client = wolf_api::client_with_config(
+            wolf_api::ClientConfig::new()
+                .transport(wolf_api::ApiTransport::Tcp)
+                .base_url(format!("http://{addr}")),
+        )
+        .expect("silent Wolf client");
+        (listener, client)
+    }
+
     /// Requests so far whose `METHOD /path` starts with `prefix`.
     pub fn count(&self, prefix: &str) -> usize {
         let shared = self.shared.lock().unwrap();
@@ -132,7 +146,7 @@ fn serve(stream: TcpStream, shared: &Mutex<Shared>) {
         return;
     }
     let (status, body) = match path {
-        "/api/v1/profiles" => ("200 OK", crate::fixtures::PROFILES_JSON.to_string()),
+        "/api/v1/profiles" => ("200 OK", crate::dev::fixtures::PROFILES_JSON.to_string()),
         "/api/v1/lobbies" => ("200 OK", r#"{"success":true,"lobbies":[]}"#.to_string()),
         "/api/v1/sessions" => ("200 OK", r#"{"success":true,"sessions":[]}"#.to_string()),
         "/api/v1/clients" => ("200 OK", r#"{"success":true,"clients":[]}"#.to_string()),

@@ -22,21 +22,6 @@ pub enum Screen {
     /// Settings: this device's controller and pointer settings, interface sounds and the Wolf UI
     /// update, one scrolling page (`docs/settings-design.md`).
     Settings,
-    /// Debug-only text dump of domain fixtures (`fixtures-dump` scene). OWNER: domain agent.
-    FixturesDump,
-    /// Icon/cover loading proof screen (`--scene images`). OWNER: images agent.
-    Images,
-    /// Spatial-focus proof grid (`--scene focus-grid`). Owned by the focus agent.
-    FocusGrid,
-    /// Design-system showcase (`crate::ui::scene`), scene-only. The `Primitives*` variants are
-    /// the per-family proof stills (toasts, status alerts, skeletons, progress).
-    Primitives,
-    PrimitivesToasts,
-    PrimitivesStatus,
-    PrimitivesSkeletons,
-    PrimitivesProgress,
-    /// Every [`crate::ui::icon::Icon`] at 32 and 64 pt (`--scene icons`), to review the set.
-    Icons,
 }
 
 #[derive(Default)]
@@ -56,6 +41,9 @@ pub struct State {
     pub images: crate::images::ImagesState,
     /// The UI scale's page zoom, as the root view last set it ([`crate::theme::apply`]).
     pub zoom: crate::theme::UiZoom,
+    /// Showcase screens and scene-only state (`--scene`); never in a release build.
+    #[cfg(any(test, feature = "dev-scenes"))]
+    pub dev: crate::dev::DevState,
 }
 
 /// The state `main` boots with: image decodes commit the view themselves
@@ -77,7 +65,6 @@ pub fn on_ready(handle: AppHandle<State>) -> impl FnMut(&rune::WindowHandle) + '
 
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
 fn start_services(handle: AppHandle<State>) {
-    crate::startup_trace::mark("app.on_ready");
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();
@@ -87,7 +74,6 @@ fn start_services(handle: AppHandle<State>) {
         s.api = Some(api);
         s.preferences = crate::preferences::PreferencesState::load_from_env();
         crate::domain::on_services_started(s);
-        crate::startup_trace::open_profile(s, tx);
     });
     crate::input::start_gamepad(handle.clone());
     crate::audio::start(handle);
@@ -213,21 +199,21 @@ mod tests {
         use crate::dialogs::Dialog;
 
         let mut s = crate::state::State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         s.screen = crate::state::Screen::ProfileApps {
-            profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+            profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
         };
         let mut tx = Tx::default();
         crate::dialogs::open(
             &mut s,
             &mut tx,
             Dialog::app_actions(
-                crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
                 "254488297".to_owned(),
             ),
         );
         s.domain.pending_app_action = Some(PendingAppAction {
-            profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+            profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
             app_id: "254488297".to_owned(),
             action: AppAction::Start,
         });
@@ -237,7 +223,7 @@ mod tests {
             &mut s,
             &mut tx,
             Outcome::AppAction {
-                profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
                 app_id: "254488297".to_owned(),
                 action: AppAction::Start,
                 result: Err(ActionError::Other(
