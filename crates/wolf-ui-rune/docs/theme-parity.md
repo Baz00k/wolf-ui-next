@@ -10,41 +10,45 @@ plus the Tailwind class strings under [`crates/wolf-ui/src`](../../wolf-ui/src).
 
 ## The scaling rule (read this first)
 
-**The Dioxus app has no viewport scale.** `tailwind.css` sets only `--font-sans`; there is no
-`html { font-size }` rule, no `zoom`, no `clamp()`/`vw` type ramp, and no root-font media query.
-The root font is the browser default 16 px at 1280×720, 1920×1080, 2560×1440 and 3840×2160, so
-every `rem` class is a fixed pixel value. `vw` appears in exactly two max widths:
-`max-w-[min(100vw,256rem)]` on the app frame and the toast's
-`w-[min(28rem,calc(100vw-2rem))]`.
+**Rune lays the app out on a 1920×1080 design canvas and fits it to the screen.** Every token in
+`theme.rs` is in design points. `theme::apply` (once, at the root view) sets Rune's page zoom
+(`Cx::zoom`) so the device pixels per point are `theme::ui_scale(physical window)`:
 
-What *does* change with width is Tailwind's breakpoint classes. `tailwind.css` overrides the
-defaults:
+```text
+ui_scale = clamp(min(long side / 1920, short side / 1080), 1, 4)
+```
 
-| variant | min-width | in rem | at 16 px root |
-| --- | ---: | ---: | ---: |
-| `sm:` | 80 rem | 80 | 1280 px |
-| `md:` | 96 rem | 96 | 1536 px |
-| `lg:` | 120 rem | 120 | 1920 px |
-| `xl:` | 160 rem | 160 | 2560 px |
-| `2xl:` | 240 rem | 240 | 3840 px |
+| stream | scale | canvas (points) | what the player sees |
+| --- | ---: | --- | --- |
+| 1280×720, 1280×800, 1600×900 | 1 | the window | design sizes, the `sm:`/`md:` layouts (never below 1 px per point) |
+| 1920×1080 | 1 | 1920×1080 | the design |
+| 2560×1440 | 4/3 | 1920×1080 | the 1080p screen, sharper |
+| 3840×2160 | 2 | 1920×1080 | the 1080p screen, sharper |
+| 2560×1080, 3440×1440, 5120×1440 | 1, 4/3, 4/3 | 2560/2580/3840×1080 | 1080p type height, more columns |
+| 2400×1080 phone (landscape or portrait) | 1 | 2400×1080 / 1080×2400 | design sizes |
+| 2560×1600, 2732×2048 tablets | 4/3, 1.42 | 1920×1200, 1920×1440 | 1080p type width, more rows |
 
-So at 1920×1080 the `sm:`, `md:` and `lg:` variants apply; at 2560×1440 `xl:` joins; at
-3840×2160 `2xl:` joins. The effect is per-class (a title can grow while card sizes stay fixed),
-which a single multiplier cannot represent.
+**Why this differs from Dioxus.** The Dioxus app has no viewport scale: `tailwind.css` never sets
+`html { font-size }`, so its 16 px root font is the same at 1280×720 and 3840×2160 and only a few
+breakpoint classes (`xl:` 2560, `2xl:` 3840) grow anything. On a 4K TV that made type a quarter
+of the area it has at 1080p, unreadable from the couch. The Rune app keeps Dioxus's sizes *at
+1080p* (the measurements below) and keeps their share of the screen at every resolution.
 
-`theme::scale_for_width` / `theme::scale(cx)` therefore return **1.0 at every width**. The old
-1.0→1.75 ramp is gone.
+Consequences:
 
-| window | active variants | old `scale_for_width` | new | effect of the change |
-| --- | --- | ---: | ---: | --- |
-| 800×480 | base | 0.85–1.0 | **1.0** | chrome and type stop shrinking below Dioxus's base ramp |
-| 1280×720 | `sm` | 1.0 | **1.0** | unchanged |
-| 1280×800 | `sm` | 1.0 | **1.0** | unchanged |
-| 1920×1080 | `sm` `md` `lg` | 1.2 | **1.0** | footers, padding and card text stop being 20 % larger than Dioxus |
-| 2560×1440 | `sm` `md` `lg` `xl` | 1.45 | **1.0** | 45 % oversize removed |
-| 3840×2160 | all | 1.75 | **1.0** | 75 % oversize removed |
+- `cx.window_size()`, element rects, pointer positions and `cx.env().scale` are all in zoomed
+  design points, so layout, focus geometry and hit-testing have no per-resolution code. Image
+  decodes read `cx.env().scale` and land at the panel's real pixels (4K covers decode at 2×).
+- `theme::bp` keeps only `sm:`/`md:`/`lg:`. They switch layouts for narrow canvases. `xl:`/`2xl:`
+  are gone: a 16:9 screen is 1920 points wide at any resolution, and only ultrawides are wider.
+- The rule reads physical pixels, so a window scale (a HiDPI desktop, the snapshot harness's
+  default device scale 2 or `--scale`) gives the same layout as a window of the same pixel size at
+  scale 1: `--size 1920x1080 --scale 2` matches `--size 3840x2160 --scale 1`.
+- A resolution change mid-session re-runs the view at the new zoom in the same commit; focus is
+  keyed and survives (`integration_tests::resizing_mid_session_rescales_and_keeps_focus`).
 
-Measurements that establish it (from `docs/images/profiles.png`, a 1920×1080 capture):
+Measurements that establish the 1080p sizes (from `docs/images/profiles.png`, a 1920×1080
+capture of the Dioxus app):
 
 - "Who's playing?" is 72 px and its ink box is 500×67 px — `md:text-7xl` at 1920, not
   `text-6xl × 1.2`.
@@ -60,7 +64,7 @@ use crate::theme::type_;
 text("Who's playing?").font(type_::profile_page_title(width)); // 48 / 60 / 72
 text("Applications").font(type_::section_page_title(width));   // 36 / 48
 let track = theme::card_width_for(width, content, 5, items);    // auto-fit aware
-let pad = theme::bp::at(width, 24.0, 64.0, 64.0, 64.0, 64.0, 64.0);
+let pad = theme::bp::at(width, 24.0, 64.0, 64.0, 64.0);          // base / sm / md / lg
 ```
 
 ## Colours
