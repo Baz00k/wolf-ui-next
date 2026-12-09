@@ -159,9 +159,8 @@ fn header_back_focus_matches_the_dioxus_element_actions() {
     );
 }
 
-/// Dioxus's End session confirm declares `action_label: confirm_label`, so after a failed stop
-/// Enter promises "Retry". The footer used to map every control labelled "Retry" to "Select"
-/// (meant for the error states' Retry buttons, which keep Dioxus's default).
+/// The End session confirm declares its own label, so after a failed stop Enter promises "Retry".
+/// The error states' Retry buttons keep the default "Select".
 #[test]
 fn a_failed_end_session_promises_retry_and_error_retries_promise_select() {
     let mut rt = runtime(apps());

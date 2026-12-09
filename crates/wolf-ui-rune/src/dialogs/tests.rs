@@ -65,10 +65,9 @@ fn runtime(state: State) -> Runtime<State> {
     rt
 }
 
-/// [`runtime`] with a live API handle, for presses whose domain action marks itself pending
-/// synchronously and runs the request off the UI thread.
 /// [`runtime`] with an API whose requests are never answered, so a started action stays pending
-/// for the assertions. Keep the listener alive for the test.
+/// for the assertions. The domain action still needs a live handle: it marks itself pending
+/// synchronously and runs the request off the UI thread. Keep the listener alive for the test.
 fn runtime_with_api(state: State) -> (std::net::TcpListener, Runtime<State>) {
     let app = wired_app();
     let handle = app.handle();
@@ -454,7 +453,7 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
         "the owner's PIN is asked locally before stopping"
     );
 
-    // A wrong owner PIN returns to the action list with an error toast (Dioxus).
+    // A wrong owner PIN returns to the action list with an error toast.
     for _ in 0..4 {
         key(&mut rt, Key::Text("9".to_string()));
     }

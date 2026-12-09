@@ -1,8 +1,7 @@
-//! Profile PIN gate: the keypad shown before entering a PIN-protected profile
-//! (`crates/wolf-ui/src/components/pin_dialog.rs` + `profiles_grid.rs`'s `PinInputDialog`).
+//! Profile PIN gate: the keypad shown before entering a PIN-protected profile.
 //!
 //! A right PIN navigates into the profile; a wrong one closes the prompt and shows an error
-//! toast, matching `profiles_grid.rs` (the Dioxus `PinInputDialog` has no inline error slot).
+//! toast, because the keypad has no inline error slot.
 
 use rune::{El, Tx};
 
@@ -44,8 +43,8 @@ fn submit(s: &mut State, tx: &mut Tx) {
     if matches {
         crate::screens::navigate(s, tx, Screen::ProfileApps { profile_id });
     } else {
-        // Dioxus (`profiles_grid.rs`): a wrong profile PIN closes the prompt and shows an error
-        // toast, rather than keeping the keypad open with inline feedback.
+        // A wrong profile PIN closes the prompt and shows an error toast rather than keeping the
+        // keypad open with inline feedback.
         s.toasts.push(
             tx,
             crate::ui::toast::ToastKind::Error,

@@ -1,9 +1,8 @@
-//! The "End session?" confirmation behind the header's End session control
-//! (`crates/wolf-ui/src/components/session_controls.rs`, `SessionShutdownDialog`).
+//! The "End session?" confirmation behind the header's End session control.
 //!
-//! Matching Dioxus: `max-w-xl` card with a centred heading, Cancel focused (the trap's first
-//! control) and disabled while the request is pending, and a failed request keeps the dialog open
-//! with an inline error alert and turns the confirm label into "Retry".
+//! A centred heading in an extra-large card, Cancel focused (the trap's first control) and
+//! disabled while the request is pending, and a failed request keeps the dialog open with an
+//! inline error alert and turns the confirm label into "Retry".
 
 use rune::{El, Tx, row, text};
 
@@ -15,10 +14,9 @@ use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, 
 
 use super::Dialog;
 
-/// Focus key of the confirmation's dismissal. Dioxus's `ActionDialog` focuses the first control
-/// inside the trap before the confirm's `autofocus` effect runs, and that effect keeps the
-/// already-focused control, so the dialog starts on Cancel: ending the session takes a deliberate
-/// move right.
+/// Focus key of the confirmation's dismissal. The focus trap takes the first control, and a
+/// later autofocus on the confirm keeps the already-focused control, so the dialog starts on
+/// Cancel: ending the session takes a deliberate move right.
 pub const CANCEL_KEY: &str = "shell/session/cancel";
 /// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
@@ -68,9 +66,8 @@ pub(super) fn view(s: &State, failed: bool) -> El {
         .w_full()
         .items_center()
         .gap(space::S4)
-        // Dioxus puts `min-h-48` (192 pt) on the *padded* CardContent, so the content box above
-        // the py-6 padding only needs 192 − 48 = 144. Rune's wrapper draws the padding, so the
-        // inner column carries the remainder to reach the same 192 pt body.
+        // The body is 192 pt tall including the 24 pt top and bottom padding. Rune draws that
+        // padding on the wrapper, so the inner column carries the remaining 144 pt.
         .min_h(144.0)
         .child(
             text("Are you sure you want to end this session? This will disconnect your stream.")

@@ -1,5 +1,4 @@
 //! Picker for one of this device's Wolf settings (controller type, mouse or scroll speed).
-//! OWNER: settings agent.
 //!
 //! One full-width row per choice, a check on the current one (which takes focus when the picker
 //! opens). Picking saves through [`crate::domain::device::save_device_choice`] and closes the

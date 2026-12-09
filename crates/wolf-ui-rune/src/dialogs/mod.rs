@@ -1,12 +1,10 @@
 //! Every modal in the app: app actions, lobby actions, the PIN gates, the settings pickers and
 //! the End session confirmation. One dialog is open at a time ([`DialogState::open`]).
 //!
-//! Ported from `crates/wolf-ui/src/components/{app_action_dialog,lobby_action_dialog,pin_dialog,
-//! session_controls}.rs` and the primitive dialog/numpad. The shell draws [`view`] above the
-//! current screen; the modal layer itself (scrim, focus trap, focus return, Escape) comes from
-//! [`crate::ui::dialog::DialogShell`].
+//! The shell draws [`view`] above the current screen; the modal layer itself (scrim, focus trap,
+//! focus return, Escape) comes from [`crate::ui::dialog::DialogShell`].
 //!
-//! Flow, matching the Dioxus app:
+//! Flow:
 //!
 //! * **App actions** — title + "Select action", one full-width row per action from
 //!   [`crate::domain::apps::app_actions`]. Start Co-op first asks "Protect lobby?" (No PIN / Add
@@ -20,12 +18,11 @@
 //!   closes the menu, a failure toasts.
 //! * **Profile PIN** — the keypad gate in front of a PIN-protected profile. Digits work from the
 //!   on-screen pad and from keyboard number keys; a wrong PIN closes the prompt with an error
-//!   toast (as `profiles_grid.rs` does) and a right one clears it and calls
-//!   `screens::navigate(.., Screen::ProfileApps)`.
+//!   toast and a right one clears it and calls `screens::navigate(.., Screen::ProfileApps)`.
 //! * **Steps inside an action menu** — Cancel, Escape, gamepad B, mouse Back or a scrim press
 //!   ([`back`]) returns to where the step came from: keypad → "Protect lobby?" → the action list
-//!   (focus back on Start Co-op), a lobby PIN prompt → the action list (focus on its action),
-//!   like Dioxus dismissing its nested `PinPrompt`. Only the top level closes.
+//!   (focus back on Start Co-op), a lobby PIN prompt → the action list (focus on its action).
+//!   Only the top level closes.
 //!
 //! Everything interactive is a stable key, so one focus system drives gamepad, arrows, keyboard,
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
@@ -140,7 +137,7 @@ impl Dialog {
 }
 
 /// Which step of an app's action menu is showing. The co-op question and keypad replace the
-/// action list in the same modal, exactly like Dioxus's `PinPrompt` state.
+/// action list in the same modal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AppStep {
     #[default]
@@ -223,7 +220,7 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
             .map(str::to_owned);
     }
     if let Some(key) = first_focus(s, &dialog) {
-        // Post-commit focus (web `element.focus()`): the dialog mounts in this change's commit.
+        // Focus lands after this change's commit, when the dialog's elements exist.
         crate::focus::request(s, tx, key);
     }
     // The dialog owns focus now; the screen underneath owes none.
@@ -231,9 +228,9 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
     s.dialogs.open = Some(dialog);
 }
 
-/// The domain finished (or failed) an app action. Dioxus closes the app-actions menu at that
-/// point, success or failure, so the library is visible again with its toast. Pulls close
-/// immediately instead (`app_actions::run`), before the request resolves.
+/// The domain finished (or failed) an app action: close the app-actions menu either way, so the
+/// library is visible again with its toast. A pull closes immediately instead
+/// (`app_actions::run`), before the request resolves.
 pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id: &str) {
     let is_the_open_one = matches!(
         &s.dialogs.open,
@@ -248,8 +245,8 @@ pub fn app_action_complete(s: &mut State, tx: &mut Tx, profile_id: &str, app_id:
     }
 }
 
-/// The domain finished (or failed) a lobby action. Dioxus closes the lobby menu either way and
-/// reports failures with a toast.
+/// The domain finished (or failed) a lobby action: close the lobby menu either way and let the
+/// toast report failures.
 pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
     let is_the_open_one = matches!(
         &s.dialogs.open,
@@ -267,8 +264,8 @@ pub fn pair_complete(s: &mut State, _tx: &mut Tx) {
     }
 }
 
-/// Whether the open dialog is waiting on a Wolf request. Dioxus keeps the menu mounted with a
-/// busy row and refuses Cancel/Escape until the request settles.
+/// Whether the open dialog is waiting on a Wolf request. A busy menu stays mounted with a busy
+/// row and refuses Cancel/Escape until the request settles.
 fn busy(s: &State) -> bool {
     match &s.dialogs.open {
         Some(Dialog::AppActions {
@@ -285,7 +282,7 @@ fn busy(s: &State) -> bool {
             .is_some_and(|pending| pending.lobby_id == *lobby_id),
         // The PIN is with Wolf: the dialog reports how it went before it can close.
         Some(Dialog::PairDevice { .. }) => s.domain.pairing.is_submitting(),
-        // Dioxus's Cancel command only runs while the stop is not pending.
+        // Cancel only acts while the stop is not pending.
         Some(Dialog::EndSession { .. }) => s.domain.stopping_session,
         Some(Dialog::ProfilePin { .. } | Dialog::DeviceSetting { .. }) | None => false,
     }
@@ -293,11 +290,11 @@ fn busy(s: &State) -> bool {
 
 /// Back out of the open dialog: Escape, gamepad B, the mouse's back button, a scrim press and
 /// every Cancel button. A nested step ("Protect lobby?", a PIN prompt inside an action menu)
-/// returns to the step it came from, exactly like Dioxus dismissing its nested `PinPrompt`; a
-/// top-level step closes. Returns false when no dialog is open (Back then goes up a screen).
+/// returns to the step it came from; a top-level step closes. Returns false when no dialog is
+/// open (Back then goes up a screen).
 ///
-/// A dialog waiting on Wolf stays put (Dioxus's Cancel command is a no-op while
-/// `loading_action` is set), and Back is consumed so it does not escape to the screen either.
+/// A dialog waiting on Wolf stays put, and Back is consumed so it does not escape to the screen
+/// either.
 pub fn back(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.is_none() {
         return false;
@@ -421,9 +418,9 @@ struct RowState {
     autofocus: bool,
 }
 
-/// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +
-/// label). The shared Ghost surface rather than [`crate::ui::Button`] because the button
-/// primitive centres its content, while an action menu reads better left-aligned.
+/// A full-width dialog action row: a Ghost control with a left-aligned icon and label. The
+/// shared Ghost surface rather than [`crate::ui::Button`] because the button primitive centres
+/// its content, while an action menu reads better left-aligned.
 fn action_row(
     key: impl Into<String>,
     label: &str,
@@ -439,9 +436,8 @@ fn action_row(
         disabled,
         autofocus,
     } = state;
-    // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
-    // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The border takes no layout
-    // space, so the row's 64 pt height and px-4 text inset stay put.
+    // The focus border takes no layout space, so focusing does not change the row's 64 pt height
+    // or 16 pt text inset.
     let mut row = interactive(
         Control::new(key, label, Look::Ghost, Ring::Control)
             .confirm(confirm)

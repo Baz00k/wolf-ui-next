@@ -1,4 +1,4 @@
-//! Pair a new Moonlight client: type the four-digit PIN Moonlight shows. OWNER: settings agent.
+//! Pair a new Moonlight client: type the four-digit PIN Moonlight shows.
 //!
 //! The shared PIN dialog ([`super::pin`]) with two differences. The digits are shown, not
 //! masked: this PIN is on another screen in the room, and seeing it is how you catch a typo. And
