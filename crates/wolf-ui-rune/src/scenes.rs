@@ -148,6 +148,24 @@ pub const SCENES: &[Scene] = &[
     // Settings (settings agent): one column of sections (`docs/settings-design.md`). `settings`
     // is what the cog opens (Controller type focused); the rest are its states.
     ("settings", crate::screens::settings::scene_settings),
+    // Permissions: the default (no cog on profiles) and one capability on its own.
+    ("settings-off", crate::screens::settings::scene_off),
+    (
+        "settings-pairing-only",
+        crate::screens::settings::scene_pairing_only,
+    ),
+    (
+        "settings-pairing-empty",
+        crate::screens::settings::scene_pairing_empty,
+    ),
+    (
+        "settings-pair-dialog",
+        crate::screens::settings::scene_pair_dialog,
+    ),
+    (
+        "settings-pair-dialog-busy",
+        crate::screens::settings::scene_pair_dialog_busy,
+    ),
     ("settings-loading", crate::screens::settings::scene_loading),
     (
         "settings-device-error",
@@ -159,6 +177,18 @@ pub const SCENES: &[Scene] = &[
     ),
     ("settings-picker", crate::screens::settings::scene_picker),
     ("settings-changed", crate::screens::settings::scene_changed),
+    (
+        "settings-update",
+        crate::screens::image_updates::scene_unchecked,
+    ),
+    (
+        "settings-update-current",
+        crate::screens::image_updates::scene_up_to_date,
+    ),
+    (
+        "settings-update-pull-failed",
+        crate::screens::image_updates::scene_pull_failed,
+    ),
     (
         "settings-update-pulling",
         crate::screens::image_updates::scene_pulling,

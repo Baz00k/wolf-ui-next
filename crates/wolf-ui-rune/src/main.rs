@@ -11,6 +11,7 @@ mod images;
 mod input;
 #[cfg(test)]
 mod integration_tests;
+mod permissions;
 mod preferences;
 mod scenes;
 mod screens;

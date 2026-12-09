@@ -76,7 +76,7 @@ fn write(path: &Path, values: &Preferences) -> std::io::Result<()> {
 }
 
 /// Turn interface sounds on or off and save the choice.
-pub fn set_ui_sounds(s: &mut State, on: bool) {
+pub fn set_ui_sounds(s: &mut State, _grant: crate::permissions::SoundsGrant, on: bool) {
     if s.preferences.values.ui_sounds == on {
         return;
     }
@@ -153,7 +153,11 @@ mod tests {
     fn set_ui_sounds_without_a_path_changes_only_memory() {
         let mut s = State::default();
         assert!(s.preferences.values.ui_sounds, "sounds are on by default");
-        set_ui_sounds(&mut s, false);
+        set_ui_sounds(
+            &mut s,
+            crate::permissions::Permissions::all().sounds.unwrap(),
+            false,
+        );
         assert!(!s.preferences.values.ui_sounds);
     }
 }

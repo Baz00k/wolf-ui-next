@@ -1186,7 +1186,7 @@ fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
     // The profiles fetch lands after the skeleton's first layout.
     rt.update(|s, tx| {
         fixtures::fill_profiles(s);
-        s.domain.settings_enabled = true;
+        s.domain.permissions = crate::permissions::Permissions::all();
         tx.instant();
     });
     settle(&mut rt);
@@ -1235,7 +1235,7 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
     let mut rt = decoding_runtime();
     rt.update(|s, tx| {
         fixtures::fill_profiles(s);
-        s.domain.settings_enabled = true;
+        s.domain.permissions = crate::permissions::Permissions::all();
         tx.instant();
     });
     settle(&mut rt);

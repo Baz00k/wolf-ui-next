@@ -28,21 +28,33 @@ pub(super) fn digit_key(digit: i64) -> String {
     format!("{PREFIX}-{digit}")
 }
 
+/// How many digits the open prompt takes: Moonlight's pairing PIN is always four.
+pub(super) fn max_digits(s: &State) -> usize {
+    match s.dialogs.open {
+        Some(super::Dialog::PairDevice { .. }) => crate::domain::pairing::PIN_DIGITS,
+        _ => MAX_PIN_DIGITS,
+    }
+}
+
 pub(super) fn push_digit(s: &mut State, digit: i64) {
-    if !(0..=9).contains(&digit) {
+    if !(0..=9).contains(&digit) || super::busy(s) {
         return;
     }
-    if s.dialogs.pin.len() < MAX_PIN_DIGITS {
+    if s.dialogs.pin.len() < max_digits(s) {
         s.dialogs.pin.push(digit);
     }
 }
 
 pub(super) fn backspace(s: &mut State) {
-    s.dialogs.pin.pop();
+    if !super::busy(s) {
+        s.dialogs.pin.pop();
+    }
 }
 
 pub(super) fn clear(s: &mut State) {
-    s.dialogs.pin.clear();
+    if !super::busy(s) {
+        s.dialogs.pin.clear();
+    }
 }
 
 /// Keyboard digits and Backspace while the PIN dialog holds focus. Space/Enter stay the focused
@@ -70,12 +82,17 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
 
 /// Masked dots and the digit count (Dioxus `PinDisplay`).
 pub(super) fn body(s: &State) -> El {
+    body_with(display(s.dialogs.pin.len()))
+}
+
+/// The keypad under `display`.
+pub(super) fn body_with(display: El) -> El {
     col()
         .key("dialog-pin-body")
         .w_full()
         .gap(space::S5)
         .items_center()
-        .child(display(s.dialogs.pin.len()))
+        .child(display)
         .child(numpad(
             PREFIX,
             |s: &mut State, digit: i64| push_digit(s, digit),
@@ -176,24 +193,59 @@ pub(super) fn buttons(
     on_cancel: impl Fn(&mut State, &mut Tx) + 'static,
     on_submit: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    buttons_for(
+        submit_label,
+        Submit::from(!s.dialogs.pin.is_empty()),
+        on_cancel,
+        on_submit,
+    )
+}
+
+/// The submit button's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Submit {
+    /// Not enough digits yet: disabled.
+    Waiting,
+    Ready,
+    /// Sent: a spinner, presses ignored. It keeps focus so focus never drops while Wolf answers;
+    /// Cancel is disabled because the PIN is already on its way.
+    Busy,
+}
+
+impl From<bool> for Submit {
+    fn from(ready: bool) -> Self {
+        if ready { Self::Ready } else { Self::Waiting }
+    }
+}
+
+/// [`buttons`] with an explicit submit state.
+pub(super) fn buttons_for(
+    submit_label: &str,
+    state: Submit,
+    on_cancel: impl Fn(&mut State, &mut Tx) + 'static,
+    on_submit: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let c = palette();
+    let busy = state == Submit::Busy;
     let cancel = Button::new("Cancel")
         .key("dialog-pin-cancel")
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Xl)
         .grow()
+        .disabled(busy)
         .content(cancel_content())
         .on_press_tx(on_cancel);
+    let glyph = if busy {
+        crate::ui::spinner(20.0, c.primary_foreground)
+    } else {
+        icon(Icon::Check, 20.0, c.primary_foreground)
+    };
     let submit = Button::new(submit_label.to_owned())
         .key("dialog-pin-submit")
         .size(ButtonSize::Xl)
         .grow()
-        .disabled(s.dialogs.pin.is_empty())
-        .content(action_label(
-            icon(Icon::Check, 20.0, c.primary_foreground),
-            submit_label,
-            c.primary_foreground,
-        ))
+        .disabled(state == Submit::Waiting)
+        .content(action_label(glyph, submit_label, c.primary_foreground))
         .on_press_tx(on_submit);
     row()
         .key("dialog-pin-footer")

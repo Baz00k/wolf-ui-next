@@ -31,6 +31,7 @@
 mod app_actions;
 pub mod device_setting;
 mod lobby_actions;
+pub mod pair_device;
 mod pin;
 mod profile_pin;
 pub mod scene;
@@ -75,6 +76,11 @@ pub enum Dialog {
     /// Settings: pick a value for one of this device's Wolf settings.
     DeviceSetting {
         setting: crate::domain::device::DeviceSetting,
+    },
+    /// Settings: enter the PIN a new Moonlight client shows to pair it with this server.
+    /// Carries the request so a refresh of the pending list can't change what is being paired.
+    PairDevice {
+        request: crate::domain::pairing::PairRequest,
     },
 }
 
@@ -167,6 +173,18 @@ pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
     }
 }
 
+/// Key prefix of the PIN pad's digits (`<prefix>-1` … `-0`).
+pub fn pin_prefix() -> &'static str {
+    pin::PREFIX
+}
+
+/// A pairing attempt finished (its toast is up): close the PIN dialog it came from.
+pub fn pair_complete(s: &mut State, _tx: &mut Tx) {
+    if matches!(s.dialogs.open, Some(Dialog::PairDevice { .. })) {
+        close_state(s);
+    }
+}
+
 /// Whether the open dialog is waiting on a Wolf request. Dioxus keeps the menu mounted with a
 /// busy row and refuses Cancel/Escape until the request settles.
 fn busy(s: &State) -> bool {
@@ -181,6 +199,8 @@ fn busy(s: &State) -> bool {
             .pending_lobby_action
             .as_ref()
             .is_some_and(|pending| pending.lobby_id == *lobby_id),
+        // The PIN is with Wolf: the dialog reports how it went before it can close.
+        Some(Dialog::PairDevice { .. }) => s.domain.pairing.is_submitting(),
         _ => false,
     }
 }
@@ -228,6 +248,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> Option<El> {
         Dialog::LobbyActions { lobby_id } => lobby_actions::view(s, cx, lobby_id),
         Dialog::ProfilePin { profile_id } => profile_pin::view(s, cx, profile_id),
         Dialog::DeviceSetting { setting } => device_setting::view(s, cx, *setting),
+        Dialog::PairDevice { request } => pair_device::view(s, cx, request),
     };
     Some(overlay.on_layout_tx(boot))
 }
@@ -250,7 +271,7 @@ fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
             .and_then(|card| app_actions::first_enabled(s, profile_id, &card))
             .map(app_actions::focus_key),
         Dialog::LobbyActions { lobby_id } => Some(lobby_actions::focus_key(s, lobby_id)),
-        Dialog::ProfilePin { .. } => Some(pin::digit_key(1)),
+        Dialog::ProfilePin { .. } | Dialog::PairDevice { .. } => Some(pin::digit_key(1)),
         Dialog::DeviceSetting { setting } => Some(device_setting::first_focus_key(s, *setting)),
     }
 }
@@ -284,6 +305,12 @@ pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
 /// submit button and the keyboard share one path.
 pub(crate) fn submit_pin(s: &mut State, tx: &mut Tx) {
     if s.dialogs.pin.is_empty() {
+        return;
+    }
+    if let Some(Dialog::PairDevice { request }) = &s.dialogs.open {
+        // The digits stay on screen while Wolf checks them.
+        let request = request.clone();
+        pair_device::submit(s, tx, request);
         return;
     }
     let entered = std::mem::take(&mut s.dialogs.pin);
