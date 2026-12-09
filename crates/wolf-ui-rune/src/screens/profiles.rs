@@ -17,7 +17,7 @@
 //! focusable (`profiles/card/<id>`, `profiles/lobby/<id>`), so D-pad/arrows/pointer all work with
 //! no navigation code here. The first profile is focused on first show.
 //!
-//! Scenes prove every state; see `crate::scenes` for the `profiles*` rows.
+//! Scenes prove every state; see `crate::dev::scenes::profiles` for the `profiles*` rows.
 
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use wolf_api::lobbies::Lobby;
@@ -25,7 +25,6 @@ use wolf_api::types::Profile;
 
 use crate::dialogs::Dialog;
 use crate::domain::Loadable;
-use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::icon::{Icon, icon};
@@ -54,16 +53,16 @@ const COLUMNS: usize = 5;
 const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
 
 /// Focus key of the error-state retry button.
-const RETRY_KEY: &str = "profiles/retry";
+pub(crate) const RETRY_KEY: &str = "profiles/retry";
 
 /// `text-4xl font-bold tracking-tight`: names are read from a couch.
 const NAME: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
 
-fn profile_key(id: &str) -> String {
+pub(crate) fn profile_key(id: &str) -> String {
     format!("profiles/card/{id}")
 }
 
-fn lobby_key(id: &str) -> String {
+pub(crate) fn lobby_key(id: &str) -> String {
     format!("profiles/lobby/{id}")
 }
 
@@ -673,82 +672,16 @@ pub fn entry_key(s: &State) -> Option<String> {
         .or_else(|| s.domain.lobbies.first().map(|lobby| lobby_key(&lobby.id)))
 }
 
-// ---------------------------------------------------------------------------
-// Scenes (registered in `crate::scenes`)
-// ---------------------------------------------------------------------------
-
-/// `profiles`: the fixture profiles plus the multi-user "Alice's lobby", first profile focused.
-pub fn scene_profiles(s: &mut State) {
-    crate::fixtures::fill(s);
-    s.images.fixtures = true;
-    s.screen = Screen::Profiles;
-    if let Some(profile) = crate::fixtures::profiles().profiles.first() {
-        s.focus.seed(profile_key(&profile.id));
-        rune::scene_focus(profile_key(&profile.id), true);
-    }
-}
-
-/// `profiles-loading`: the skeleton grid, exactly what the first frame shows before the fetch
-/// lands.
-pub fn scene_profiles_loading(s: &mut State) {
-    s.images.fixtures = true;
-    s.screen = Screen::Profiles;
-    s.domain.profiles.set_loading();
-}
-
-/// `profiles-error`: a failed load with the retry action focused.
-pub fn scene_profiles_error(s: &mut State) {
-    s.images.fixtures = true;
-    s.screen = Screen::Profiles;
-    s.domain.profiles.set_failed(PROFILES_LOAD_ERROR);
-    s.focus.seed(RETRY_KEY);
-    rune::scene_focus(RETRY_KEY, true);
-}
-
-/// `profiles-empty`: a successful, empty profile list and no lobbies.
-pub fn scene_profiles_empty(s: &mut State) {
-    s.images.fixtures = true;
-    s.screen = Screen::Profiles;
-    s.domain.profiles.set_ready(ProfilesData::default());
-    s.domain.lobbies.clear();
-}
-
-/// `profiles-lobby`: two profiles and two multi-user lobbies in one row, the second lobby
-/// focused, so the lobby card, player and PIN badges and lobby focus are all visible at once.
-pub fn scene_profiles_lobby(s: &mut State) {
-    crate::fixtures::fill(s);
-    s.images.fixtures = true;
-    s.screen = Screen::Profiles;
-    if let Some(data) = s.domain.profiles.ready_mut() {
-        data.response.profiles.truncate(2);
-    }
-    let mut party = crate::fixtures::lobbies()
-        .into_iter()
-        .find(|lobby| lobby.multi_user)
-        .expect("fixture has a multi-user lobby");
-    party.id = "fixture-lobby-party".to_string();
-    party.name = "Stress's lobby".to_string();
-    party.started_by_profile_id = crate::fixtures::STRESS_PROFILE_ID.to_string();
-    party.pin_required = false;
-    party.connected_sessions = vec![
-        "party-1".to_string(),
-        "party-2".to_string(),
-        "party-3".to_string(),
-    ];
-    s.domain.lobbies.push(party);
-    s.focus.seed(lobby_key("fixture-lobby-party"));
-    rune::scene_focus(lobby_key("fixture-lobby-party"), true);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::profiles::ProfilesData;
     use crate::focus::NavDirection;
     use rune::{App, AppSpec, ElementInfo, Env, Runtime};
 
     fn fixture_state() -> State {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         s.images.fixtures = true;
         s.screen = Screen::Profiles;
         s
@@ -817,7 +750,7 @@ mod tests {
             "while loading, header chrome is the only focusable"
         );
 
-        rt.update(|s, _tx| crate::fixtures::fill_profiles(s));
+        rt.update(|s, _tx| crate::dev::fixtures::fill_profiles(s));
         settle(&mut rt);
 
         assert_eq!(
@@ -861,7 +794,7 @@ mod tests {
 
     #[test]
     fn the_connected_players_badge_leads_with_the_group_icon() {
-        let rt = runtime_at(1920.0, 1080.0, scene_profiles);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
         let elements = rt.elements();
         let index_of = |key: &str| {
             elements
@@ -948,7 +881,7 @@ mod tests {
         let handle = app.handle();
         let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
         rt.update(|s, _tx| {
-            crate::fixtures::fill(s);
+            crate::dev::fixtures::fill(s);
             s.images.fixtures = true;
             s.screen = Screen::Profiles;
             s.domain.profiles.set_failed("offline (test)");
@@ -968,7 +901,7 @@ mod tests {
         match &rt.state.domain.profiles {
             Loadable::Loading => {}
             Loadable::Failed(message) => {
-                assert_eq!(message, PROFILES_LOAD_ERROR);
+                assert_eq!(message, crate::domain::profiles::PROFILES_LOAD_ERROR);
             }
             other => panic!("retry did not start a profiles load: {other:?}"),
         }
@@ -1017,7 +950,7 @@ mod tests {
 
     /// The profiles fixture with no lobbies: one full row of profile cards.
     fn scene_profiles_four(s: &mut State) {
-        super::scene_profiles(s);
+        crate::dev::scenes::profiles::profiles(s);
         s.domain.lobbies.clear();
     }
 
@@ -1041,8 +974,8 @@ mod tests {
 
     #[test]
     fn loading_skeletons_occupy_the_loaded_grid_cells() {
-        let loading = runtime_at(1920.0, 1080.0, scene_profiles_loading);
-        let loaded = runtime_at(1920.0, 1080.0, scene_profiles);
+        let loading = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::loading);
+        let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
 
         // WebKitGTK fits four 22 rem tracks at 1920 (see `card_columns_match_the_webkit_grid`).
         let capacity = grid_capacity(
@@ -1122,7 +1055,11 @@ mod tests {
         }
 
         // Four profiles + Alice's lobby at 1920: the lobby wraps to row 2 under Alice.
-        let five = cells(&runtime_at(1920.0, 1080.0, scene_profiles));
+        let five = cells(&runtime_at(
+            1920.0,
+            1080.0,
+            crate::dev::scenes::profiles::profiles,
+        ));
         assert_eq!(five.len(), 5);
         for (index, x) in [208.0, 592.0, 976.0, 1360.0].into_iter().enumerate() {
             approx(five[index].rect[0], x, &format!("five-card x[{index}]"));
@@ -1142,7 +1079,11 @@ mod tests {
         );
 
         // 1280 (`sm:gap-6`, `p-4`): three tracks, 352 wide, at x=88/464/840; wrap keeps column.
-        let small = cells(&runtime_at(1280.0, 720.0, scene_profiles));
+        let small = cells(&runtime_at(
+            1280.0,
+            720.0,
+            crate::dev::scenes::profiles::profiles,
+        ));
         for (index, x) in [88.0, 464.0, 840.0].into_iter().enumerate() {
             approx(small[index].rect[0], x, &format!("1280 x[{index}]"));
             approx(small[index].rect[2], 352.0, &format!("1280 w[{index}]"));
@@ -1151,7 +1092,11 @@ mod tests {
         approx(small[4].rect[0], 464.0, "1280 wrap keeps column 2");
 
         // 2560: the grid caps at `22rem * 5 + 2rem * 4`, four tracks at x=528/912/1296/1680.
-        let wide = cells(&runtime_at(2560.0, 1440.0, scene_profiles));
+        let wide = cells(&runtime_at(
+            2560.0,
+            1440.0,
+            crate::dev::scenes::profiles::profiles,
+        ));
         for (index, x) in [528.0, 912.0, 1296.0, 1680.0].into_iter().enumerate() {
             approx(wide[index].rect[0], x, &format!("2560 x[{index}]"));
             approx(wide[index].rect[2], 352.0, &format!("2560 w[{index}]"));
@@ -1181,7 +1126,7 @@ mod tests {
 
     #[test]
     fn down_from_alice_reaches_the_wrapped_lobby_at_1920() {
-        let mut rt = runtime_at(1920.0, 1080.0, scene_profiles);
+        let mut rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
         rt.update(|s, tx| crate::focus::focus_key(s, tx, "profiles/card/alice"));
         settle(&mut rt);
         assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
@@ -1212,7 +1157,7 @@ mod tests {
 
         rt.update(|s, _tx| {
             s.domain.profiles.set_ready(ProfilesData {
-                response: crate::fixtures::profiles(),
+                response: crate::dev::fixtures::profiles(),
             });
             s.domain.lobbies.clear();
         });

@@ -237,7 +237,7 @@ mod tests {
 
     fn state(screen: Screen) -> State {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         s.images.fixtures = true;
         s.domain.pulls = Default::default();
         s.screen = screen;
@@ -268,7 +268,7 @@ mod tests {
 
     fn apps() -> Screen {
         Screen::ProfileApps {
-            profile_id: crate::fixtures::STRESS_PROFILE_ID.to_owned(),
+            profile_id: crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
         }
     }
 
@@ -287,9 +287,9 @@ mod tests {
     }
 
     fn first_card(rt: &Runtime<State>) -> String {
-        let profile = crate::fixtures::STRESS_PROFILE_ID;
+        let profile = crate::dev::fixtures::STRESS_PROFILE_ID;
         let data = rt.state.domain.apps_ready(profile).expect("fixture apps");
-        let card = crate::domain::apps::app_cards(data, profile, rt.state.apps.filter)
+        let card = crate::dev::fixtures::app_cards(data, profile, rt.state.apps.filter)
             .first()
             .cloned()
             .expect("the stress profile has apps");
@@ -406,7 +406,7 @@ mod tests {
         let mut rt = runtime(apps());
         rt.update(|s, _tx| {
             s.domain.profile_apps.insert(
-                crate::fixtures::STRESS_PROFILE_ID.to_owned(),
+                crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
                 crate::domain::Loadable::Failed("Apps unavailable".to_owned()),
             );
         });
@@ -425,7 +425,10 @@ mod tests {
             crate::dialogs::open(
                 s,
                 tx,
-                crate::dialogs::Dialog::app_actions(crate::fixtures::STRESS_PROFILE_ID, app_id),
+                crate::dialogs::Dialog::app_actions(
+                    crate::dev::fixtures::STRESS_PROFILE_ID,
+                    app_id,
+                ),
             )
         });
         settle(&mut rt);

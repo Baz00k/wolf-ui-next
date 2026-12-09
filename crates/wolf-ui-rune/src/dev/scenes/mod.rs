@@ -1,7 +1,13 @@
-//! Headless scenes: `target/debug/wolf-ui-rune --snap out.png --scene <name>`.
+//! Headless scenes: `scripts/run.sh --snap out.png --scene <name>`.
 //! Each scene fills `State` with fixture data (no network). Add one row per screen/state you build.
 
-use crate::fixtures;
+pub mod apps;
+mod dialogs;
+pub mod profiles;
+pub mod settings;
+
+use super::{DevScreen, show};
+use crate::dev::fixtures;
 use crate::input::{GamepadFamily, InputMode};
 use crate::state::{Screen, State};
 
@@ -83,150 +89,106 @@ pub const SCENES: &[Scene] = &[
         };
     }),
     // Domain-owned rows: fixtures as plain text, and the screens they feed.
-    ("fixtures-dump", fixtures::scene_fixtures_dump),
-    ("fixtures-profiles", fixtures::scene_profiles),
-    ("fixtures-apps", fixtures::scene_apps),
-    ("images", crate::images::demo_scene),
+    ("fixtures-dump", super::fixtures_dump::scene),
+    ("fixtures-profiles", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::Profiles;
+    }),
+    ("fixtures-apps", |s| {
+        fixtures::fill(s);
+        s.screen = Screen::ProfileApps {
+            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+        };
+    }),
+    ("images", super::images::scene),
     // Profiles screen (agent: profiles): every load state plus the live lobby list.
-    ("profiles", crate::screens::profiles::scene_profiles),
-    (
-        "profiles-loading",
-        crate::screens::profiles::scene_profiles_loading,
-    ),
-    (
-        "profiles-error",
-        crate::screens::profiles::scene_profiles_error,
-    ),
-    (
-        "profiles-empty",
-        crate::screens::profiles::scene_profiles_empty,
-    ),
-    (
-        "profiles-lobby",
-        crate::screens::profiles::scene_profiles_lobby,
-    ),
+    ("profiles", profiles::profiles),
+    ("profiles-loading", profiles::loading),
+    ("profiles-error", profiles::error),
+    ("profiles-empty", profiles::empty),
+    ("profiles-lobby", profiles::lobby),
     // Spatial focus proof (focus agent): header buttons over a wrapped, scrolling card grid.
     // No seed: boot focuses the screen's first focusable, exactly like the app's first frame.
-    ("focus-grid", |s| {
-        s.screen = Screen::FocusGrid;
-    }),
+    ("focus-grid", |s| show(s, DevScreen::FocusGrid)),
     // Same screen with the modal dialog open: focus must stay inside it.
     ("focus-grid-modal", |s| {
-        s.screen = Screen::FocusGrid;
-        s.focus.demo.dialog = true;
+        show(s, DevScreen::FocusGrid);
+        s.dev.focus_grid.dialog = true;
         s.focus.seed("dialog/quit");
     }),
     // The grid scrolled to its last row, as arriving there by D-pad would leave it.
     ("focus-grid-end", |s| {
-        s.screen = Screen::FocusGrid;
+        show(s, DevScreen::FocusGrid);
         s.focus.seed("grid/card-12");
     }),
     // Icon set (icon agent): every `ui::icon::Icon` at 32 and 64 pt on the app background.
-    ("icons", |s| {
-        s.screen = Screen::Icons;
-    }),
-    ("primitives", crate::ui::scene::showcase),
-    ("primitives-plain", crate::ui::scene::showcase_plain),
-    ("primitives-button", crate::ui::scene::showcase_button),
+    ("icons", |s| show(s, DevScreen::Icons)),
+    ("primitives", super::primitives::showcase),
+    ("primitives-plain", super::primitives::showcase_plain),
+    ("primitives-button", super::primitives::showcase_button),
     // Feedback/loading family stills (feedback agent): toast corner + order, both alert
     // severities, the Dioxus skeleton grid, determinate progress + spinners.
-    ("primitives-toasts", crate::ui::scene::showcase_toasts),
-    ("primitives-status", crate::ui::scene::showcase_status),
-    ("primitives-skeletons", crate::ui::scene::showcase_skeletons),
-    ("primitives-progress", crate::ui::scene::showcase_progress),
+    ("primitives-toasts", super::primitives::showcase_toasts),
+    ("primitives-status", super::primitives::showcase_status),
+    (
+        "primitives-skeletons",
+        super::primitives::showcase_skeletons,
+    ),
+    ("primitives-progress", super::primitives::showcase_progress),
     // Settings (settings agent): one column of sections (`docs/settings-design.md`). `settings`
     // is what the cog opens (Controller type focused); the rest are its states.
-    ("settings", crate::screens::settings::scene_settings),
+    ("settings", settings::settings),
     // Permissions: the default (no cog on profiles) and one capability on its own.
-    ("settings-off", crate::screens::settings::scene_off),
-    (
-        "settings-pairing-only",
-        crate::screens::settings::scene_pairing_only,
-    ),
-    (
-        "settings-pairing-empty",
-        crate::screens::settings::scene_pairing_empty,
-    ),
-    (
-        "settings-pair-dialog",
-        crate::screens::settings::scene_pair_dialog,
-    ),
-    (
-        "settings-pair-dialog-busy",
-        crate::screens::settings::scene_pair_dialog_busy,
-    ),
-    ("settings-loading", crate::screens::settings::scene_loading),
-    (
-        "settings-device-error",
-        crate::screens::settings::scene_device_error,
-    ),
-    (
-        "settings-not-streaming",
-        crate::screens::settings::scene_not_streaming,
-    ),
-    ("settings-picker", crate::screens::settings::scene_picker),
-    ("settings-changed", crate::screens::settings::scene_changed),
-    (
-        "settings-update",
-        crate::screens::image_updates::scene_unchecked,
-    ),
-    (
-        "settings-update-current",
-        crate::screens::image_updates::scene_up_to_date,
-    ),
-    (
-        "settings-update-pull-failed",
-        crate::screens::image_updates::scene_pull_failed,
-    ),
-    (
-        "settings-update-pulling",
-        crate::screens::image_updates::scene_pulling,
-    ),
-    (
-        "settings-update-downloaded",
-        crate::screens::image_updates::scene_downloaded,
-    ),
-    (
-        "settings-update-failed",
-        crate::screens::image_updates::scene_lookup_failed,
-    ),
+    ("settings-off", settings::off),
+    ("settings-pairing-only", settings::pairing_only),
+    ("settings-pairing-empty", settings::pairing_empty),
+    ("settings-pair-dialog", settings::pair_dialog),
+    ("settings-pair-dialog-busy", settings::pair_dialog_busy),
+    ("settings-loading", settings::loading),
+    ("settings-device-error", settings::device_error),
+    ("settings-not-streaming", settings::not_streaming),
+    ("settings-picker", settings::picker),
+    ("settings-changed", settings::changed),
+    ("settings-update", settings::update_unchecked),
+    ("settings-update-current", settings::update_current),
+    ("settings-update-pull-failed", settings::update_pull_failed),
+    ("settings-update-pulling", settings::update_pulling),
+    ("settings-update-downloaded", settings::update_downloaded),
+    ("settings-update-failed", settings::update_lookup_failed),
     // Apps library (apps agent): the stress profile's 12 apps plus every loadable state and a
     // seeded scrolled grid. `apps-covers` proves the cover-image path with real fixture icons.
-    ("apps", crate::screens::apps::scene_apps),
-    ("apps-loading", crate::screens::apps::scene_loading),
-    ("apps-error", crate::screens::apps::scene_error),
-    ("apps-empty", crate::screens::apps::scene_empty),
-    ("apps-pulling", crate::screens::apps::scene_pulling),
-    ("apps-scrolled", crate::screens::apps::scene_scrolled),
-    ("apps-covers", crate::screens::apps::scene_covers),
-    ("apps-sort-scroll", crate::screens::apps::scene_sort_scroll),
-    ("apps-sort-action", crate::screens::apps::scene_sort_action),
+    ("apps", apps::stress),
+    ("apps-loading", apps::loading),
+    ("apps-error", apps::error),
+    ("apps-empty", apps::empty),
+    ("apps-pulling", apps::pulling),
+    ("apps-scrolled", apps::scrolled),
+    ("apps-covers", apps::covers),
+    ("apps-sort-scroll", apps::sort_scroll),
+    ("apps-sort-action", apps::sort_action),
     // Dialogs agent: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
-    ("dialog-app", crate::dialogs::scene::app),
-    ("dialog-app-playing", crate::dialogs::scene::app_playing),
-    ("dialog-app-missing", crate::dialogs::scene::app_missing),
-    ("dialog-app-busy", crate::dialogs::scene::app_busy),
-    ("dialog-app-protect", crate::dialogs::scene::app_protect),
-    ("dialog-app-coop-pin", crate::dialogs::scene::app_coop_pin),
-    ("dialog-lobby", crate::dialogs::scene::lobby),
-    ("dialog-lobby-busy", crate::dialogs::scene::lobby_busy),
-    ("dialog-lobby-pin", crate::dialogs::scene::lobby_pin),
-    ("dialog-profile-pin", crate::dialogs::scene::profile_pin),
-    (
-        "dialog-profile-pin-wrong",
-        crate::dialogs::scene::profile_pin_wrong,
-    ),
+    ("dialog-app", dialogs::app),
+    ("dialog-app-playing", dialogs::app_playing),
+    ("dialog-app-missing", dialogs::app_missing),
+    ("dialog-app-busy", dialogs::app_busy),
+    ("dialog-app-protect", dialogs::app_protect),
+    ("dialog-app-coop-pin", dialogs::app_coop_pin),
+    ("dialog-lobby", dialogs::lobby),
+    ("dialog-lobby-busy", dialogs::lobby_busy),
+    ("dialog-lobby-pin", dialogs::lobby_pin),
+    ("dialog-profile-pin", dialogs::profile_pin),
+    ("dialog-profile-pin-wrong", dialogs::profile_pin_wrong),
 ];
 
 /// The apps library with its first card focused and the footer in `mode`.
 fn footer_apps(s: &mut State, mode: InputMode) {
-    crate::screens::apps::scene_apps(s);
+    apps::stress(s);
     crate::input::set_input_mode(s, mode);
     let first = s
         .domain
         .apps_ready(fixtures::STRESS_PROFILE_ID)
         .and_then(|data| {
-            crate::domain::apps::app_cards(data, fixtures::STRESS_PROFILE_ID, s.apps.filter)
+            crate::dev::fixtures::app_cards(data, fixtures::STRESS_PROFILE_ID, s.apps.filter)
                 .first()
                 .map(|card| format!("apps/card/{}", card.id))
         });

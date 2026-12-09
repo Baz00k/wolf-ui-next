@@ -5,11 +5,10 @@
 //! opened exactly as a press would open it. `screens::view` draws `dialogs::view` above every
 //! route, so these are the same pixels the user gets, with no scene-only screen variant.
 
+use crate::dev::fixtures;
+use crate::dialogs::{AppStep, Dialog, LobbyStep, pin};
 use crate::domain::LobbyAction;
-use crate::fixtures;
 use crate::state::{Screen, State};
-
-use super::{AppStep, Dialog, LobbyStep, pin};
 
 const ALICE_STEAM: &str = "254488297";
 const ARCADE_02: &str = "2038674283";
@@ -172,7 +171,7 @@ fn apps_base(s: &mut State, profile_id: &str) {
 }
 
 fn open(s: &mut State, dialog: Dialog) {
-    super::open(s, &mut rune::Tx::default(), dialog);
+    crate::dialogs::open(s, &mut rune::Tx::default(), dialog);
 }
 
 fn set_app_step(s: &mut State, next: AppStep) {

@@ -35,9 +35,8 @@ pub mod device_setting;
 pub mod end_session;
 mod lobby_actions;
 pub mod pair_device;
-mod pin;
+pub(crate) mod pin;
 mod profile_pin;
-pub mod scene;
 #[cfg(test)]
 mod tests;
 
@@ -259,11 +258,6 @@ pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
     if is_the_open_one {
         close(s, tx);
     }
-}
-
-/// Key prefix of the PIN pad's digits (`<prefix>-1` … `-0`).
-pub fn pin_prefix() -> &'static str {
-    pin::PREFIX
 }
 
 /// A pairing attempt finished (its toast is up): close the PIN dialog it came from.

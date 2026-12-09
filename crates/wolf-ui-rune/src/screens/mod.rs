@@ -10,36 +10,33 @@ use crate::state::{Screen, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::theme::apply(cx, &s.zoom);
-    let body = match &s.screen {
-        Screen::Profiles => profiles::view(s, cx),
-        Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
-        Screen::Settings => settings::view(s, cx),
-        Screen::FixturesDump => crate::fixtures::dump_view(s, cx),
-        Screen::Images => crate::images::demo_view(s, cx),
-        // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
-        Screen::FocusGrid => crate::focus::demo_view(s, cx),
-        Screen::Primitives => crate::ui::scene::view(s, cx),
-        Screen::PrimitivesToasts => crate::ui::scene::view_toasts(s, cx),
-        Screen::PrimitivesStatus => crate::ui::scene::view_status(s, cx),
-        Screen::PrimitivesSkeletons => crate::ui::scene::view_skeletons(s, cx),
-        Screen::PrimitivesProgress => crate::ui::scene::view_progress(s, cx),
-        Screen::Icons => crate::ui::scene::view_icons(s, cx),
-    };
-
-    // The app frame goes around the routed body; dialogs and toasts paint above it.
-    // The open dialog is handed to the frame so it can be stacked between the screen body and
-    // the shell footer: Dioxus gives the footer `z-500` (above a dialog's `z-100`) so its hints
-    // stay readable over the scrim. Toasts stay last (`z-1000`).
-    let overlays = crate::dialogs::view(s).into_iter().collect();
     let root = col()
         .key("screen/root")
         .w_full()
         .h_full()
         .fill(rune::Color::BLACK)
-        .child(crate::shell::frame(s, body, cx, overlays));
+        .child(framed(s, cx));
     let root = crate::input::pointer_cursor(s, cx, root);
 
     root.child(crate::ui::toast::viewport(s))
+}
+
+/// The routed screen inside the app frame, with the open dialog stacked into it.
+fn framed(s: &State, cx: &mut Cx<State>) -> El {
+    #[cfg(any(test, feature = "dev-scenes"))]
+    if let Some(screen) = s.dev.screen {
+        return crate::dev::framed(screen, s, cx);
+    }
+    let body = match &s.screen {
+        Screen::Profiles => profiles::view(s, cx),
+        Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
+        Screen::Settings => settings::view(s, cx),
+    };
+    // The open dialog is handed to the frame so it can be stacked between the screen body and
+    // the shell footer: Dioxus gives the footer `z-500` (above a dialog's `z-100`) so its hints
+    // stay readable over the scrim. Toasts stay last (`z-1000`).
+    let overlays = crate::dialogs::view(s).into_iter().collect();
+    crate::shell::frame(s, body, cx, overlays)
 }
 
 /// Back / Escape / gamepad B on the current screen: back out of the open dialog (one step, or
@@ -53,8 +50,8 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
         Screen::ProfileApps { .. } => Screen::Profiles,
         // Settings is one page opened from the profiles cog: Back always returns there.
         Screen::Settings => Screen::Profiles,
-        // Profiles is the root; debug/scene screens do not participate in app navigation.
-        _ => return false,
+        // Profiles is the root.
+        Screen::Profiles => return false,
     };
     navigate(s, tx, to);
     true
@@ -65,7 +62,7 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
 pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
     match s.screen {
         Screen::ProfileApps { .. } => apps::focus_filter(s, tx),
-        _ => false,
+        Screen::Profiles | Screen::Settings => false,
     }
 }
 
@@ -74,7 +71,7 @@ pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
 pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
     match s.screen {
         Screen::ProfileApps { .. } => apps::page(s, tx, pages),
-        _ => crate::focus::page(s, tx, pages),
+        Screen::Profiles | Screen::Settings => crate::focus::page(s, tx, pages),
     }
 }
 
@@ -123,17 +120,13 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
         }
         Screen::Profiles => crate::domain::load_profiles(s),
         Screen::Settings => settings::on_enter(s, tx),
-        _ => {}
     }
 
     // A remembered control is restored right here: that needs no geometry, so the next key in a
     // gamepad burst already continues from it and the first frame after Back shows its ring.
     // Otherwise the entry focus is owed to the shell's first-layout hook: at this point the new
-    // elements exist but have no rects. Scene screens have no shell hook and place it now.
+    // elements exist but have no rects.
     crate::focus::screen_entered(s, tx);
-    if !crate::shell::has_chrome(&s.screen) {
-        crate::focus::resolve_entry(s, tx, entry_focus);
-    }
 }
 
 /// The control a screen focuses when it is entered with nothing remembered, the Dioxus route's
@@ -145,7 +138,6 @@ pub fn entry_focus(s: &State) -> Option<String> {
         Screen::Profiles => profiles::entry_key(s),
         Screen::ProfileApps { profile_id } => apps::entry_key(s, profile_id),
         Screen::Settings => settings::entry_key(s),
-        _ => None,
     }
 }
 
@@ -163,7 +155,7 @@ mod tests {
         let card = |key: &'static str, label: &'static str| {
             crate::ui::Button::new(label)
                 .key(key)
-                .on_press(move |s: &mut State| s.focus.demo.pressed = Some(key.to_owned()))
+                .on_press(move |s: &mut State| s.dev.focus_grid.pressed = Some(key.to_owned()))
         };
         let profile = |key: &'static str, label: &'static str, id: &'static str| {
             crate::ui::Button::new(label).key(key).on_press_tx(
@@ -194,7 +186,7 @@ mod tests {
                 .center()
                 .gap(16.0)
                 .child(card("apps/card/steam", "Steam")),
-            _ => el(),
+            Screen::Settings => el(),
         }
     }
 
@@ -204,7 +196,7 @@ mod tests {
 
     fn new_state() -> State {
         let mut s = State::default();
-        crate::fixtures::fill_profiles(&mut s);
+        crate::dev::fixtures::fill_profiles(&mut s);
         s
     }
 
@@ -342,9 +334,10 @@ mod tests {
 
     #[test]
     fn focus_grid_enter_activates_the_card_exactly_once_through_key_capture() {
-        let init = || State {
-            screen: Screen::FocusGrid,
-            ..Default::default()
+        let init = || {
+            let mut s = State::default();
+            s.dev.screen = Some(crate::dev::DevScreen::FocusGrid);
+            s
         };
         let app = App::new(AppSpec::new("shell-e2e", (1000.0, 620.0), init, view))
             .on_key_capture(crate::input::on_key_capture);
@@ -361,11 +354,11 @@ mod tests {
         press(&mut rt, Key::Enter);
 
         assert_eq!(
-            rt.state.focus.demo.presses, 1,
+            rt.state.dev.focus_grid.presses, 1,
             "Enter / gamepad A presses the focused card exactly once"
         );
         assert_eq!(
-            rt.state.focus.demo.pressed.as_deref(),
+            rt.state.dev.focus_grid.pressed.as_deref(),
             Some("grid/card-0"),
             "the card that was focused is the one activated"
         );

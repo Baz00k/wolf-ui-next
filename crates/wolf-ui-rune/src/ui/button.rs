@@ -14,7 +14,7 @@
 use rune::{El, Tx, text};
 
 use super::dialog::PointerHost;
-use super::interactive::{Confirm, Control, Look, Ring, interactive, surface};
+use super::interactive::{Confirm, Control, Look, Ring, interactive};
 use crate::audio::Sound;
 use crate::theme::{palette, radius, space, type_};
 
@@ -256,8 +256,9 @@ impl Button {
     }
 
     /// Finish a disabled or purely decorative button: no handler.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn build(self) -> El {
-        self.finish(surface)
+        self.finish(super::interactive::surface)
     }
 }
 

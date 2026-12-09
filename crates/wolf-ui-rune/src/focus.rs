@@ -62,10 +62,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use rune::{
-    Color, Cx, El, ElementInfo, Key, KeyEvent, Mods, ScrollGlide, ScrollSpec, TextStyle, Tx, col,
-    el, row, text,
-};
+use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
 
 use crate::state::{Screen, State};
 use crate::theme::motion;
@@ -147,6 +144,7 @@ enum Entry {
     Owed,
     /// A scene starts with this key focused: placed on the first laid-out frame instead of the
     /// screen's own entry control.
+    #[cfg(any(test, feature = "dev-scenes"))]
     Seeded(String),
     /// The first candidate stands in while the entry control is loading.
     Fallback,
@@ -181,8 +179,6 @@ pub struct FocusState {
     /// `input::on_key_capture`. Consumed by key identity, so a real press arriving before the
     /// next frame is never mistaken for it (and a frozen animation clock cannot strand it).
     activation_echo: Option<Key>,
-    /// Demo scene state for the `focus-grid` scene (owned here so no other file changes for it).
-    pub demo: DemoState,
     /// How many synthetic activation keys this module has sent. A test seam: one physical
     /// Confirm must produce exactly one, on every screen and inside dialogs.
     #[cfg(test)]
@@ -218,6 +214,7 @@ impl FocusState {
     /// and the screen's first laid-out frame focuses it in place of the screen's entry control.
     /// For scenes and tests (there is no frame to focus from during scene setup); the interactive
     /// path is [`focus_key`].
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn seed(&mut self, key: impl Into<String>) {
         let key = key.into();
         self.current = Some(key.clone());
@@ -318,7 +315,7 @@ impl FocusState {
         // A shell frame that does not contain this screen's wrapper at all is a delayed read
         // from the screen that was left. A view rendered without the shell (unit tests, scenes
         // that draw a screen body directly) has no wrapper for any screen, and is accepted.
-        if crate::shell::has_chrome(screen) && own_content.is_none() && !content_paths.is_empty() {
+        if own_content.is_none() && !content_paths.is_empty() {
             return;
         }
         self.items.clear();
@@ -653,6 +650,7 @@ pub fn screen_entered(s: &mut State, tx: &mut Tx) {
 pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option<String>) {
     let key = match &s.focus.entry {
         Entry::Fallback | Entry::Placed => return,
+        #[cfg(any(test, feature = "dev-scenes"))]
         Entry::Seeded(key) => Some(key.clone()),
         Entry::Owed => entry_key(s),
     };
@@ -691,6 +689,7 @@ pub fn entry_placed(s: &mut State) {
 }
 
 /// Whether the current screen's first laid-out frame has placed its entry focus (or its stand-in).
+#[cfg(any(test, feature = "dev-scenes"))]
 pub fn entry_settled(s: &State) -> bool {
     matches!(s.focus.entry, Entry::Fallback | Entry::Placed)
 }
@@ -846,6 +845,7 @@ pub fn focus_lift(s: &State, key: &str) -> f32 {
 /// focus this module did not move: Rune focuses a focusable element on pointer press, and Tab
 /// traversal is Rune's own too. Cheap: one deferred element read, only on the input that needs
 /// it, never per frame.
+#[cfg(any(test, feature = "dev-scenes"))]
 pub fn refresh_snapshot(tx: &mut Tx) {
     // Unscoped by design: Tab traversal is Rune's own and the debug scene that uses this never
     // switches screens mid-change. Product screens refresh through `refresh_on_layout`.
@@ -1005,16 +1005,17 @@ fn read_elements_on_screen(
 /// underneath (it did not move), and those items are candidates again the moment the dialog
 /// closes, even if the next commit has not rebuilt them without the inert flag yet.
 fn modal_open(s: &State) -> bool {
-    s.dialogs.open.is_some() || s.focus.demo.dialog
+    #[cfg(any(test, feature = "dev-scenes"))]
+    if crate::dev::modal_open(s) {
+        return true;
+    }
+    s.dialogs.open.is_some()
 }
 
 /// The element path of `screen`'s content wrapper (`shell/content/...`) in this element listing.
 /// Every product route draws its body inside that keyed wrapper, so its path identifies which
-/// screen a layout read's body controls belong to. Scene screens draw their own tree: no wrapper.
+/// screen a layout read's body controls belong to.
 fn content_path<'a>(screen: &Screen, elements: &'a [ElementInfo]) -> Option<&'a str> {
-    if !crate::shell::has_chrome(screen) {
-        return None;
-    }
     let content = crate::shell::content_key(screen);
     elements
         .iter()
@@ -1132,286 +1133,6 @@ fn nearest<'a>(
     pick(MAX_NAVIGATION_ANGLE)
         .or_else(|| pick(MAX_REGION_FALLBACK_ANGLE))
         .map(|(_, key)| key)
-}
-
-// --- Demo screen (`--scene focus-grid`): two header buttons over a wrapped, scrolling grid. ---
-
-/// Demo-only state for the `focus-grid` scene.
-#[derive(Default)]
-pub struct DemoState {
-    /// Whether the sample modal dialog is open.
-    pub dialog: bool,
-    /// The last card/button pressed through `activate_focused`, shown in the header.
-    pub pressed: Option<String>,
-    /// How many presses reached a control, so the input→focus→Space path can prove "once".
-    pub presses: u32,
-}
-
-const DEMO_CARDS: [&str; 14] = [
-    "Hollow Knight",
-    "Hades",
-    "Celeste",
-    "Tunic",
-    "Dead Cells",
-    "Stardew Valley",
-    "Rogue Legacy 2",
-    "Ori and the Blind Forest",
-    "Cuphead",
-    "Bastion",
-    "Katana Zero",
-    "Super Meat Boy",
-    "Undertale",
-    "Shovel Knight",
-];
-
-/// Card widths cycle so the wrapped grid is not a perfectly uniform sheet: four cards fit a
-/// 1000 pt window (the size the tests use) and five fit the app's 1280 pt window.
-const CARD_WIDTHS: [f32; 4] = [216.0, 228.0, 204.0, 240.0];
-const CARD_HEIGHT: f32 = 220.0;
-
-// Linear sRGB literals (Rune's `Color` channels are linear), converted from the sRGB hex in
-// the comments so the demo reads like the rest of the launcher's dark surface.
-const fn lin(r: f32, g: f32, b: f32, a: f32) -> Color {
-    Color { r, g, b, a }
-}
-/// `#0e0f14`
-const BG: Color = lin(0.0044, 0.0048, 0.0070, 1.0);
-/// `#1f2129`
-const CARD: Color = lin(0.0137, 0.0152, 0.0222, 1.0);
-/// `#e8ecf5`
-const CARD_TEXT: Color = lin(0.8070, 0.8388, 0.9131, 1.0);
-/// `#8c93a8`
-const MUTED: Color = lin(0.2623, 0.2918, 0.3916, 1.0);
-/// `#73a8ff`
-const ACCENT: Color = lin(0.1714, 0.3916, 1.0, 1.0);
-/// `#293042`
-const CARD_FOCUSED: Color = lin(0.0222, 0.0296, 0.0545, 1.0);
-/// `#171a21`
-const DIALOG: Color = lin(0.0086, 0.0103, 0.0152, 1.0);
-/// A 6%-white hairline for unfocused cards.
-const HAIRLINE: Color = lin(1.0, 1.0, 1.0, 0.06);
-
-/// First laid-out frame: focus the remembered key or the first focusable. `on_mount` is too
-/// early (no layout yet, so nothing is focusable), and without focus no key reaches `on_key`.
-fn demo_boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
-    // Dioxus `focus-grid` stand-in for `CardGridViewport`'s `scroll-py-6` at this window size.
-    set_scroll_margin(s, "demo/scroll", 24.0);
-    // A scene may seed the key it wants on screen; otherwise the first focusable.
-    resolve_entry(s, tx, |_| None);
-}
-
-fn demo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let dir = match ev.key {
-        Key::Up => Some(NavDirection::Up),
-        Key::Down => Some(NavDirection::Down),
-        Key::Left => Some(NavDirection::Left),
-        Key::Right => Some(NavDirection::Right),
-        _ => None,
-    };
-    if let Some(dir) = dir {
-        return move_focus(s, tx, dir);
-    }
-    if ev.key == Key::Tab {
-        // Rune's own Tab traversal moves focus after this handler; pick the result up.
-        refresh_snapshot(tx);
-    }
-    // Space / Return are left to Rune: it presses the focused control itself, which is the same
-    // press the window capture hook's synthetic key routes. Handling them here would activate a
-    // second time.
-    false
-}
-
-fn ring(focused: bool) -> Color {
-    if focused { ACCENT } else { HAIRLINE }
-}
-
-fn header_button(s: &State, key: &str, label: &str) -> El {
-    let focused = s.focus.current() == Some(key);
-    let key_owned = key.to_owned();
-    let label_owned = label.to_owned();
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .press_on_return()
-        .size(160.0, 48.0)
-        .radius(12.0)
-        .fill(CARD)
-        .border(2.0, ring(focused))
-        .center()
-        .on_press(move |s: &mut State| {
-            s.focus.demo.pressed = Some(key_owned.clone());
-            s.focus.demo.presses += 1;
-        })
-        .child(
-            text(label_owned)
-                .font(TextStyle::new(18.0, 600.0))
-                .color(CARD_TEXT),
-        )
-}
-
-fn card(s: &State, i: usize) -> El {
-    let key = format!("grid/card-{i}");
-    let focused = s.focus.current() == Some(key.as_str());
-    let name = DEMO_CARDS[i % DEMO_CARDS.len()];
-    let width = CARD_WIDTHS[i % CARD_WIDTHS.len()];
-    let key_owned = key.clone();
-    el().key(key)
-        .role("button")
-        .label(name)
-        .focusable(true)
-        .press_on_return()
-        .size(width, CARD_HEIGHT)
-        .radius(16.0)
-        .fill(if focused { CARD_FOCUSED } else { CARD })
-        .border(3.0, ring(focused))
-        .padding(16.0)
-        .on_press(move |s: &mut State| {
-            s.focus.demo.pressed = Some(key_owned.clone());
-            s.focus.demo.presses += 1;
-        })
-        .child(
-            col()
-                .justify_end()
-                .w_full()
-                .h_full()
-                .gap(6.0)
-                .child(
-                    text(name)
-                        .truncate()
-                        .font(TextStyle::new(20.0, 700.0))
-                        .color(CARD_TEXT),
-                )
-                .child(
-                    text(format!("Card {}", i + 1))
-                        .truncate()
-                        .font(TextStyle::new(14.0, 400.0))
-                        .color(MUTED),
-                ),
-        )
-}
-
-fn demo_dialog(s: &State) -> Option<El> {
-    if !s.focus.demo.dialog {
-        return None;
-    }
-    let button = |key: &'static str, label: &str| {
-        let focused = s.focus.current() == Some(key);
-        let key_owned = key.to_owned();
-        el().key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .press_on_return()
-            .size(180.0, 48.0)
-            .radius(12.0)
-            .fill(CARD)
-            .border(2.0, ring(focused))
-            .center()
-            .on_press(move |s: &mut State| {
-                s.focus.demo.pressed = Some(key_owned.clone());
-                s.focus.demo.presses += 1;
-            })
-            .child(
-                text(label.to_owned())
-                    .font(TextStyle::new(17.0, 600.0))
-                    .color(CARD_TEXT),
-            )
-    };
-    Some(
-        col()
-            .key("dialog")
-            .role("dialog")
-            .label("Quit the game?")
-            .absolute(340.0, 150.0)
-            .size(600.0, 320.0)
-            .radius(20.0)
-            .padding(28.0)
-            .gap(20.0)
-            .fill(DIALOG)
-            .border(2.0, ACCENT)
-            // An open modal makes its outside ancestors inert, and keys only bubble to allowed
-            // ancestors, so the dialog carries the arrow handler itself. (The real app routes
-            // gamepad input from `App::on_key_capture`, which is outside this scope.)
-            .on_key(demo_key)
-            .modal(true, |s: &mut State| s.focus.demo.dialog = false)
-            .child(
-                text("Quit the game?")
-                    .font(TextStyle::new(24.0, 700.0))
-                    .color(CARD_TEXT),
-            )
-            .child(
-                text("Your session will end and the launcher will close.")
-                    .font(TextStyle::new(16.0, 400.0))
-                    .color(MUTED),
-            )
-            .child(
-                row()
-                    .gap(12.0)
-                    .child(button("dialog/quit", "Quit game"))
-                    .child(button("dialog/keep", "Keep playing")),
-            ),
-    )
-}
-
-/// The `focus-grid` proof scene: two header buttons over a wrapped grid of 14 cards inside a
-/// scroll viewport shorter than the grid, plus an optional modal dialog.
-pub fn demo_view(s: &State, _cx: &mut Cx<State>) -> El {
-    s.focus.committing();
-    let status = match &s.focus.demo.pressed {
-        Some(pressed) => format!("Activated: {pressed}"),
-        None => "Enter / A activates the focused item".to_owned(),
-    };
-
-    let header = row()
-        .key("demo/header")
-        .w_full()
-        .h(56.0)
-        .gap(12.0)
-        .items_center()
-        .child(header_button(s, "header/profiles", "Profiles"))
-        .child(header_button(s, "header/settings", "Settings"))
-        .child(el().grow(1.0))
-        .child(text(status).font(TextStyle::new(16.0, 500.0)).color(MUTED));
-
-    let grid = row()
-        .key("demo/grid")
-        .w_full()
-        .gap(12.0)
-        .flex_wrap()
-        .children((0..DEMO_CARDS.len()).map(|i| card(s, i)));
-
-    let scroll = col()
-        .key("demo/scroll")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(grid);
-
-    let mut root = col()
-        .key("demo/root")
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .gap(12.0)
-        .fill(BG)
-        .on_key(demo_key)
-        .on_layout_tx(demo_boot)
-        .child(header)
-        .child(scroll)
-        .child(
-            row().h(24.0).gap(16.0).child(
-                text("D-pad / arrows move · A / Enter activates")
-                    .font(TextStyle::new(14.0, 400.0))
-                    .color(MUTED),
-            ),
-        );
-
-    if let Some(dialog) = demo_dialog(s) {
-        root = root.child(dialog);
-    }
-    root
 }
 
 #[cfg(test)]

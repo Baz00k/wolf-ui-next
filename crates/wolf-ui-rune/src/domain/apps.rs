@@ -255,18 +255,6 @@ pub fn store_apps_result(
     true
 }
 
-/// Cards for a ready apps dataset, sorted by the active filter.
-pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<AppCardData> {
-    sorted_apps(
-        profile_id,
-        data.apps.clone(),
-        &data.lobbies,
-        &data.images,
-        &HashMap::new(),
-        filter,
-    )
-}
-
 /// One app's card with its status, without building (or sorting) the rest of the library.
 pub fn app_card(data: &AppsData, profile_id: &str, app_id: &str) -> Option<AppCardData> {
     let app = data.apps.iter().find(|app| app.id == app_id)?;
@@ -493,8 +481,8 @@ mod tests {
     #[test]
     fn an_unchanged_refresh_neither_swaps_state_nor_bumps_the_revision() {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
-        let profile_id = crate::fixtures::STRESS_PROFILE_ID;
+        crate::dev::fixtures::fill(&mut s);
+        let profile_id = crate::dev::fixtures::STRESS_PROFILE_ID;
         let ready = s
             .domain
             .apps_ready(profile_id)
@@ -522,8 +510,8 @@ mod tests {
     #[test]
     fn a_failed_refresh_shows_the_error_state_once() {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
-        let profile_id = crate::fixtures::STRESS_PROFILE_ID;
+        crate::dev::fixtures::fill(&mut s);
+        let profile_id = crate::dev::fixtures::STRESS_PROFILE_ID;
         let revision = s.domain.apps_revision;
 
         assert!(store_apps_result(

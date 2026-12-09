@@ -50,6 +50,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every variant, for exhaustive tests and the `icons` proof scene.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub const ALL: &[Icon] = &[
         Icon::ArrowLeft,
         Icon::Cog,

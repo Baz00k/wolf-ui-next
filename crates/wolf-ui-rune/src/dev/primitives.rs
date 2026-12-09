@@ -6,20 +6,22 @@
 
 use rune::{Cx, El, col, el, row, text};
 
-use crate::state::{Screen, State};
+use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
-
-use super::icon::{Icon, icon};
-use super::{
+use crate::ui::badge::badge;
+use crate::ui::icon::{Icon, icon};
+use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, DialogShell, ProgressTone, StatusAlertVariant,
-    ToastKind, badge, card_trigger, numpad, progress, pulse, skeleton_still, spinner,
-    spinner_keyed, status_alert,
+    ToastKind, card_trigger, numpad, progress, pulse, skeleton_still, spinner, spinner_keyed,
+    status_alert,
 };
+
+use super::{DevScreen, show};
 
 /// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
 /// and hover so both states are visible in a single still.
 pub fn showcase(s: &mut State) {
-    s.screen = Screen::Primitives;
+    show(s, DevScreen::Primitives);
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -46,7 +48,7 @@ pub fn showcase(s: &mut State) {
 /// Focus-on-a-button variant of [`showcase`]: the focused control here is the button, so proof
 /// shows the button ring and the card ring in separate stills (one focus system, one target).
 pub fn showcase_button(s: &mut State) {
-    s.screen = Screen::Primitives;
+    show(s, DevScreen::Primitives);
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -67,7 +69,7 @@ pub fn showcase_button(s: &mut State) {
 /// [`showcase`] without the toast layer, so progress, alerts and the spinner are unobstructed
 /// in proof stills.
 pub fn showcase_plain(s: &mut State) {
-    s.screen = Screen::Primitives;
+    show(s, DevScreen::Primitives);
     rune::scene_hover("showcase-button-hover");
     rune::scene_focus("showcase-card-focus", true);
 }
@@ -76,7 +78,7 @@ pub fn showcase_plain(s: &mut State) {
 /// 448 pt max width, 12 pt gap and newest-above-oldest order against a 64 pt footer mock
 /// (`bottom-16`).
 pub fn showcase_toasts(s: &mut State) {
-    s.screen = Screen::PrimitivesToasts;
+    show(s, DevScreen::PrimitivesToasts);
     let mut tx = rune::Tx::default();
     s.toasts.push(
         &mut tx,
@@ -107,20 +109,20 @@ pub fn showcase_toasts(s: &mut State) {
 /// `--scene primitives-status`: both Dioxus status-alert severities, each with a heading,
 /// message and an action slot, at the Dioxus `max-w-2xl` width.
 pub fn showcase_status(s: &mut State) {
-    s.screen = Screen::PrimitivesStatus;
+    show(s, DevScreen::PrimitivesStatus);
     rune::scene_focus("status/retry", true);
 }
 
 /// `--scene primitives-skeletons`: the Dioxus loading skeletons (three persona cards, one app
 /// card) at their real sizes, so the pulse and the reserved caption row are provable.
 pub fn showcase_skeletons(s: &mut State) {
-    s.screen = Screen::PrimitivesSkeletons;
+    show(s, DevScreen::PrimitivesSkeletons);
 }
 
 /// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and
 /// the spinner (Dioxus's only indeterminate loading state).
 pub fn showcase_progress(s: &mut State) {
-    s.screen = Screen::PrimitivesProgress;
+    show(s, DevScreen::PrimitivesProgress);
 }
 
 pub fn view(_s: &State, cx: &mut Cx<State>) -> El {

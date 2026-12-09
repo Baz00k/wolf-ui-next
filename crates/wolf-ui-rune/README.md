@@ -22,7 +22,7 @@ from the root workspace. Run every cargo command from `crates/wolf-ui-rune/`.
 - Each feature owns **its own sub-state struct and files** (see `OWNER:` comments). Do not
   restructure other owners' files; add the minimum wiring line if you must and say so in your report.
 - Async Wolf API: `state.api` (`src/api.rs`) — `api.run(|c| async move { c.profiles().list().await }, |s, tx, res| ...)`.
-  Never block the UI thread. `api` is `None` headless; scenes use `src/fixtures.rs` data instead.
+  Never block the UI thread. `api` is `None` headless; scenes use `src/dev/fixtures.rs` data instead.
 - Services (API, gamepad, audio) start in `state::start_services` after the first frame.
 - Idle must cost nothing: no polling timers, `poll` returns `true` only when state changed.
 - Focus: exactly one focus system (`src/focus.rs`). Gamepad, arrows, keyboard, mouse and touch
@@ -42,7 +42,8 @@ cargo test
 share one `CARGO_TARGET_DIR` never run each other's build.
 It also sets up software Vulkan (lavapipe), so snapshots work without a GPU or display.
 
-Register a scene in `src/scenes.rs` for every screen/state you build. Prefer headless
+Register a scene in `src/dev/scenes/` for every screen/state you build (dev builds only:
+`--features dev-scenes`, which `scripts/run.sh` turns on; the release image has no scenes). Prefer headless
 `rune::Runtime` / `App::headless_runtime` tests for behaviour (focus moves, key/gamepad actions).
 
 ## Building blocks available (wave 1, merged)
@@ -71,7 +72,7 @@ Read the module doc comments for details; the main entry points:
   never touches screens, dialogs or toasts: `api.run`'s apply returns an `api::Update`, and a
   finished action's `domain::Outcome` is turned into toasts/focus/dialog changes in
   `state::react`. Live Wolf events arrive on one listener for the whole run (`domain::events`).
-- **Fixtures** `src/fixtures.rs`: `fixtures::fill(s)` etc. — use them in your scenes.
+- **Fixtures** `src/dev/fixtures.rs`: `dev::fixtures::fill(s)` etc. — use them in your scenes and tests.
 - **Images** `src/images.rs`: `images::avatar(s, cx, path, images::AVATAR, label)`,
   `images::cover(s, cx, path, images::COVER, label)`.
 - **Audio** `src/audio.rs`: `audio::play(s, Sound::..)` (input::dispatch already plays nav sounds).

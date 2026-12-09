@@ -22,12 +22,11 @@ pub mod interactive;
 pub mod list;
 pub mod numpad;
 pub mod progress;
-pub mod scene;
 pub mod status_alert;
 pub mod toast;
 
 #[allow(unused_imports)]
-pub use badge::{BadgeVariant, badge, badge_with_icon};
+pub use badge::{BadgeVariant, badge_with_icon};
 #[allow(unused_imports)]
 pub use button::{Button, ButtonSize, ButtonVariant};
 #[allow(unused_imports)]

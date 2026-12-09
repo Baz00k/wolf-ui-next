@@ -132,7 +132,7 @@ fn serve(stream: TcpStream, shared: &Mutex<Shared>) {
         return;
     }
     let (status, body) = match path {
-        "/api/v1/profiles" => ("200 OK", crate::fixtures::PROFILES_JSON.to_string()),
+        "/api/v1/profiles" => ("200 OK", crate::dev::fixtures::PROFILES_JSON.to_string()),
         "/api/v1/lobbies" => ("200 OK", r#"{"success":true,"lobbies":[]}"#.to_string()),
         "/api/v1/sessions" => ("200 OK", r#"{"success":true,"sessions":[]}"#.to_string()),
         "/api/v1/clients" => ("200 OK", r#"{"success":true,"clients":[]}"#.to_string()),

@@ -10,8 +10,8 @@
 
 use rune::{App, AppHandle, AppSpec, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
+use crate::dev::fixtures;
 use crate::dialogs::Dialog;
-use crate::fixtures;
 use crate::input::{self, GamepadFamily, PadState};
 use crate::state::{Screen, State};
 
@@ -35,7 +35,7 @@ fn production() -> (AppHandle<State>, Runtime<State>) {
 /// [`production`] booting from `init` instead of the fixtures on Profiles.
 fn production_from(init: fn() -> State) -> (AppHandle<State>, Runtime<State>) {
     let spec = AppSpec {
-        poll: Some(crate::state::poll),
+        poll: Some(crate::dev::poll),
         ..AppSpec::new("parity", SIZE, init, crate::root_view)
     };
     let app = App::new(spec)
@@ -197,7 +197,7 @@ impl Driver {
 
 fn app_card(s: &State, index: usize) -> String {
     let data = s.domain.apps_ready(ALICE).expect("fixture apps are loaded");
-    let cards = crate::domain::apps::app_cards(data, ALICE, s.apps.filter);
+    let cards = crate::dev::fixtures::app_cards(data, ALICE, s.apps.filter);
     format!("apps/card/{}", cards[index].id)
 }
 
@@ -316,7 +316,7 @@ fn drawn_confirm_hint(rt: &Runtime<State>) -> Option<String> {
 /// `key<TAB>hint` for every focusable control of the product scene `name`, in tree order: each
 /// one is focused in turn and the drawn footer is read.
 fn confirm_hints(name: &str) -> Vec<String> {
-    let setup = crate::scenes::SCENES
+    let setup = crate::dev::SCENES
         .iter()
         .find(|(scene, _)| *scene == name)
         .unwrap_or_else(|| panic!("scene {name} exists"))
@@ -383,10 +383,10 @@ macro_rules! footer_hint_tests {
             #[test]
             fn every_product_scene_is_covered() {
                 let covered = [$($scene),*];
-                for (name, setup) in crate::scenes::SCENES {
+                for (name, setup) in crate::dev::SCENES {
                     let mut s = crate::state::State::default();
                     setup(&mut s);
-                    if crate::shell::has_chrome(&s.screen) {
+                    if s.dev.screen.is_none() {
                         assert!(covered.contains(name), "{name} has a footer hint test");
                     }
                 }
@@ -458,14 +458,14 @@ footer_hint_tests! {
 #[test]
 #[ignore = "prints the footer hint table to refresh FOOTER_HINTS"]
 fn print_confirm_hints() {
-    for (name, _) in crate::scenes::SCENES {
+    for (name, _) in crate::dev::SCENES {
         let mut s = State::default();
-        (crate::scenes::SCENES
+        (crate::dev::SCENES
             .iter()
             .find(|(n, _)| n == name)
             .unwrap()
             .1)(&mut s);
-        if !crate::shell::has_chrome(&s.screen) {
+        if s.dev.screen.is_some() {
             continue;
         }
         let rows = confirm_hints(name);
@@ -517,7 +517,7 @@ fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
 fn a_seeded_scene_keeps_its_focus_after_the_first_layout() {
     fn lobby_scene() -> State {
         let mut s = State::default();
-        crate::screens::profiles::scene_profiles_lobby(&mut s);
+        crate::dev::scenes::profiles::lobby(&mut s);
         s
     }
     let (_, rt) = production_from(lobby_scene);

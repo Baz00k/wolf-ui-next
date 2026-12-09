@@ -12,12 +12,6 @@
 //! the top bar; for spatial focus it comes after the screen content, so the first focusable on a
 //! freshly opened screen is its first card/button (the Dioxus app autofocuses the same thing),
 //! not the header chrome. Arrow-Up from the first row still reaches the header.
-//!
-//! # Product screens only
-//!
-//! Chrome is shown for the four real routes ([`has_chrome`]). The debug scenes (`focus-grid`,
-//! `primitives`, `images`, `fixtures-dump`) draw their own full-window layouts, exactly as the
-//! wave-1 proof scenes expect.
 
 pub mod footer;
 pub mod header;
@@ -27,14 +21,6 @@ use rune::{Cx, El, col, el};
 
 use crate::state::{Screen, State};
 
-/// Whether this screen is a real product route with the app frame around it.
-pub fn has_chrome(screen: &Screen) -> bool {
-    matches!(
-        screen,
-        Screen::Profiles | Screen::ProfileApps { .. } | Screen::Settings
-    )
-}
-
 /// Whether Back / Escape / gamepad B would do something on this screen.
 pub fn can_go_back(s: &State) -> bool {
     s.dialogs.open.is_some() || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
@@ -42,25 +28,11 @@ pub fn can_go_back(s: &State) -> bool {
 
 /// The app frame around a routed screen body: black background, safe-area insets, header,
 /// footer. `overlays` (the open dialog) stack between the body and the footer,
-/// matching the Dioxus z-order (dialog `z-100`, footer `z-500`). Debug scenes are returned
-/// unchanged except for the overlays (they own the whole window and have no footer).
+/// matching the Dioxus z-order (dialog `z-100`, footer `z-500`).
 pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
     // Every routed view commit is built through here.
     s.focus.committing();
     let palette = crate::theme::palette();
-    if !has_chrome(&s.screen) {
-        let mut root = el()
-            .key("shell/root")
-            .w_full()
-            .h_full()
-            .fill(palette.background)
-            .child(body);
-        for overlay in overlays {
-            root = root.child(overlay);
-        }
-        return root;
-    }
-
     let safe = cx.safe_area();
     let width = cx.window_size().0;
     let header_height = header::height(&s.screen, width);
@@ -136,6 +108,5 @@ pub(crate) fn content_key(screen: &Screen) -> String {
         Screen::Profiles => "shell/content/profiles".to_owned(),
         Screen::ProfileApps { profile_id } => format!("shell/content/apps/{profile_id}"),
         Screen::Settings => "shell/content/settings".to_owned(),
-        _ => "shell/content/scene".to_owned(),
     }
 }

@@ -683,10 +683,10 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        let data = crate::fixtures::apps_data(crate::fixtures::ALICE_PROFILE_ID);
-        let app = crate::domain::apps::app_cards(
+        let data = crate::dev::fixtures::apps_data(crate::dev::fixtures::ALICE_PROFILE_ID);
+        let app = crate::dev::fixtures::app_cards(
             &data,
-            crate::fixtures::ALICE_PROFILE_ID,
+            crate::dev::fixtures::ALICE_PROFILE_ID,
             crate::domain::AppFilter::Available,
         )
         .remove(0);
@@ -695,7 +695,7 @@ mod tests {
             let error = runtime
                 .block_on(app_action(
                     &client,
-                    crate::fixtures::ALICE_PROFILE_ID,
+                    crate::dev::fixtures::ALICE_PROFILE_ID,
                     &app,
                     action,
                     None,
@@ -775,7 +775,7 @@ mod tests {
     #[test]
     fn removing_a_stopped_lobby_clears_it_from_every_list() {
         let mut s = crate::state::State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         assert!(
             s.domain
                 .lobbies
@@ -784,7 +784,7 @@ mod tests {
         );
         assert!(
             s.domain
-                .apps_ready(crate::fixtures::STRESS_PROFILE_ID)
+                .apps_ready(crate::dev::fixtures::STRESS_PROFILE_ID)
                 .is_some_and(|data| data
                     .lobbies
                     .iter()

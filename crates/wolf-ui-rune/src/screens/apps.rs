@@ -91,9 +91,6 @@ pub struct AppsState {
     pub poll_due: Option<f64>,
     /// A timed refresh is in flight; the next tick must not stack another request.
     pub poll_in_flight: bool,
-    /// Scene-only (`apps-sort-scroll`): a library that arrives one frame after the skeleton has
-    /// laid out, like the real `/apps` response. Never set by the product path.
-    pub scene_late_load: Option<AppsData>,
     /// View models for the loaded library, reused across focus/pointer commits.
     cards: RefCell<Option<CardCache>>,
 }
@@ -231,18 +228,6 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             return false;
         }
     };
-    // Scene-only: `apps-sort-scroll` simulates the real `/apps` response arriving one frame
-    // after the skeleton laid out. The next views are the loaded grid; the skeleton's geometry
-    // snapshot is left alone because the grid keeps the same box (see `scene_sort_scroll`).
-    if crate::focus::entry_settled(s)
-        && let Some(data) = s.apps.scene_late_load.take()
-    {
-        s.domain
-            .profile_apps
-            .insert(profile_id.clone(), Loadable::Ready(data));
-        focus_after_load(s, tx, &profile_id);
-        return true;
-    }
     if !tx.window_visible() || s.domain.in_lobby() {
         tx.cancel_wake(POLL_WAKE);
         return false;
@@ -568,7 +553,7 @@ fn centered(alert: El) -> El {
 // One app card
 // ---------------------------------------------------------------------------
 
-fn card_key(card: &AppCardData) -> String {
+pub(crate) fn card_key(card: &AppCardData) -> String {
     format!("{CARD_PREFIX}{}", card.id)
 }
 
@@ -578,7 +563,11 @@ fn card_key(card: &AppCardData) -> String {
 /// of those commits cloned the whole `App` list (with every pipeline string) and re-sorted it.
 /// The cache key covers the two view inputs (profile, filter) and `DomainState::apps_revision`,
 /// which the domain bumps on any load, lobby event or finished image pull.
-fn cards_for<'a>(s: &'a State, profile_id: &str, data: &AppsData) -> Ref<'a, Vec<AppCardData>> {
+pub(crate) fn cards_for<'a>(
+    s: &'a State,
+    profile_id: &str,
+    data: &AppsData,
+) -> Ref<'a, Vec<AppCardData>> {
     let revision = s.domain.apps_revision;
     let fresh = {
         let cache = s.apps.cards.borrow();
@@ -985,161 +974,17 @@ pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Scenes (`--scene apps`, `apps-loading`, `apps-error`, `apps-empty`, `apps-pulling`,
-// `apps-scrolled`, `apps-covers`)
-// ---------------------------------------------------------------------------
-
-fn scene_common(s: &mut State, profile_id: &str) {
-    crate::fixtures::fill(s);
-    s.screen = Screen::ProfileApps {
-        profile_id: profile_id.to_owned(),
-    };
-    s.images.fixtures = true;
-}
-
-/// 12 apps, one playing (Arcade 02), one missing image (Arcade 09), no pull in flight.
-pub fn scene_apps(s: &mut State) {
-    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-    decorate_covers(s, crate::fixtures::STRESS_PROFILE_ID);
-}
-
-/// Proof that the cover path decodes real Wolf icons: Alice's 3 apps (remote cover + icon).
-pub fn scene_covers(s: &mut State) {
-    scene_common(s, crate::fixtures::ALICE_PROFILE_ID);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-}
-
-pub fn scene_loading(s: &mut State) {
-    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
-    s.domain.profile_apps.insert(
-        crate::fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Loading,
-    );
-}
-
-pub fn scene_error(s: &mut State) {
-    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
-    s.domain.profile_apps.insert(
-        crate::fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Failed(crate::domain::apps::APPS_LOAD_ERROR.to_owned()),
-    );
-}
-
-pub fn scene_empty(s: &mut State) {
-    scene_common(s, crate::fixtures::EMPTY_PROFILE_ID);
-    s.domain.profile_apps.insert(
-        crate::fixtures::EMPTY_PROFILE_ID.to_owned(),
-        Loadable::Ready(crate::fixtures::apps_data(
-            crate::fixtures::EMPTY_PROFILE_ID,
-        )),
-    );
-}
-
-/// A Docker image pull at 42 %: Arcade 08 uses the Steam image, so its card shows the badge and
-/// the per-card progress bar. Focus is seeded on it so the snapshot proves the scrolled card.
-pub fn scene_pulling(s: &mut State) {
-    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
-    decorate_covers(s, crate::fixtures::STRESS_PROFILE_ID);
-    crate::fixtures::fill_pull(s);
-    let profile_id = crate::fixtures::STRESS_PROFILE_ID;
-    let pulling = s.domain.apps_ready(profile_id).and_then(|data| {
-        let cards = cards_for(s, profile_id, data);
-        cards
-            .iter()
-            .find(|card| {
-                crate::domain::apps::docker_image(&card.source)
-                    .is_some_and(|image| s.domain.pulls.is_pulling(image))
-            })
-            .map(card_key)
-    });
-    if let Some(key) = pulling {
-        s.focus.seed(key);
-    }
-}
-
-/// Focus seeded on the last card so focus reveal has scrolled the grid, as a D-pad would.
-pub fn scene_scrolled(s: &mut State) {
-    scene_apps(s);
-    let profile_id = crate::fixtures::STRESS_PROFILE_ID;
-    let last = s
-        .domain
-        .apps_ready(profile_id)
-        .and_then(|data| cards_for(s, profile_id, data).last().cloned())
-        .map(|card| card_key(&card));
-    if let Some(key) = last {
-        s.focus.seed(key);
-    }
-}
-
-/// Proof scene for the sort-scroll bug: the screen boots the loading skeleton, and eight apps
-/// arrive on the next frame with their order reversed, so the alphabetical first card is the last
-/// one of the availability order. The grid keeps the skeleton's box (same rows), so no layout
-/// observer refreshes the focus snapshot: exactly the state the real app reports on.
-pub fn scene_sort_scroll(s: &mut State) {
-    scene_common(s, crate::fixtures::STRESS_PROFILE_ID);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-    let mut data = crate::fixtures::apps_data(crate::fixtures::STRESS_PROFILE_ID);
-    data.apps.truncate(8);
-    data.apps.reverse();
-    decorate_icons(&mut data);
-    s.domain.profile_apps.insert(
-        crate::fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Loading,
-    );
-    s.apps.cards.borrow_mut().take();
-    s.apps.scene_late_load = Some(data);
-}
-
-/// `apps-sort-scroll` starting sorted A-Z, so the footer Sort action (Menu, then Confirm on
-/// Available) re-sorts while a card is focused. Same stale-snapshot state as the scene above.
-pub fn scene_sort_action(s: &mut State) {
-    scene_sort_scroll(s);
-    s.apps.filter = AppFilter::Alphabetical;
-}
-
-/// The stress profile's synthetic process apps have no icon paths. Give them the dev Wolf's
-/// checked-in fixture icons so the proof snapshot exercises the real `images::cover` path (data
-/// is otherwise untouched). The Dioxus app would draw these coverless.
-fn decorate_covers(s: &mut State, profile_id: &str) {
-    let Some(data) = s
-        .domain
-        .profile_apps
-        .get_mut(profile_id)
-        .and_then(Loadable::ready_mut)
-    else {
-        return;
-    };
-    decorate_icons(data);
-}
-
-/// The checked-in fixture icons, cycled across the stress apps (which have no icon paths).
-fn decorate_icons(data: &mut AppsData) {
-    const ICONS: [&str; 4] = [
-        "icons/blue.png",
-        "icons/green.png",
-        "icons/orange.png",
-        "icons/purple.png",
-    ];
-    for (index, app) in data.apps.iter_mut().enumerate() {
-        if app.icon_png_path.as_deref().is_none_or(str::is_empty) {
-            app.icon_png_path = Some(ICONS[index % ICONS.len()].to_owned());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
     use super::*;
-    use crate::fixtures;
+    use crate::dev::fixtures;
 
     fn scene_state() -> State {
         let mut s = State::default();
         s.images.fixtures = true;
-        scene_apps(&mut s);
+        crate::dev::scenes::apps::stress(&mut s);
         s
     }
 
@@ -1249,7 +1094,7 @@ mod tests {
 
     #[test]
     fn the_grid_matches_the_dioxus_tailwind_tracks_at_1080p() {
-        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
         let ids = card_ids(&rt.state);
         let cards = ids
             .iter()
@@ -1315,7 +1160,7 @@ mod tests {
     fn a_short_row_stays_left_aligned_with_the_grid_tracks() {
         // Alice has three apps: `auto-fill` still lays out four 352 pt tracks, so the cards sit
         // in the first three tracks (x = 208, 592, 976) instead of being centred as a group.
-        let rt = runtime_at(1920.0, 1080.0, scene_covers);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::covers);
         let ids = card_ids_for(&rt.state, fixtures::ALICE_PROFILE_ID);
         let xs = ids
             .iter()
@@ -1326,7 +1171,7 @@ mod tests {
 
     #[test]
     fn only_the_focused_card_shows_its_caption() {
-        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
         let titles = cards_for(
             &rt.state,
             fixtures::STRESS_PROFILE_ID,
@@ -1358,7 +1203,7 @@ mod tests {
 
     #[test]
     fn a_missing_image_card_shows_the_not_installed_pill() {
-        let rt = runtime_at(1920.0, 1080.0, scene_apps);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
         let text = rt
             .elements()
             .into_iter()
@@ -1649,7 +1494,7 @@ mod tests {
     fn empty_state_shows_the_dioxus_wording() {
         let mut s = State::default();
         s.images.fixtures = true;
-        scene_empty(&mut s);
+        crate::dev::scenes::apps::empty(&mut s);
         let rt = runtime_with(s);
         let text = rt
             .elements()
@@ -1668,7 +1513,7 @@ mod tests {
     fn error_state_shows_the_dioxus_alert_and_a_focusable_retry() {
         let mut s = State::default();
         s.images.fixtures = true;
-        scene_error(&mut s);
+        crate::dev::scenes::apps::error(&mut s);
         let rt = runtime_with(s);
         let elements = rt.elements();
         let text = elements
@@ -1692,7 +1537,7 @@ mod tests {
     fn loading_state_draws_a_skeleton_grid_with_no_focusable_cards() {
         let mut s = State::default();
         s.images.fixtures = true;
-        scene_loading(&mut s);
+        crate::dev::scenes::apps::loading(&mut s);
         let rt = runtime_with(s);
         assert!(
             !rt.elements()
@@ -1710,8 +1555,8 @@ mod tests {
 
     #[test]
     fn the_skeleton_cells_keep_the_loaded_grid_geometry() {
-        let loading = runtime_at(1920.0, 1080.0, scene_loading);
-        let loaded = runtime_at(1920.0, 1080.0, scene_apps);
+        let loading = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::loading);
+        let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
 
         for index in 0..LOADING_CARD_COUNT {
             let cell = format!("apps/cell/{index}");
@@ -1779,7 +1624,7 @@ mod tests {
     #[test]
     fn the_pull_bar_matches_the_dioxus_card_metrics() {
         let c = palette();
-        let rt = runtime_at(1920.0, 1080.0, scene_pulling);
+        let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::pulling);
         let elements = rt.elements();
         let bar = elements
             .iter()

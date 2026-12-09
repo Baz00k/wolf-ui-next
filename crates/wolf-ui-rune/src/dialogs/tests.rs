@@ -3,9 +3,9 @@
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::dev::fixtures;
 use crate::domain::AppAction;
 use crate::domain::app_actions::PendingAppAction;
-use crate::fixtures;
 use crate::state::{Screen, State};
 use crate::theme::palette;
 use crate::ui::{Button, ButtonVariant};
@@ -1021,7 +1021,7 @@ fn the_dialog_card_is_the_library_card() {
     let mut checked = 0;
     for (profile_id, apps) in &s.domain.profile_apps {
         let Some(data) = apps.ready() else { continue };
-        for card in crate::domain::apps::app_cards(data, profile_id, AppFilter::Alphabetical) {
+        for card in crate::dev::fixtures::app_cards(data, profile_id, AppFilter::Alphabetical) {
             assert_eq!(app_card(&s, profile_id, &card.id).as_ref(), Some(&card));
             checked += 1;
         }

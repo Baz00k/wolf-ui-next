@@ -53,6 +53,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      - name: Clippy (dev scenes)
+        run: cargo clippy --all-targets --locked --features dev-scenes -- -D warnings
+
       - name: Test
         run: cargo test --locked
 

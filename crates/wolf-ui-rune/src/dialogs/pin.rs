@@ -26,7 +26,7 @@ pub const PREFIX: &str = "dialog-pin";
 const COUNT: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
 const HINT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 
-pub(super) fn digit_key(digit: i64) -> String {
+pub(crate) fn digit_key(digit: i64) -> String {
     format!("{PREFIX}-{digit}")
 }
 

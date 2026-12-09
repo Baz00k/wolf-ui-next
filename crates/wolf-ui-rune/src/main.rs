@@ -4,10 +4,11 @@ mod api;
 mod audio;
 #[cfg(test)]
 mod background_tests;
+#[cfg(any(test, feature = "dev-scenes"))]
+mod dev;
 mod dialogs;
 mod domain;
 mod env;
-mod fixtures;
 mod focus;
 mod image_cache;
 mod images;
@@ -22,7 +23,6 @@ mod mock_wolf;
 mod parity_tests;
 mod permissions;
 mod preferences;
-mod scenes;
 mod screens;
 mod shell;
 mod state;
@@ -38,13 +38,19 @@ fn main() {
     rune::set_app_id("wolf-ui");
 
     let spec = AppSpec {
-        scenes: scenes::SCENES,
         fonts: theme::FONTS,
         // Image cache waker: decode workers wake the window when an icon is ready.
         setup: Some(images::setup),
         families: (theme::FAMILY, theme::MONO_FALLBACK),
         poll: Some(state::poll),
         ..AppSpec::new("Wolf UI", session_size(), State::default, root_view)
+    };
+    // `--scene <name>` and the showcase screens: dev builds only (`scripts/run.sh`).
+    #[cfg(any(test, feature = "dev-scenes"))]
+    let spec = AppSpec {
+        scenes: dev::SCENES,
+        poll: Some(dev::poll),
+        ..spec
     };
     let app = App::new(spec);
     let handle = app.handle();

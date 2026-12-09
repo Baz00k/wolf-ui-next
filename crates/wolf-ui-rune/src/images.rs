@@ -28,9 +28,9 @@
 //!   Changed: the new bytes decode while the cached image stays drawn, then swap in, and the disk
 //!   entry is replaced. Gone (404 for a local icon path): the entry is dropped and the monogram
 //!   shows. A 404 for a URL keeps the cached copy, because Wolf answers 404 when it is offline.
-//! - Headless runs (`--snap`, `--scene`, tests) have no API: [`ImagesState::fixtures`] reads
-//!   `fixtures/images/<basename of path>` instead, and waits for the decode so a snapshot is
-//!   deterministic. The snapshots that prove this module live in `/tmp/wolf-rune-proof/images/`.
+//! - Headless dev runs (`--scene`, tests) have no API: `ImagesState::fixtures` reads
+//!   `fixtures/images/<file name of path>` instead, and waits for the decode so a snapshot is
+//!   deterministic. Release builds have no fixture mode.
 //! - A missing icon, an API error, a corrupt payload, or an empty path renders the Dioxus app's
 //!   fallback: a monogram tile in the element's size, never a blank hole.
 //! - Nothing polls. A resting window costs zero frames; it keeps the decoded pixels (~277 KiB per
@@ -38,13 +38,9 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rune::tok::type_;
-use rune::{
-    AppHandle, Color, Cx, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, col, el, row, text,
-};
+use rune::{AppHandle, Color, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, el, text};
 
 use crate::api::{Api, Update};
 use crate::image_cache::{Cached, DiskCache, Hash, content_hash};
@@ -102,6 +98,7 @@ enum Entry {
 pub struct ImagesState {
     /// Read icons from `fixtures/images/` instead of the Wolf API (headless scenes and tests).
     /// `setup` turns this on for `rune::is_headless()` runs; a scene may set it earlier.
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fixtures: bool,
     /// Waker for the lazily created [`ImageCache`]; `setup` installs Rune's window waker.
     waker: Option<Waker>,
@@ -258,11 +255,13 @@ impl ImagesState {
         spawn_fetch(api, self.disk(), key, px, cached);
     }
 
-    fn mark_pending(&self, path: &str) {
+    #[cfg(any(test, feature = "dev-scenes"))]
+    pub(crate) fn mark_pending(&self, path: &str) {
         self.inflight.borrow_mut().insert(Arc::from(path));
     }
 
-    fn mark_failed(&self, path: &str) {
+    #[cfg(any(test, feature = "dev-scenes"))]
+    pub(crate) fn mark_failed(&self, path: &str) {
         self.entries
             .borrow_mut()
             .insert(Arc::from(path), Entry::Failed);
@@ -272,7 +271,10 @@ impl ImagesState {
 /// `AppSpec::setup`: create the decode waker and pick fixture mode. Runs before the first `view`.
 pub fn setup(s: &mut State, waker: Waker) {
     // A scene that ran first may have asked for fixtures explicitly; never turn that back off.
-    s.images.fixtures |= rune::is_headless();
+    #[cfg(any(test, feature = "dev-scenes"))]
+    {
+        s.images.fixtures |= rune::is_headless();
+    }
     // `main` installs the app-committing waker before this runs (see `wake_on_load`); the host
     // waker is the fallback for tests and for a state built without services.
     if s.images.waker.is_none() {
@@ -323,7 +325,8 @@ enum Status {
     Missing,
 }
 
-/// Snapshot of the cache cost, for the demo screen footer, logs and tests.
+/// Snapshot of the cache cost, for the `images` scene's footer and tests.
+#[cfg(any(test, feature = "dev-scenes"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub entries: usize,
@@ -344,6 +347,7 @@ pub struct Stats {
     pub refreshed: usize,
 }
 
+#[cfg(any(test, feature = "dev-scenes"))]
 pub fn stats(s: &State) -> Stats {
     let entries = s.images.entries.borrow();
     let mut stats = Stats {
@@ -477,7 +481,7 @@ fn monogram(path: Option<&str>, label: &str) -> String {
     if let Some(c) = label.chars().next() {
         return c.to_uppercase().to_string();
     }
-    path.and_then(fixture_name)
+    path.and_then(icon_file_name)
         .and_then(|name| name.chars().next())
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_else(|| "•".to_owned())
@@ -580,15 +584,17 @@ fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
             if s.images.inflight.borrow().contains(&key) {
                 return Resolved::Pending;
             }
+            #[cfg(any(test, feature = "dev-scenes"))]
             if s.images.fixtures {
-                match load_fixture(s, &key, px) {
+                return match load_fixture(s, &key, px) {
                     Some(image) => Resolved::Ready(image),
                     None => {
                         s.images.entries.borrow_mut().insert(key, Entry::Failed);
                         Resolved::Failed
                     }
-                }
-            } else if let Some(api) = &s.api {
+                };
+            }
+            if let Some(api) = &s.api {
                 match s.images.disk() {
                     Some(disk) => {
                         s.images.inflight.borrow_mut().insert(key.clone());
@@ -730,8 +736,11 @@ fn is_gone(path: &str, status: Option<u16>) -> bool {
 
 /// Load a fixture for `path` and decode it before returning (headless only, so the snapshot is
 /// deterministic). Returns the drawable pixels on success.
+#[cfg(any(test, feature = "dev-scenes"))]
 fn load_fixture(s: &State, path: &str, px: f32) -> Option<rune::Pixels> {
-    let bytes: Arc<[u8]> = std::fs::read(fixture_file(path)?).ok()?.into();
+    let bytes: Arc<[u8]> = std::fs::read(crate::dev::fixtures::image_file(path)?)
+        .ok()?
+        .into();
     let image = s.images.load(bytes.clone(), px);
     // Headless runs have no frame to wait for; block on the decode so `--snap` sees the icon.
     if image.wait().is_err() {
@@ -750,16 +759,10 @@ fn load_fixture(s: &State, path: &str, px: f32) -> Option<rune::Pixels> {
     Some(pixels)
 }
 
-/// `fixtures/images/` (checked into this crate; the dev Wolf API's seeded icons plus one remote
-/// cover). Compiled-in path, so it also works from tests and any working directory.
-pub fn fixture_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/images")
-}
-
-/// The fixture file for an icon path: the last path segment, sanitized. `/etc/wolf/covers/A.png`,
+/// An icon path's file name: the last path segment, sanitized. `/etc/wolf/covers/A.png`,
 /// `icons/blue.png` and `https://…/test_ball_icon.png?x=1` map to `A.png`, `blue.png`,
-/// `test_ball_icon.png`.
-pub fn fixture_name(path: &str) -> Option<String> {
+/// `test_ball_icon.png`. The fallback monogram and the fixture images both key on it.
+pub fn icon_file_name(path: &str) -> Option<String> {
     let path = path.trim();
     if path.is_empty() {
         return None;
@@ -778,173 +781,17 @@ pub fn fixture_name(path: &str) -> Option<String> {
     (!clean.is_empty() && clean != "." && clean != "..").then_some(clean)
 }
 
-fn fixture_file(path: &str) -> Option<PathBuf> {
-    let file = fixture_dir().join(fixture_name(path)?);
-    file.is_file().then_some(file)
-}
-
-// ---------------------------------------------------------------------------
-// Demo scene: proof that icons, placeholder and fallback all draw.
-// ---------------------------------------------------------------------------
-
-/// `--scene images`: loaded icons at the Dioxus card sizes, a loading placeholder and the
-/// monogram fallback, plus the decoded-bytes footer. Reads fixtures, never the network.
-pub fn demo_scene(s: &mut State) {
-    s.screen = crate::state::Screen::Images;
-    s.images.fixtures = true;
-    // A path that stays "in flight" forever: the loading placeholder.
-    s.images.mark_pending(LOADING);
-    // A path that fails: the monogram fallback. (A miss in fixture mode fails on demand, but mark
-    // it so the scene is explicit about what it is proving.)
-    s.images.mark_failed(MISSING);
-}
-
-const ORANGE: &str = "icons/orange.png";
-const GREEN: &str = "icons/green.png";
-const BLUE: &str = "icons/blue.png";
-const PURPLE: &str = "icons/purple.png";
-const BALL: &str =
-    "https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png";
-const LOADING: &str = "icons/still-loading.png";
-const MISSING: &str = "icons/no-such-icon.png";
-
-pub fn demo_view(s: &State, _cx: &mut Cx<State>) -> El {
-    let bg = Color {
-        r: 0.055,
-        g: 0.058,
-        b: 0.066,
-        a: 1.0,
-    };
-    let fg = Color::WHITE;
-    let dim = Color::WHITE.alpha(0.55);
-    let rule = Color::WHITE.alpha(0.08);
-
-    let heading = |title: &'static str, sub: String| {
-        col()
-            .gap(2.0)
-            .child(text(title).font(TextStyle::new(20.0, 600.0)).color(fg))
-            .child(text(sub).font(type_::LABEL).color(dim))
-    };
-    let caption = |label: &'static str| text(label).font(type_::LABEL).color(dim);
-    let tile = |key: &'static str, el: El, label: &'static str| {
-        col().key(key).gap(8.0).child(el).child(caption(label))
-    };
-
-    let avatars = row()
-        .gap(28.0)
-        .child(tile(
-            "avatar-orange",
-            avatar(s, Some(ORANGE), AVATAR, "Orange"),
-            "orange.png",
-        ))
-        .child(tile(
-            "avatar-green",
-            avatar(s, Some(GREEN), AVATAR, "Green"),
-            "green.png",
-        ))
-        .child(tile(
-            "avatar-blue",
-            avatar(s, Some(BLUE), AVATAR, "Blue"),
-            "blue.png",
-        ))
-        .child(tile(
-            "avatar-purple",
-            avatar(s, Some(PURPLE), AVATAR, "Purple"),
-            "purple.png",
-        ))
-        .child(tile(
-            "avatar-fallback",
-            avatar(s, Some(MISSING), AVATAR, "Alice"),
-            "Alice · fallback",
-        ));
-
-    let covers = row()
-        .gap(24.0)
-        .child(tile(
-            "cover-ball",
-            cover(s, Some(BALL), COVER, "Test Ball"),
-            "Test Ball · 600×800 → cover",
-        ))
-        .child(tile(
-            "cover-orange",
-            cover(s, Some(ORANGE), COVER, "Wolf UI"),
-            "Wolf UI · cover",
-        ))
-        .child(tile(
-            "cover-purple",
-            cover(s, Some(PURPLE), COVER, "Moonlight"),
-            "Moonlight · cover",
-        ));
-
-    let states = row()
-        .gap(24.0)
-        .child(tile(
-            "state-ready",
-            avatar(s, Some(GREEN), AVATAR, "Loaded"),
-            "loaded",
-        ))
-        .child(tile(
-            "state-loading",
-            avatar(s, Some(LOADING), AVATAR, "Loading"),
-            "loading placeholder",
-        ))
-        .child(tile(
-            "state-fallback",
-            avatar(s, Some(MISSING), AVATAR, "No icon"),
-            "fallback monogram",
-        ));
-
-    let stats = stats(s);
-    let footer = format!(
-        "{} entries · {} ready · {} failed · {} decodes · {} fetches · {:.1} KiB decoded",
-        stats.entries,
-        stats.ready,
-        stats.failed,
-        stats.loads,
-        stats.fetches,
-        stats.decoded_bytes as f32 / 1024.0
-    );
-
-    col()
-        .w_full()
-        .h_full()
-        .px(48.0)
-        .py(28.0)
-        .gap(18.0)
-        .fill(bg)
-        .child(
-            col()
-                .gap(4.0)
-                .child(text("Icons & covers").font(TextStyle::new(30.0, 700.0)).color(fg))
-                .child(
-                    text("Profiles, apps and lobbies · Wolf API get-icon → ImageCache decode off-thread · fixtures in headless runs")
-                        .font(type_::BODY)
-                        .color(dim),
-                ),
-        )
-        .child(el().h(1.0).w_full().fill(rule))
-        .child(heading("Profile avatars", format!("{AVATAR:.0} pt circle · PersonaCard h-44 w-44 rounded-full")))
-        .child(avatars)
-        .child(heading("App covers", format!("{:.0}×{:.0} pt · AppCard aspect-[3/4] rounded-lg", COVER.0, COVER.1)))
-        .child(covers)
-        .child(heading("States", "while the fetch/decode runs, and when it fails".to_owned()))
-        .child(states)
-        .child(el().grow(1.0))
-        .child(el().h(1.0).w_full().fill(rule))
-        .child(
-            row()
-                .w_full()
-                .gap(24.0)
-                .child(text(footer).font(type_::MONO_CAPTION).color(dim))
-                .child(el().grow(1.0))
-                .child(text("fixtures/images/ · headless snapshots at 2×").font(type_::MONO_CAPTION).color(dim.alpha(0.7))),
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{App, AppSpec, Env, Runtime};
+    use rune::{App, AppSpec, Cx, Env, Runtime, col};
+
+    const ORANGE: &str = "icons/orange.png";
+    const GREEN: &str = "icons/green.png";
+    const BLUE: &str = "icons/blue.png";
+    const BALL: &str = "https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png";
+    const LOADING: &str = "icons/still-loading.png";
+    const MISSING: &str = "icons/no-such-icon.png";
 
     fn fixture_state() -> State {
         let mut s = State::default();
@@ -955,19 +802,19 @@ mod tests {
     #[test]
     fn fixture_names_come_from_the_last_path_segment() {
         assert_eq!(
-            fixture_name("icons/orange.png").as_deref(),
+            icon_file_name("icons/orange.png").as_deref(),
             Some("orange.png")
         );
         assert_eq!(
-            fixture_name("https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png").as_deref(),
+            icon_file_name("https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png").as_deref(),
             Some("test_ball_icon.png")
         );
         assert_eq!(
-            fixture_name("/etc/wolf/covers/A.png?cache=1#x").as_deref(),
+            icon_file_name("/etc/wolf/covers/A.png?cache=1#x").as_deref(),
             Some("A.png")
         );
-        assert_eq!(fixture_name("   "), None);
-        assert_eq!(fixture_name("/"), None);
+        assert_eq!(icon_file_name("   "), None);
+        assert_eq!(icon_file_name("/"), None);
     }
 
     #[test]
@@ -1066,9 +913,9 @@ mod tests {
             size,
             || {
                 let mut s = fixture_state();
-                crate::fixtures::fill(&mut s);
+                crate::dev::fixtures::fill(&mut s);
                 s.screen = crate::state::Screen::ProfileApps {
-                    profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                    profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
                 };
                 s
             },
@@ -1188,7 +1035,8 @@ mod tests {
     // -----------------------------------------------------------------------
 
     fn ball_bytes() -> Vec<u8> {
-        std::fs::read(fixture_dir().join("test_ball_icon.png")).expect("ball fixture")
+        std::fs::read(crate::dev::fixtures::image_dir().join("test_ball_icon.png"))
+            .expect("ball fixture")
     }
 
     /// A runtime wired exactly like `main`: the image cache's decode waker is installed on the
@@ -1260,7 +1108,7 @@ mod tests {
     }
 
     fn blue_bytes() -> Vec<u8> {
-        std::fs::read(fixture_dir().join("blue.png")).expect("blue fixture")
+        std::fs::read(crate::dev::fixtures::image_dir().join("blue.png")).expect("blue fixture")
     }
 
     fn api_state() -> State {
@@ -1592,10 +1440,10 @@ mod tests {
         let mut rt = app
             .init(move || {
                 let mut s = crate::state::initial_state(handle);
-                crate::fixtures::fill(&mut s);
+                crate::dev::fixtures::fill(&mut s);
                 s.images.fixtures = false;
                 s.screen = crate::state::Screen::ProfileApps {
-                    profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                    profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
                 };
                 s
             })
@@ -1606,7 +1454,8 @@ mod tests {
         // uses the local blue icon. Both fetches land before their decodes do.
         let remote: Arc<str> = Arc::from(BALL);
         let local: Arc<str> = Arc::from(BLUE);
-        let blue = std::fs::read(fixture_dir().join("blue.png")).expect("blue fixture");
+        let blue = std::fs::read(crate::dev::fixtures::image_dir().join("blue.png"))
+            .expect("blue fixture");
         let px = 267.0_f32;
         rt.update(|s, tx| {
             s.images.finish_fetch(
@@ -1668,7 +1517,6 @@ mod tests {
     #[test]
     #[ignore = "needs the dev Wolf API (WOLF_SOCKET_PATH=/tmp/sockets/wolf.sock)"]
     fn live_api_icons_load_once_through_the_fetch_path() {
-        use crate::state::Screen;
         use rune::{App, AppSpec};
         use std::time::Duration;
 
@@ -1682,15 +1530,7 @@ mod tests {
 
         let app = App::new(AppSpec {
             setup: Some(setup),
-            ..AppSpec::new(
-                "icons-live",
-                (400.0, 600.0),
-                || State {
-                    screen: Screen::Images,
-                    ..Default::default()
-                },
-                live_view,
-            )
+            ..AppSpec::new("icons-live", (400.0, 600.0), State::default, live_view)
         });
         let handle = app.handle();
         let mut rt = app

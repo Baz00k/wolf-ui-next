@@ -324,140 +324,6 @@ fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
         })
 }
 
-// --- Scenes ---
-
-/// The page with fixtures (every capability granted) and nothing in flight, as entering it
-/// shows it. Focus is set by the caller ([`scene_focus`]).
-pub fn scene_page(s: &mut State) {
-    crate::fixtures::fill(s);
-    s.screen = Screen::Settings;
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-}
-
-/// Seed `key` as the focused control in a headless scene.
-pub fn scene_focus(s: &mut State, key: impl Into<String>) {
-    let key = key.into();
-    s.focus.seed(key.clone());
-    rune::scene_focus(key, true);
-}
-
-/// `--scene settings`: what entering from the cog shows with every capability granted.
-pub fn scene_settings(s: &mut State) {
-    scene_page(s);
-    if let Some(key) = entry_key(s) {
-        scene_focus(s, key);
-    }
-}
-
-/// `--scene settings-off`: the default config. The profiles header has no cog at all.
-pub fn scene_off(s: &mut State) {
-    crate::fixtures::fill(s);
-    s.domain.permissions = crate::permissions::Permissions::none();
-    s.screen = Screen::Profiles;
-    scene_focus(s, "profiles/card/alice");
-}
-
-/// `--scene settings-pairing-only`: `WOLF_UI_SETTINGS=pairing`. One section, nothing else.
-pub fn scene_pairing_only(s: &mut State) {
-    scene_page(s);
-    s.domain.permissions =
-        crate::permissions::Permissions::only(&[crate::permissions::Capability::Pairing]);
-    if let Some(key) = entry_key(s) {
-        scene_focus(s, key);
-    }
-}
-
-/// `--scene settings-pairing-empty`: pairing allowed, nobody waiting.
-pub fn scene_pairing_empty(s: &mut State) {
-    scene_page(s);
-    s.domain.pairing.requests.data.set_ready(Vec::new());
-    scene_focus(s, PAIRING_REFRESH_KEY);
-}
-
-/// `--scene settings-pair-dialog`: the PIN pad for the waiting device, two digits typed.
-pub fn scene_pair_dialog(s: &mut State) {
-    open_pair_dialog(s, &[4, 7]);
-    let key = format!("{}-{}", crate::dialogs::pin_prefix(), 1);
-    rune::scene_focus(key, true);
-}
-
-/// `--scene settings-pair-dialog-busy`: all four digits sent; Wolf is checking them.
-pub fn scene_pair_dialog_busy(s: &mut State) {
-    open_pair_dialog(s, &[4, 7, 1, 9]);
-    let request = crate::fixtures::pair_requests().remove(0);
-    s.domain.pairing.submitting = Some(request.secret);
-    // Pair keeps focus while Wolf answers, as it does after the press.
-    s.focus.seed("dialog-pin-submit");
-    rune::scene_focus("dialog-pin-submit", true);
-}
-
-fn open_pair_dialog(s: &mut State, digits: &[i64]) {
-    scene_page(s);
-    let request = crate::fixtures::pair_requests().remove(0);
-    scene_focus(s, pair_key(&request));
-    let pin = digits.to_vec();
-    crate::dialogs::open(s, &mut Tx::default(), Dialog::PairDevice { request, pin });
-}
-
-/// `--scene settings-loading`: every lookup in flight; the sounds row is the entry focus.
-pub fn scene_loading(s: &mut State) {
-    scene_page(s);
-    s.domain.device.data.set_loading();
-    s.domain.pairing.requests.data.set_loading();
-    s.domain.wolf_ui_image.data.set_loading();
-    if let Some(key) = entry_key(s) {
-        scene_focus(s, key);
-    }
-}
-
-/// `--scene settings-device-error`: this device's settings failed to load; Retry is focused.
-pub fn scene_device_error(s: &mut State) {
-    scene_page(s);
-    s.domain
-        .device
-        .data
-        .set_failed(crate::domain::device::LOAD_ERROR);
-    scene_focus(s, DEVICE_RETRY_KEY);
-}
-
-/// `--scene settings-not-streaming`: no Moonlight session (a dev run): the device rows explain.
-pub fn scene_not_streaming(s: &mut State) {
-    scene_page(s);
-    s.domain.device.data.set_ready(Device::NotStreaming);
-    s.preferences.values.ui_sounds = false;
-    if let Some(key) = entry_key(s) {
-        scene_focus(s, key);
-    }
-}
-
-/// `--scene settings-picker`: the Controller type picker over the page.
-pub fn scene_picker(s: &mut State) {
-    scene_page(s);
-    scene_focus(s, device_key(DeviceSetting::Controller));
-    crate::dialogs::open(
-        s,
-        &mut Tx::default(),
-        Dialog::DeviceSetting {
-            setting: DeviceSetting::Controller,
-        },
-    );
-    let key = crate::dialogs::device_setting::first_focus_key(s, DeviceSetting::Controller);
-    rune::scene_focus(key, true);
-}
-
-/// `--scene settings-changed`: Controller type saved as PlayStation (applies next connect) and a
-/// Mouse speed save in flight.
-pub fn scene_changed(s: &mut State) {
-    use crate::domain::device::{ControllerSetting, ControllerType, Speed, SpeedPreset};
-    scene_page(s);
-    if let Some(Device::Streaming(state)) = s.domain.device.data.ready_mut() {
-        state.saved.controller = ControllerSetting::Uniform(ControllerType::PlayStation);
-        state.saved.mouse = Speed::Preset(SpeedPreset::Faster);
-        state.saving = Some(DeviceSetting::Mouse);
-    }
-    scene_focus(s, device_key(DeviceSetting::Mouse));
-}
-
 #[cfg(test)]
 mod tests {
     use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
@@ -471,7 +337,7 @@ mod tests {
 
     fn profiles_state() -> State {
         let mut s = State::default();
-        crate::fixtures::fill(&mut s);
+        crate::dev::fixtures::fill(&mut s);
         s.domain.pulls = crate::domain::ImagePullsState::default();
         s
     }
@@ -525,7 +391,7 @@ mod tests {
     }
 
     fn fixture_pair_key() -> String {
-        pair_key(&crate::fixtures::pair_requests()[0])
+        pair_key(&crate::dev::fixtures::pair_requests()[0])
     }
 
     #[test]
@@ -774,7 +640,7 @@ mod tests {
     #[test]
     fn a_saved_value_this_session_is_not_using_says_when_it_applies() {
         let mut s = State::default();
-        scene_changed(&mut s);
+        crate::dev::scenes::settings::changed(&mut s);
         let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         let notes = rt
@@ -862,7 +728,7 @@ mod tests {
             s.domain
                 .device
                 .data
-                .set_ready(Device::Streaming(crate::fixtures::device()));
+                .set_ready(Device::Streaming(crate::dev::fixtures::device()));
         });
         settle(&mut rt);
         assert_eq!(
@@ -1093,7 +959,7 @@ mod tests {
 
     fn open_pin_pad(rt: &mut Runtime<State>) -> crate::domain::pairing::PairRequest {
         gamepad(rt, Action::Confirm);
-        let request = crate::fixtures::pair_requests().remove(0);
+        let request = crate::dev::fixtures::pair_requests().remove(0);
         assert_eq!(
             rt.state.dialogs.open,
             Some(Dialog::pair_device(request.clone()))

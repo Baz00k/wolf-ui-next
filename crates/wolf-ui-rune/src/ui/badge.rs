@@ -34,6 +34,7 @@ impl BadgeVariant {
 }
 
 /// A non-interactive pill. Not focusable: badges never take gamepad focus.
+#[cfg(any(test, feature = "dev-scenes"))]
 pub fn badge(variant: BadgeVariant, label: impl Into<String>) -> El {
     badge_with_icon(variant, None, label)
 }

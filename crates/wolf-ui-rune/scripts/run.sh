@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build this worktree's wolf-ui-rune and run it with the given args (e.g. --snap out.png --scene x).
+# Build this worktree's wolf-ui-rune with the dev scenes and run it with the given args
+# (e.g. --snap out.png --scene x).
 # A lock serialises build+copy, so worktrees sharing one CARGO_TARGET_DIR never run each other's build.
 # Software Vulkan (lavapipe) is used when no GPU is present.
 set -euo pipefail
@@ -21,7 +22,7 @@ mkdir -p "$BIN_DIR"
 BIN="$BIN_DIR/wolf-ui-rune"
 (
   flock 9
-  cargo build --quiet
+  cargo build --quiet --features dev-scenes
   cp "$CARGO_TARGET_DIR/debug/wolf-ui-rune" "$BIN.new" && mv -f "$BIN.new" "$BIN"
 ) 9>/tmp/wolf-ui-rune-build.lock
 exec "$BIN" "$@"

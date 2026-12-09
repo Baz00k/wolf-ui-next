@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 
+use crate::dev::fixtures;
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
-use crate::fixtures;
 use crate::input::{self, Action};
 use crate::state::{Screen, State};
 
@@ -119,7 +119,7 @@ fn app_card_keys(s: &State, profile_id: &str) -> Vec<String> {
         .domain
         .apps_ready(profile_id)
         .expect("fixture apps are loaded");
-    crate::domain::apps::app_cards(data, profile_id, s.apps.filter)
+    crate::dev::fixtures::app_cards(data, profile_id, s.apps.filter)
         .iter()
         .map(|card| format!("apps/card/{}", card.id))
         .collect()
@@ -1247,7 +1247,7 @@ fn alice_avatar_path() -> String {
 }
 
 fn fixture_bytes(name: &str) -> Vec<u8> {
-    std::fs::read(crate::images::fixture_dir().join(name)).expect("fixture image")
+    std::fs::read(crate::dev::fixtures::image_dir().join(name)).expect("fixture image")
 }
 
 /// Wait for `expected` decodes to become drawable. The decode runs on Rune's worker threads; the

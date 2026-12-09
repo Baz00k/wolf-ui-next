@@ -11,7 +11,7 @@ use crate::mock_wolf::MockWolf;
 use crate::state::{Screen, State};
 
 const SESSION_ID: &str = "4242";
-const ALICE: &str = crate::fixtures::ALICE_PROFILE_ID;
+const ALICE: &str = crate::dev::fixtures::ALICE_PROFILE_ID;
 
 thread_local! {
     /// Root view builds on this test's thread.
