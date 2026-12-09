@@ -9,14 +9,19 @@ use rune::{Cx, El, col, el, row, text};
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
 use crate::ui::badge::{COMPACT, badge};
+use crate::ui::dialog::DialogShell;
 use crate::ui::icon::{Icon, icon};
+use crate::ui::progress::spinner_keyed;
+use crate::ui::toast::ToastKind;
 use crate::ui::{
-    BadgeVariant, Button, ButtonSize, ButtonVariant, DialogShell, ProgressTone, StatusAlertVariant,
-    ToastKind, card_trigger, numpad, progress, pulse, skeleton_still, spinner, spinner_keyed,
-    status_alert,
+    BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone, StatusAlertVariant,
+    card_trigger, numpad, progress, pulse, skeleton_still, spinner, status_alert,
 };
 
 use super::{DevScreen, show};
+
+/// `text-sm leading-6`: the showcase's captions.
+const CAPTION: rune::TextStyle = rune::TextStyle::new(14.0, 400.0).lh(24.0);
 
 /// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
 /// and hover so both states are visible in a single still.
@@ -198,7 +203,7 @@ fn scene_root(cx: &mut Cx<State>, title: &str, hint: &str, body: El) -> El {
                 .child(
                     text(hint)
                         .key("hint")
-                        .font(type_::BODY_SM)
+                        .font(CAPTION)
                         .color(c.muted_foreground)
                         .wrap(),
                 ),
@@ -207,7 +212,7 @@ fn scene_root(cx: &mut Cx<State>, title: &str, hint: &str, body: El) -> El {
         .child(
             text(format!("{}×{}", w.round(), h.round()))
                 .key("size")
-                .font(type_::BODY_SM)
+                .font(CAPTION)
                 .color(c.muted_foreground),
         )
 }
@@ -235,7 +240,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
                 .child(
                     text("Dioxus ToastViewport: fixed inset-x-4 bottom-16 z-1000, flex-col-reverse, items-center, gap-3, w-[min(28rem,100vw-2rem)], rounded-lg, border, px-4 py-3, text-sm font-semibold leading-6")
                         .key("hint")
-                        .font(type_::BODY_SM)
+                        .font(CAPTION)
                         .color(c.muted_foreground)
                         .wrap(),
                 ),
@@ -253,7 +258,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
                 .child(
                     text("footer mock — toasts end exactly at its top edge (bottom-16)")
                         .key("footer-hint")
-                        .font(type_::BODY_SM)
+                        .font(CAPTION)
                         .color(c.muted_foreground),
                 ),
         )
@@ -415,7 +420,7 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
             .child(
                 text(format!("{value}%"))
                     .key("label")
-                    .font(type_::PROGRESS)
+                    .font(rune::TextStyle::new(14.0, 700.0).lh(20.0))
                     .color(c.muted_foreground)
                     .w(56.0),
             )
@@ -446,7 +451,7 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
                 .child(
                     text("Spinners — Dioxus has no indeterminate progress bar; this is its indeterminate state (32 pt default, 2 pt ring, 1 s linear turn)")
                         .key("hint")
-                        .font(type_::BODY_SM)
+                        .font(CAPTION)
                         .color(c.muted_foreground)
                         .wrap(),
                 )
@@ -553,7 +558,8 @@ fn right_column() -> El {
         .w(380.0)
         .gap(space::S4)
         .child(
-            el().key("showcase-dialog").radius(radius::R2XL).child(
+            // `rounded-2xl`.
+            el().key("showcase-dialog").radius(14.4).child(
                 DialogShell::<State>::new(
                     "showcase-panel",
                     "Enter PIN",
@@ -665,7 +671,7 @@ pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
                     .child(
                         text(format!("{mark:?}"))
                             .key(format!("icons/{mark:?}"))
-                            .font(type_::BODY_SM)
+                            .font(CAPTION)
                             .color(c.muted_foreground),
                     ),
             );

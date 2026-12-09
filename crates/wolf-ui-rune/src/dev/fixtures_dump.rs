@@ -112,11 +112,11 @@ fn dump_lines(s: &State) -> Vec<String> {
         let docker = cards.iter().filter(|card| card.runner == "Docker").count();
         let playing = cards
             .iter()
-            .filter(|card| card.status.kind == crate::domain::AppStatusKind::Playing)
+            .filter(|card| card.status.kind == crate::domain::apps::AppStatusKind::Playing)
             .count();
         let missing = cards
             .iter()
-            .filter(|card| card.status.kind == crate::domain::AppStatusKind::MissingImage)
+            .filter(|card| card.status.kind == crate::domain::apps::AppStatusKind::MissingImage)
             .count();
         lines.push(format!(
             "apps {profile_id}: ready {} apps (docker {}, process {}, playing {}, missing image {})",

@@ -311,7 +311,7 @@ mod tests {
 
         assert_eq!(
             arcade.status.kind,
-            crate::domain::AppStatusKind::Playing,
+            crate::domain::apps::AppStatusKind::Playing,
             "the fixture lobby is for Arcade 02"
         );
     }

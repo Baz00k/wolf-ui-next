@@ -687,7 +687,7 @@ mod tests {
         let app = crate::dev::fixtures::app_cards(
             &data,
             crate::dev::fixtures::ALICE_PROFILE_ID,
-            crate::domain::AppFilter::Available,
+            crate::domain::apps::AppFilter::Available,
         )
         .remove(0);
 

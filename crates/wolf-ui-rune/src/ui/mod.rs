@@ -26,30 +26,19 @@ pub mod progress;
 pub mod status_alert;
 pub mod toast;
 
-#[allow(unused_imports)]
 pub use badge::{BadgeVariant, badge};
-#[allow(unused_imports)]
 pub use button::{Button, ButtonSize, ButtonVariant};
-#[allow(unused_imports)]
 pub use card::{card, card_trigger};
-#[allow(unused_imports)]
-pub use dialog::DialogShell;
-#[allow(unused_imports)]
 pub use focusable::focusable_tx;
-#[allow(unused_imports)]
 pub use numpad::numpad;
-#[allow(unused_imports)]
-pub use progress::{ProgressTone, progress, pulse, skeleton_still, spinner, spinner_keyed};
-#[allow(unused_imports)]
+pub use progress::{ProgressTone, progress, pulse, skeleton_still, spinner};
 pub use status_alert::{StatusAlertVariant, status_alert};
-#[allow(unused_imports)]
-pub use toast::{ToastKind, ToastMessage, Toasts, viewport};
 
 #[cfg(test)]
 mod tests {
     /// Guard for the launch regression (rune#4540): `El::rotate` on anything but a leaf `Shape`
     /// makes the first frame wait ~1.3 s for the GPU on software Vulkan. Draw tilted strokes as
-    /// vector lines instead (see `docs/measurements.md`). The spinner's `Beat::rotate` is the one
+    /// vector lines instead. The spinner's `Beat::rotate` is the one
     /// allowed turn: it never shows on the first screen (profiles loads with skeletons).
     #[test]
     fn no_element_rotation_outside_the_spinner() {

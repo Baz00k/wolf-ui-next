@@ -173,7 +173,7 @@ fn an_unchanged_refresh_does_not_rebuild_the_view() {
 
     rt.update(|s, _| {
         s.apps.poll_in_flight = true;
-        assert!(crate::domain::refresh_apps(s, ALICE));
+        assert!(crate::domain::apps::refresh_apps(s, ALICE));
     });
     rt.frame(0.001);
     let views_after_update = views();

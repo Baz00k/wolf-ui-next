@@ -2,14 +2,13 @@
 //!
 //! The Dioxus app got its icons from `dioxus-free-icons` (`hi_solid_icons`). Each [`Icon`] below
 //! carries the exact `d` strings of the same Heroicons icon, so the Rune port draws the same
-//! shapes instead of hand-built bars and boxes. Solid icons are the 20×20 `fill_rule="evenodd"`
-//! paths; outline icons (unused today, supported for parity) are 24×24 strokes.
+//! shapes instead of hand-built bars and boxes: the 20×20 `fill_rule="evenodd"` solid paths.
 //!
 //! Draw icons with [`icon`]: it renders inside the box it is given, never past it, so a glyph
 //! cannot be clipped by its own element. That is what the old hand-drawn Back arrow got wrong:
 //! two round-capped bars met at slightly different points, leaving a blunt, half-clipped tip.
 
-use rune::{Color, El, FillRule, LineCap, Shape, el};
+use rune::{Color, El, FillRule, Shape, el};
 
 /// A mark the launcher draws. Variant order is the order the `icons` proof scene shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,66 +92,36 @@ impl Icon {
     }
 }
 
-/// The geometry of one Heroicons icon: its view box, path data, and whether it is stroked.
+/// The geometry of one Heroicons icon: its view box and path data.
 #[derive(Clone, Copy)]
 struct Spec {
-    /// The width and height of the SVG view box (20 for solid Heroicons, 24 for outline).
+    /// The width and height of the SVG view box (20 for solid Heroicons).
     view: f32,
     /// One SVG `d` per `<path>` in the Dioxus icon.
     paths: &'static [&'static str],
-    /// Stroke width in view-box units for an outline icon; `None` for a filled solid icon.
-    stroke: Option<f32>,
 }
 
 impl Spec {
     /// A Heroicons solid icon: 20×20, filled with an even-odd rule.
     const fn solid(paths: &'static [&'static str]) -> Spec {
-        Spec {
-            view: 20.0,
-            paths,
-            stroke: None,
-        }
-    }
-
-    /// A Heroicons outline icon: 24×24, stroked at `width` view-box units.
-    ///
-    /// Rune has no line-join knob; [`LineCap::Round`] also rounds every joint of a polyline,
-    /// which is the round cap and join the outline set asks for.
-    #[allow(dead_code)] // No outline icon is used yet; keep the renderer honest for the next one.
-    const fn outline(paths: &'static [&'static str], width: f32) -> Spec {
-        Spec {
-            view: 24.0,
-            paths,
-            stroke: Some(width),
-        }
+        Spec { view: 20.0, paths }
     }
 }
 
-/// An icon drawn at `size` points square in `color`.
-///
-/// Solid icons paint their 20×20 fill on the icon's view box; outline icons stroke their 24×24
-/// path. [`Shape`]'s view box stretches coordinates but not stroke widths, so an outline's width
-/// is scaled from view-box units to points here.
+/// An icon drawn at `size` points square in `color`: its 20×20 fill on the icon's view box.
 pub fn icon(icon: Icon, size: f32, color: Color) -> El {
     let spec = icon.spec();
     el().key("glyph")
         .size(size, size)
         .a11y_hidden()
-        .shape(paint(spec, size, color))
+        .shape(paint(spec, color))
 }
 
-/// The [`Shape`] for one icon rendered at `size` points.
-fn paint(spec: Spec, size: f32, color: Color) -> Shape {
+/// The [`Shape`] for one icon; the element's size scales its view box.
+fn paint(spec: Spec, color: Color) -> Shape {
     let mut shape = Shape::new().view_box(spec.view, spec.view);
-    if let Some(width) = spec.stroke {
-        let width = width * size / spec.view;
-        for d in spec.paths {
-            shape = shape.stroke_svg(d, width, LineCap::Round, color);
-        }
-    } else {
-        for d in spec.paths {
-            shape = shape.fill_svg_with(d, FillRule::EvenOdd, color);
-        }
+    for d in spec.paths {
+        shape = shape.fill_svg_with(d, FillRule::EvenOdd, color);
     }
     shape
 }
@@ -241,31 +210,20 @@ mod tests {
     /// The painted bounds of `spec` at `size`, in points relative to the icon's top-left corner.
     ///
     /// It reads the same [`Shape::ops`] the renderer paints: fill contours are already flattened
-    /// by the SVG parser, and a stroke's width is expanded by half on each side. This is the
-    /// geometry that would be clipped by the icon's box, so a test on it is exact for any size.
+    /// by the SVG parser. This is the geometry that would be clipped by the icon's box, so a test
+    /// on it is exact for any size.
     fn painted_bounds(spec: Spec, size: f32) -> Option<([f32; 2], [f32; 2])> {
         let scale = size / spec.view;
         let mut min = [f32::INFINITY; 2];
         let mut max = [f32::NEG_INFINITY; 2];
-        let mut include = |p: [f32; 2], grow: f32| {
-            for axis in 0..2 {
-                min[axis] = min[axis].min(p[axis] * scale - grow);
-                max[axis] = max[axis].max(p[axis] * scale + grow);
-            }
-        };
-        for op in &paint(spec, size, Color::WHITE).ops {
-            match op {
-                Op::FillCompound { contours, .. } => {
-                    for p in contours.iter().flatten() {
-                        include(*p, 0.0);
+        for op in &paint(spec, Color::WHITE).ops {
+            if let Op::FillCompound { contours, .. } = op {
+                for p in contours.iter().flatten() {
+                    for axis in 0..2 {
+                        min[axis] = min[axis].min(p[axis] * scale);
+                        max[axis] = max[axis].max(p[axis] * scale);
                     }
                 }
-                Op::Stroke { points, width, .. } => {
-                    for p in points {
-                        include(*p, width * 0.5);
-                    }
-                }
-                _ => {}
             }
         }
         min[0].is_finite().then_some((min, max))
@@ -288,26 +246,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The outline half of the system: a 24×24 stroke is scaled into the icon's points (view-box
-    /// units are not points once the element is a different size), and its caps stay inside too.
-    #[test]
-    fn outline_strokes_scale_to_the_element() {
-        let spec = Spec::outline(&["M4 12H20"], 2.0);
-        assert_eq!(spec.view, 24.0);
-        let shape = paint(spec, 48.0, Color::WHITE);
-        let Op::Stroke { width, .. } = &shape.ops[0] else {
-            panic!("an outline path paints a stroke");
-        };
-        assert!(
-            (width - 4.0).abs() < f32::EPSILON,
-            "2 view-box units at 48 pt is 4 pt, got {width}"
-        );
-        let (min, max) = painted_bounds(spec, 48.0).expect("the sample paints");
-        assert!(
-            min[0] >= 0.0 && min[1] >= 0.0 && max[0] <= 48.0 && max[1] <= 48.0,
-            "an outline's half-widths stay inside its box: {min:?}..{max:?}"
-        );
     }
 }
