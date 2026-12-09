@@ -223,31 +223,6 @@ fn the_stats_footer_counts_each_decode_once() {
     assert!(stats.decoded_bytes > 0, "decoded pixels are accounted for");
 }
 
-/// Prints the decoded cost of the card sizes in the report (run with `--nocapture`).
-#[test]
-fn decoded_cost_of_an_icon_and_a_cover() {
-    for (label, path) in [("colour icon", ORANGE), ("600×800 cover", BALL)] {
-        for scale in [1.0_f32, 2.0] {
-            let s = fixture_state();
-            let px = match resolve(&s, Some(path), COVER.1, scale) {
-                Resolved::Ready(px) => px,
-                _ => panic!("{path} did not resolve"),
-            };
-            let entry = s.images.entries.borrow();
-            let Entry::Ready { image, .. } = entry.get(path).expect("entry") else {
-                panic!("not ready")
-            };
-            println!(
-                "{label} at {:.0} pt @{scale}x: decoded {:?} → {} bytes ({:.0} KiB) of decoded pixels, incl. mips",
-                COVER.1,
-                px.size(),
-                image.decoded_bytes(),
-                image.decoded_bytes() as f32 / 1024.0
-            );
-        }
-    }
-}
-
 // -----------------------------------------------------------------------
 // Decode completion after the placeholder was drawn
 // -----------------------------------------------------------------------

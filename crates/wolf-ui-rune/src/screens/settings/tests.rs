@@ -1,4 +1,4 @@
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::domain::device::{ControllerSetting, ControllerType, DeviceChoice, Speed, SpeedPreset};
@@ -14,10 +14,7 @@ fn profiles_state() -> State {
 
 /// The real app wiring (key capture → input → focus), sized like a 1080p TV.
 fn app_runtime(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
-    let app = App::new(AppSpec::new("settings-test", size, init, crate::root_view))
-        .on_key_capture(crate::input::on_key_capture)
-        .on_key_up_capture(crate::input::on_key_up_capture);
-    let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+    let mut rt = crate::app(crate::spec(size, init)).headless_runtime(size, Env::new(true, 1.0));
     settle(&mut rt);
     rt
 }
@@ -211,17 +208,11 @@ fn a_device_row_opens_its_picker_and_back_closes_only_the_picker() {
 
 #[test]
 fn picking_a_value_saves_it_and_a_failed_save_puts_it_back() {
-    let spec = AppSpec::new(
-        "settings-save",
-        (1920.0, 1080.0),
-        || {
-            let mut s = profiles_state();
-            s.screen = Screen::Settings;
-            s
-        },
-        crate::root_view,
-    );
-    let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
+    let app = crate::app(crate::spec((1920.0, 1080.0), || {
+        let mut s = profiles_state();
+        s.screen = Screen::Settings;
+        s
+    }));
     let handle = app.handle();
     // A real API with no Wolf behind it: the save request fails like an unreachable Wolf.
     let mut rt = app
@@ -742,17 +733,11 @@ fn a_wrong_pin_or_an_expired_request_is_reported_as_a_failure() {
 
 #[test]
 fn pairing_with_wolf_unreachable_goes_through_the_real_request_and_fails_cleanly() {
-    let spec = AppSpec::new(
-        "settings-pair",
-        (1920.0, 1080.0),
-        || {
-            let mut s = with_permissions(Permissions::only(&[Capability::Pairing]));
-            s.screen = Screen::Settings;
-            s
-        },
-        crate::root_view,
-    );
-    let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
+    let app = crate::app(crate::spec((1920.0, 1080.0), || {
+        let mut s = with_permissions(Permissions::only(&[Capability::Pairing]));
+        s.screen = Screen::Settings;
+        s
+    }));
     let handle = app.handle();
     // A real API with no Wolf behind it.
     let mut rt = app

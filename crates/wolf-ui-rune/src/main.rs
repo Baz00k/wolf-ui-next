@@ -37,22 +37,13 @@ fn main() {
     // Wayland app_id, matching the Dioxus build, so compositor window rules can find us.
     rune::set_app_id("wolf-ui");
 
-    let spec = AppSpec {
+    let app = app(AppSpec {
         fonts: theme::FONTS,
         // Image cache waker: decode workers wake the window when an icon is ready.
         setup: Some(images::setup),
         families: (theme::FAMILY, theme::MONO_FALLBACK),
-        poll: Some(state::poll),
-        ..AppSpec::new("Wolf UI", session_size(), State::default, root_view)
-    };
-    // `--scene <name>` and the showcase screens: dev builds only (`scripts/run.sh`).
-    #[cfg(any(test, feature = "dev-scenes"))]
-    let spec = AppSpec {
-        scenes: dev::SCENES,
-        poll: Some(dev::poll),
-        ..spec
-    };
-    let app = App::new(spec);
+        ..spec(session_size(), State::default)
+    });
     let handle = app.handle();
     let services = handle.clone();
 
@@ -69,10 +60,32 @@ fn main() {
 
     app.init(move || state::initial_state(handle))
         // Network, gamepad and audio start after the first frame; headless runs skip this.
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture)
         .on_ready(state::on_ready(services))
         .run();
+}
+
+/// The routed app's spec: the root view and the one poll hook. Dev builds add the scenes
+/// (`--scene <name>`) and the poll that feeds their scene-only data.
+pub(crate) fn spec(size: (f32, f32), init: fn() -> State) -> AppSpec<State> {
+    let spec = AppSpec {
+        poll: Some(state::poll),
+        ..AppSpec::new("Wolf UI", size, init, root_view)
+    };
+    #[cfg(any(test, feature = "dev-scenes"))]
+    let spec = AppSpec {
+        scenes: dev::SCENES,
+        poll: Some(dev::poll),
+        ..spec
+    };
+    spec
+}
+
+/// `spec` as an app, with the key capture hooks every keyboard, remote and gamepad press goes
+/// through. `main` adds the window and services on top; headless tests drive exactly this.
+pub(crate) fn app(spec: AppSpec<State>) -> App<State> {
+    App::new(spec)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture)
 }
 
 /// The production root: the routed screens inside the root input tracker (pointer presses, hover

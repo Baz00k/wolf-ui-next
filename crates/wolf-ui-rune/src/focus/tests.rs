@@ -386,7 +386,6 @@ fn enter_key_presses_the_focused_card() {
     let mut rt = runtime();
     focus_on(&mut rt, "grid/card-3");
     key(&mut rt, Key::Enter);
-    eprintln!("pressed: {:?}", rt.state.dev.focus_grid.pressed);
     assert_eq!(
         rt.state.dev.focus_grid.pressed.as_deref(),
         Some("grid/card-3")

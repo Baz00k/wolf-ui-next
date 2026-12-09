@@ -51,13 +51,6 @@ fn a_key_press_reaches_dispatch() {
 
     press(&mut rt, Key::Down);
 
-    println!(
-        "headless key press: dispatched={} last_action={:?} mode={:?}",
-        rt.state.input.dispatched,
-        rt.state.input.last_action,
-        input_mode(&rt.state),
-    );
-
     assert_eq!(rt.state.input.dispatched, 1);
     assert_eq!(rt.state.input.last_action, Some(Action::Down));
     assert_eq!(input_mode(&rt.state), InputMode::Keyboard);

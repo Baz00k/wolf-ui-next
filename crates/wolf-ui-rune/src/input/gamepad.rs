@@ -421,12 +421,6 @@ pub(crate) mod tests {
         );
         rt.frame(0.0);
 
-        println!(
-            "gamepad action: dispatched={} last={:?} mode={:?}",
-            rt.state.input.dispatched,
-            rt.state.input.last_action,
-            input_mode(&rt.state),
-        );
         assert_eq!(rt.state.input.dispatched, 1);
         assert_eq!(rt.state.input.last_action, Some(Action::Down));
         assert_eq!(

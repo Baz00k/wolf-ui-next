@@ -1,4 +1,4 @@
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::dev::fixtures;
@@ -22,32 +22,11 @@ fn runtime_with(state: State) -> Runtime<State> {
     rt
 }
 
+/// The production app (key capture and `state::poll` included) on the stress scene.
 fn runtime() -> Runtime<State> {
-    let app = App::new(AppSpec::new(
-        "apps-test",
-        (1280.0, 720.0),
-        scene_state,
-        crate::root_view,
-    ))
-    .on_key_capture(crate::input::on_key_capture);
-    let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
-    settle(&mut rt);
-    rt
-}
-
-/// The production app has `state::poll` installed; these tests need it to see the timer.
-fn poll_runtime() -> Runtime<State> {
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new(
-            "apps-poll-test",
-            (1280.0, 720.0),
-            scene_state,
-            crate::root_view,
-        )
-    };
-    let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
-    let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
+    let size = (1280.0, 720.0);
+    let mut rt =
+        crate::app(crate::spec(size, scene_state)).headless_runtime(size, Env::new(true, 1.0));
     settle(&mut rt);
     rt
 }
@@ -700,9 +679,14 @@ fn the_pull_bar_matches_the_dioxus_card_metrics() {
 
 #[test]
 fn the_screen_at_rest_draws_no_frames() {
-    let mut rt = runtime();
     // Land on a card with covers decoded and springs settled. This runtime has no `poll`
     // hook, so it isolates rendering: nothing here animates on its own.
+    let size = (1280.0, 720.0);
+    let spec = rune::AppSpec {
+        poll: None,
+        ..crate::spec(size, scene_state)
+    };
+    let mut rt = crate::app(spec).headless_runtime(size, Env::new(true, 1.0));
     settle(&mut rt);
     assert!(
         rt.wake_deadline().is_none(),
@@ -718,7 +702,7 @@ fn the_screen_at_rest_draws_no_frames() {
 
 #[test]
 fn a_hidden_or_covered_apps_screen_keeps_no_timer_and_catches_up_on_return() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     let due = rt.state.apps.poll_due.expect("armed while visible");
     assert!(rt.wake_deadline().is_some());
 
@@ -751,7 +735,7 @@ fn a_hidden_or_covered_apps_screen_keeps_no_timer_and_catches_up_on_return() {
 
 #[test]
 fn a_game_streaming_instead_of_wolf_ui_pauses_the_timer() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     assert!(rt.wake_deadline().is_some());
 
     rt.update(|s, _| s.domain.joined_lobby = Some("game".to_string()));
@@ -771,7 +755,7 @@ fn a_game_streaming_instead_of_wolf_ui_pauses_the_timer() {
 
 #[test]
 fn an_idle_apps_screen_arms_one_far_refresh_and_draws_nothing_before_it() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     // The first poll armed the timer; the screen is not due for another ~15 s.
     let due = rt.state.apps.poll_due.expect("the apps timer is armed");
     let mut now = 0.0;
@@ -792,7 +776,7 @@ fn an_idle_apps_screen_arms_one_far_refresh_and_draws_nothing_before_it() {
 
 #[test]
 fn the_refresh_timer_fires_at_its_deadline_and_rearms() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     let due = rt.state.apps.poll_due.expect("armed");
     let mut now = 0.0;
     rt.update(|_, tx| now = tx.clock());
@@ -809,7 +793,7 @@ fn the_refresh_timer_fires_at_its_deadline_and_rearms() {
 
 #[test]
 fn leaving_the_apps_screen_cancels_the_refresh_timer() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     assert!(rt.state.apps.poll_due.is_some());
 
     rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Profiles));
@@ -827,7 +811,7 @@ fn leaving_the_apps_screen_cancels_the_refresh_timer() {
 
 #[test]
 fn a_removed_focused_card_falls_back_to_the_first_card() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     let ids = card_ids(&rt.state);
     let last = format!("{CARD_PREFIX}{}", ids.last().expect("cards"));
     let last_id = ids.last().expect("cards").clone();
@@ -862,7 +846,7 @@ fn a_removed_focused_card_falls_back_to_the_first_card() {
 
 #[test]
 fn reentering_the_profile_resets_the_filter_and_focuses_the_first_card() {
-    let mut rt = poll_runtime();
+    let mut rt = runtime();
     let ids = card_ids(&rt.state);
 
     rt.click("apps/filter/alphabetical");

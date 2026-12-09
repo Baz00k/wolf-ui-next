@@ -8,7 +8,7 @@
 //! control must be the one the Dioxus app puts focus on, both in Rune (what the user sees) and in
 //! the product focus state (where the next arrow press starts).
 
-use rune::{App, AppHandle, AppSpec, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
+use rune::{AppHandle, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 use crate::dev::fixtures;
 use crate::dialogs::Dialog;
@@ -34,13 +34,7 @@ fn production() -> (AppHandle<State>, Runtime<State>) {
 
 /// [`production`] booting from `init` instead of the fixtures on Profiles.
 fn production_from(init: fn() -> State) -> (AppHandle<State>, Runtime<State>) {
-    let spec = AppSpec {
-        poll: Some(crate::dev::poll),
-        ..AppSpec::new("parity", SIZE, init, crate::root_view)
-    };
-    let app = App::new(spec)
-        .on_key_capture(input::on_key_capture)
-        .on_key_up_capture(input::on_key_up_capture);
+    let app = crate::app(crate::spec(SIZE, init));
     let handle = app.handle();
     let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
     settle(&mut rt);

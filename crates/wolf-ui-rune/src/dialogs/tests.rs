@@ -44,21 +44,18 @@ fn host_view(s: &State, _cx: &mut Cx<State>) -> El {
     root
 }
 
-/// The host as `main.rs` installs it: `input::track_root` around the view and the window-wide
-/// key hooks, so Escape, Enter, digits and the mouse's back button take their production path.
+/// The host inside the production root's input tracker (`input::track_root`), in the app as
+/// `main.rs` builds it (key hooks, poll), so Escape, Enter, digits and the mouse's back button
+/// take their production path.
 fn wired_view(s: &State, cx: &mut Cx<State>) -> El {
     crate::input::track_root(host_view(s, cx))
 }
 
 fn wired_app() -> rune::App<State> {
-    rune::App::new(rune::AppSpec::new(
-        "dialogs-test",
-        SIZE,
-        State::default,
-        wired_view,
-    ))
-    .on_key_capture(crate::input::on_key_capture)
-    .on_key_up_capture(crate::input::on_key_up_capture)
+    crate::app(rune::AppSpec {
+        view: wired_view,
+        ..crate::spec(SIZE, State::default)
+    })
 }
 
 fn runtime(state: State) -> Runtime<State> {
@@ -70,18 +67,21 @@ fn runtime(state: State) -> Runtime<State> {
 
 /// [`runtime`] with a live API handle, for presses whose domain action marks itself pending
 /// synchronously and runs the request off the UI thread.
-fn runtime_with_api(state: State) -> Runtime<State> {
+/// [`runtime`] with an API whose requests are never answered, so a started action stays pending
+/// for the assertions. Keep the listener alive for the test.
+fn runtime_with_api(state: State) -> (std::net::TcpListener, Runtime<State>) {
     let app = wired_app();
     let handle = app.handle();
     let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
     rt.state = state;
     rt.frame(0.0);
+    let (listener, client) = crate::mock_wolf::MockWolf::unanswered();
     rt.update(move |s, tx| {
-        s.api = Some(crate::api::Api::start(handle.clone()));
+        s.api = Some(crate::api::Api::with_client(handle.clone(), client.clone()));
         tx.instant();
     });
     rt.frame(0.0);
-    rt
+    (listener, rt)
 }
 
 /// One key press through the app's key hook. Confirm presses the focused control with a
@@ -311,7 +311,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
 fn start_on_an_app_calls_run_app_action() {
     // The domain action needs an API handle (it sets `pending_app_action` synchronously and runs
     // the request off the UI thread). Build a real headless app and install one after frame 0.
-    let mut rt = runtime_with_api(fixture_state());
+    let (_wolf, mut rt) = runtime_with_api(fixture_state());
 
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
@@ -376,7 +376,7 @@ fn busy_dialog_shows_a_spinner_and_disables_the_other_actions() {
 
 #[test]
 fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
-    let mut rt = runtime_with_api(fixture_state());
+    let (_wolf, mut rt) = runtime_with_api(fixture_state());
 
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);

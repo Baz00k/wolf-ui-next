@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use rune::{App, AppSpec, Cx, El, Env, Runtime};
+use rune::{AppSpec, Cx, El, Env, Runtime};
 
 use crate::api::Api;
 use crate::mock_wolf::MockWolf;
@@ -31,11 +31,10 @@ fn views() -> usize {
 /// every settings permission.
 fn app(wolf: &MockWolf) -> Runtime<State> {
     let client = wolf.client();
-    let spec = AppSpec {
-        poll: Some(crate::state::poll),
-        ..AppSpec::new("background", (1280.0, 720.0), State::default, counting_view)
-    };
-    let app = App::new(spec);
+    let app = crate::app(AppSpec {
+        view: counting_view,
+        ..crate::spec((1280.0, 720.0), State::default)
+    });
     let handle = app.handle();
     let mut rt = app
         .on_ready(move |_| {
@@ -244,11 +243,6 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
     let wolf = MockWolf::start();
     let mut rt = on_alices_apps(&wolf);
     let visible = two_idle_minutes(&mut rt, &wolf);
-    eprintln!(
-        "IDLE visible: {} requests, {} refreshes in 120 s",
-        visible.len(),
-        refreshes(&visible)
-    );
     assert!((7..=8).contains(&refreshes(&visible)), "{visible:?}");
 
     // The window is hidden or covered.
@@ -256,7 +250,6 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
     let mut rt = on_alices_apps(&wolf);
     rt.set_live_visible(false);
     let hidden = two_idle_minutes(&mut rt, &wolf);
-    eprintln!("IDLE hidden: {} requests", hidden.len());
     assert_eq!(hidden, Vec::<String>::new());
     assert_eq!(wolf.event_streams(), 1);
 
@@ -270,7 +263,6 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
     );
     assert!(pump(&mut rt, |s| s.domain.in_lobby()));
     let in_game = two_idle_minutes(&mut rt, &wolf);
-    eprintln!("IDLE in game: {} requests", in_game.len());
     assert_eq!(in_game, Vec::<String>::new());
 
     // Back on Wolf UI after the game: one catch-up refresh right away, then the timer.
