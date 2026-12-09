@@ -21,7 +21,7 @@ fn live_wolf_refreshes_the_apps_screen_on_the_timer() {
 
     let spec = AppSpec {
         setup: Some(crate::images::setup),
-        poll: Some(crate::ui::toast::poll),
+        poll: Some(crate::state::poll),
         ..AppSpec::new(
             "live-poll",
             (1280.0, 720.0),

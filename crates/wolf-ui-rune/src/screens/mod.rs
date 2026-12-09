@@ -15,7 +15,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Screen::Profiles => profiles::view(s, cx),
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
         Screen::Settings => settings::view(s, cx),
-        Screen::FixturesDump => crate::domain::fixtures_dump::view(s, cx),
+        Screen::FixturesDump => crate::fixtures::dump_view(s, cx),
         Screen::Images => crate::images::demo_view(s, cx),
         // Focus-agent proof scene: spatial focus grid (see `focus::demo_view`).
         Screen::FocusGrid => crate::focus::demo_view(s, cx),
@@ -113,6 +113,9 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     match &s.screen {
         Screen::ProfileApps { profile_id } => {
             let profile_id = profile_id.clone();
+            // The Dioxus route remounts `ProfileApps` on every visit: sort, focus and scroll
+            // start fresh instead of inheriting the previous visit.
+            apps::prepare_entry(s);
             crate::domain::open_profile_apps(s, &profile_id);
         }
         Screen::Profiles => {

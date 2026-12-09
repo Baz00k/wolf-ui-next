@@ -4,6 +4,7 @@
 use wolf_api::apps::App;
 use wolf_api::types::{AppDocker, Runner};
 
+use crate::api::Update;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
@@ -75,12 +76,12 @@ pub fn load_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
     s.domain.wolf_ui_image.start();
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
-        |s, tx, result| {
+        |s, _tx, result| {
             if let Err(message) = &result {
                 tracing::warn!(%message, "Wolf UI image lookup failed");
             }
             s.domain.wolf_ui_image.land(result);
-            tx.instant();
+            Update::Changed
         },
     );
 }
@@ -107,17 +108,20 @@ pub fn startup_auto_update(s: &mut State) {
 
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
-        |s, tx, result| {
-            match result {
-                Ok(image) => start_image_pull(
+        |s, _tx, result| match result {
+            Ok(image) => {
+                start_image_pull(
                     s,
                     image.source,
                     PullKind::StartupUpdate,
                     WOLF_UI_IMAGE_TITLE.to_string(),
-                ),
-                Err(error) => tracing::warn!(%error, "startup auto-update failed"),
+                );
+                Update::Changed
             }
-            tx.instant();
+            Err(error) => {
+                tracing::warn!(%error, "startup auto-update failed");
+                Update::Unchanged
+            }
         },
     );
 }

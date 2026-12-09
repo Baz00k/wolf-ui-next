@@ -13,10 +13,10 @@
 use wolf_api::clients::{ClientSettings, ControllerType as WireController, PartialClientSettings};
 use wolf_api::types::ClientSettingsControllersOverrideItem as SessionController;
 
+use crate::api::Update;
 use crate::domain::Remote;
 use crate::permissions::DeviceGrant;
 use crate::state::State;
-use crate::ui::toast::ToastKind;
 
 /// Moonlight reports up to 16 controllers; one type is written for every slot.
 pub const MAX_CONTROLLERS: usize = 16;
@@ -217,6 +217,11 @@ pub enum DeviceSetting {
 impl DeviceSetting {
     pub const ALL: [Self; 3] = [Self::Controller, Self::Mouse, Self::Scroll];
 
+    /// What the player is told when Wolf did not save this setting (the old value is back).
+    pub fn save_error_message(self) -> String {
+        format!("Couldn't save {}. Try again.", self.title().to_lowercase())
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Controller => "Controller type",
@@ -406,7 +411,7 @@ pub fn load_device(s: &mut State, _grant: DeviceGrant) {
     s.domain.device.start();
     api.run(
         move |client| async move { fetch_device(&client, &session_id).await },
-        |s, tx, result| {
+        |s, _tx, result| {
             // A save that started while this was in flight wins over the fetched value.
             let saving = s
                 .domain
@@ -423,7 +428,7 @@ pub fn load_device(s: &mut State, _grant: DeviceGrant) {
                 state.saving = Some(setting);
                 state.saved = saved;
             }
-            tx.instant();
+            Update::Changed
         },
     );
 }
@@ -494,25 +499,19 @@ pub fn save_device_choice(s: &mut State, _grant: DeviceGrant, choice: DeviceChoi
                 Err("Wolf did not save the setting.".to_string())
             }
         },
-        move |s, tx, result| {
+        move |s, _tx, result| {
             let Some(state) = s.domain.device.streaming_mut() else {
-                return;
+                return Update::Unchanged;
             };
             state.saving = None;
-            if let Err(error) = result {
-                tracing::warn!(%error, setting = setting.id(), "failed to save device setting");
-                restore(&mut state.saved, &previous, setting);
-                s.toasts.push(
-                    tx,
-                    ToastKind::Error,
-                    format!(
-                        "Couldn't save {}. Try again.",
-                        setting.title().to_lowercase()
-                    ),
-                    None,
-                );
+            match result {
+                Ok(()) => Update::Changed,
+                Err(error) => {
+                    tracing::warn!(%error, setting = setting.id(), "failed to save device setting");
+                    restore(&mut state.saved, &previous, setting);
+                    Update::Done(crate::domain::Outcome::DeviceSaveFailed(setting))
+                }
             }
-            tx.instant();
         },
     );
 }

@@ -81,7 +81,7 @@ pub fn load_profiles(s: &mut State) {
     s.domain.profiles.set_loading();
     api.run(
         |client| async move { fetch_profiles(&client).await },
-        |s, tx, result| {
+        |s, _tx, result| {
             crate::startup_trace::mark("app.profiles.loaded");
             match result {
                 Ok((data, lobbies)) => {
@@ -90,7 +90,7 @@ pub fn load_profiles(s: &mut State) {
                 }
                 Err(message) => s.domain.profiles.set_failed(message),
             }
-            tx.instant();
+            crate::api::Update::Changed
         },
     );
 }

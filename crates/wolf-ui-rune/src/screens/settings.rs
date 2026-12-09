@@ -1216,12 +1216,12 @@ mod tests {
         );
 
         rt.update(move |s, tx| {
-            crate::domain::pairing::finish(
+            let outcome = crate::domain::pairing::finish(
                 s,
-                tx,
-                &request,
+                request,
                 crate::domain::pairing::PairOutcome::Paired,
-            )
+            );
+            crate::api::commit(s, tx, crate::api::Update::Done(outcome));
         });
         settle(&mut rt);
         assert!(rt.state.dialogs.open.is_none());
@@ -1245,7 +1245,10 @@ mod tests {
             let mut rt = pairing_runtime();
             let request = open_pin_pad(&mut rt);
             type_pin_with_the_dpad(&mut rt);
-            rt.update(move |s, tx| crate::domain::pairing::finish(s, tx, &request, outcome));
+            rt.update(move |s, tx| {
+                let outcome = crate::domain::pairing::finish(s, request, outcome);
+                crate::api::commit(s, tx, crate::api::Update::Done(outcome));
+            });
             settle(&mut rt);
             assert!(rt.state.dialogs.open.is_none());
             let toast = &rt.state.toasts.messages()[0];

@@ -241,6 +241,30 @@ pub fn scene_apps(s: &mut State) {
 }
 
 /// Plain-text lines proving what the fixtures loaded. Rendered by the `fixtures-dump` scene.
+/// The `fixtures-dump` scene: a full-screen text dump of the domain data. The snapshot proves the
+/// fixtures (and so the domain models) parse; it doubles as a quick state inspector.
+pub fn dump_view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
+    use rune::tok::{self, type_};
+    use rune::{col, text};
+
+    let theme = tok::theme(cx.system_dark());
+    col()
+        .w_full()
+        .h_full()
+        .px(20.0)
+        .py(14.0)
+        .gap(1.0)
+        .fill(theme.bg)
+        .children(dump_lines(s).into_iter().map(|line| {
+            let secondary = line.starts_with("  ");
+            text(line).font(type_::BODY.mono()).color(if secondary {
+                theme.text_secondary
+            } else {
+                theme.text
+            })
+        }))
+}
+
 pub fn dump_lines(s: &State) -> Vec<String> {
     let mut lines = Vec::new();
     lines.push(format!(

@@ -5,7 +5,6 @@
 //! Every operation sets `pending_*` in state, runs the request off the UI thread, then clears it
 //! and pushes a toast on failure. Success reloads the affected data instead of polling.
 
-use rune::Tx;
 use wolf_api::ApiError;
 use wolf_api::types::{
     AudioSettings, ClientSettings, ClientSettingsControllersOverrideItem,
@@ -14,10 +13,11 @@ use wolf_api::types::{
     Runner, VideoSettings,
 };
 
+use crate::api::Update;
+use crate::domain::Outcome;
 use crate::domain::apps::{AppAction, AppCardData, docker_image, is_app_lobby};
 use crate::domain::image_pulls::start_image_pull;
 use crate::state::State;
-use crate::ui::toast::ToastKind;
 
 pub const INCORRECT_PIN_MESSAGE: &str = "Incorrect PIN. Try again.";
 
@@ -158,35 +158,36 @@ pub fn run_app_action(
                 (profile_id, result)
             }
         },
-        move |s, tx, (profile_id, result)| {
-            finish_app_action(s, tx, action, &profile_id, &app_id, result);
-            tx.instant();
+        move |s, _tx, (profile_id, result)| {
+            Update::Done(finish_app_action(s, action, profile_id, app_id, result))
         },
     );
 }
 
-/// The UI half of a finished app action: clear the busy state, reload the library (success), show
-/// the error toast (failure), and dismiss the action menu like Dioxus does either way.
+/// The domain half of a finished app action: clear the busy state and reload the library on
+/// success. The UI reports a failure and dismisses the action menu either way, like Dioxus.
 fn finish_app_action(
     s: &mut State,
-    tx: &mut Tx,
     action: AppAction,
-    profile_id: &str,
-    app_id: &str,
+    profile_id: String,
+    app_id: String,
     result: Result<(), ActionError>,
-) {
+) -> Outcome {
     s.domain.pending_app_action = None;
-    match result {
+    match &result {
         Ok(()) => {
-            crate::domain::apps::refresh_apps(s, profile_id);
+            crate::domain::apps::refresh_apps(s, &profile_id);
         }
         Err(error) => {
-            s.toasts
-                .push(tx, ToastKind::Error, error_message(action, &error), None);
             tracing::warn!(%error, action = action.label(), "app action failed");
         }
     }
-    crate::dialogs::app_action_complete(s, tx, profile_id, app_id);
+    Outcome::AppAction {
+        profile_id,
+        app_id,
+        action,
+        result,
+    }
 }
 
 /// Joins an existing lobby (PIN optional).
@@ -220,18 +221,13 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
                 (lobby_id, result)
             }
         },
-        move |s, tx, (lobby_id, result)| {
+        move |s, _tx, (lobby_id, result)| {
             s.domain.pending_lobby_action = None;
-            if let Err(error) = result {
-                s.toasts.push(
-                    tx,
-                    ToastKind::Error,
-                    lobby_error_message(LobbyAction::Join, &error),
-                    None,
-                );
-            }
-            crate::dialogs::lobby_action_complete(s, tx, &lobby_id);
-            tx.instant();
+            Update::Done(Outcome::LobbyAction {
+                lobby_id,
+                action: LobbyAction::Join,
+                result,
+            })
         },
     );
 }
@@ -266,25 +262,16 @@ pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
                 }
             }
         },
-        move |s, tx, (lobby_id, result)| {
+        move |s, _tx, (lobby_id, result)| {
             s.domain.pending_lobby_action = None;
-            match result {
-                Ok(()) => {
-                    remove_lobby(s, &lobby_id);
-                    s.toasts
-                        .push(tx, ToastKind::Success, "Lobby stopped.", None);
-                }
-                Err(error) => {
-                    s.toasts.push(
-                        tx,
-                        ToastKind::Error,
-                        lobby_error_message(LobbyAction::Stop, &error),
-                        None,
-                    );
-                }
+            if result.is_ok() {
+                remove_lobby(s, &lobby_id);
             }
-            crate::dialogs::lobby_action_complete(s, tx, &lobby_id);
-            tx.instant();
+            Update::Done(Outcome::LobbyAction {
+                lobby_id,
+                action: LobbyAction::Stop,
+                result,
+            })
         },
     );
 }
@@ -751,59 +738,38 @@ mod tests {
         assert_eq!(session_id(&s), Err(ActionError::NoSession));
     }
 
+    /// The domain half: the busy flag clears and the failure is reported, not swallowed.
+    #[test]
+    fn a_finished_app_action_clears_the_busy_state_and_reports_the_result() {
+        let mut s = crate::state::State::default();
+        s.domain.pending_app_action = Some(PendingAppAction {
+            profile_id: "alice".to_owned(),
+            app_id: "254488297".to_owned(),
+            action: AppAction::Start,
+        });
+        let error = ActionError::Other("Wolf did not start the game.".to_owned());
+
+        let outcome = finish_app_action(
+            &mut s,
+            AppAction::Start,
+            "alice".to_owned(),
+            "254488297".to_owned(),
+            Err(error.clone()),
+        );
+
+        assert!(s.domain.pending_app_action.is_none());
+        assert!(matches!(
+            outcome,
+            Outcome::AppAction { result: Err(reported), .. } if reported == error
+        ));
+    }
+
     #[test]
     fn profile_pin_must_match_exactly() {
         let pin = vec![1, 2, 3, 4];
         assert!(profile_pin_matches(Some(&pin), &[1, 2, 3, 4]));
         assert!(!profile_pin_matches(Some(&pin), &[1, 2, 3]));
         assert!(!profile_pin_matches(None, &[1, 2, 3, 4]));
-    }
-
-    #[test]
-    fn a_finished_app_action_dismisses_its_dialog_like_dioxus() {
-        use crate::dialogs::Dialog;
-
-        let mut s = crate::state::State::default();
-        crate::fixtures::fill(&mut s);
-        s.screen = crate::state::Screen::ProfileApps {
-            profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
-        };
-        let mut tx = Tx::default();
-        crate::dialogs::open(
-            &mut s,
-            &mut tx,
-            Dialog::AppActions {
-                profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
-                app_id: "254488297".to_owned(),
-            },
-        );
-        s.domain.pending_app_action = Some(PendingAppAction {
-            profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
-            app_id: "254488297".to_owned(),
-            action: AppAction::Start,
-        });
-
-        finish_app_action(
-            &mut s,
-            &mut tx,
-            AppAction::Start,
-            crate::fixtures::ALICE_PROFILE_ID,
-            "254488297",
-            Err(ActionError::Other(
-                "Wolf did not start the game.".to_owned(),
-            )),
-        );
-
-        assert!(
-            s.dialogs.open.is_none(),
-            "a failed action still dismisses the menu"
-        );
-        assert!(s.domain.pending_app_action.is_none());
-        assert_eq!(
-            s.toasts.messages().len(),
-            1,
-            "the failure is reported as one toast"
-        );
     }
 
     #[test]

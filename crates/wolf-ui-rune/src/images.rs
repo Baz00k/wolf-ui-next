@@ -46,7 +46,7 @@ use rune::{
     AppHandle, Color, Cx, El, Image, ImageCache, SurfaceFit, TextStyle, Waker, col, el, row, text,
 };
 
-use crate::api::Api;
+use crate::api::{Api, Update};
 use crate::image_cache::{Cached, DiskCache, Hash, content_hash};
 use crate::state::State;
 
@@ -645,6 +645,7 @@ fn spawn_disk_read(api: &Api, disk: Arc<DiskCache>, key: Arc<str>, px: f32) {
         move |s, _tx, cached| {
             let revalidate = s.images.finish_disk_read(&key, px, cached);
             s.images.start_fetch(&api_for_apply, key, px, revalidate);
+            Update::Unchanged
         },
     );
 }
@@ -702,14 +703,12 @@ fn spawn_fetch(
             }
             fetched
         },
-        move |s, tx, fetched| {
+        move |s, _tx, fetched| {
             let unchanged = cached.is_some()
                 && matches!(&fetched, Fetched::Bytes { hash, .. } if Some(*hash) == cached);
             s.images.finish_fetch(&key, px, fetched, cached);
-            // A revalidation that found the same bytes changes nothing on screen.
-            if !unchanged {
-                tx.instant();
-            }
+            // A revalidation that found the same bytes changes nothing on screen: no rebuild.
+            Update::from(!unchanged)
         },
     );
 }

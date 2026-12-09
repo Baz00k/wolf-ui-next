@@ -189,6 +189,31 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .child(body)
 }
 
+/// A load or refresh of `profile_id`'s apps landed ([`crate::domain::Outcome::AppsLoaded`]).
+/// Returns whether the screen changed.
+pub fn on_apps_loaded(
+    s: &mut State,
+    tx: &mut Tx,
+    profile_id: &str,
+    first: bool,
+    changed: bool,
+) -> bool {
+    s.apps.poll_in_flight = false;
+    if !changed {
+        // An identical library: no focus work, no rebuild.
+        return false;
+    }
+    if first {
+        // The loading skeleton had no cards; the Dioxus grid remount autofocuses its first card
+        // (or the error alert's Retry) when the load lands.
+        focus_after_load(s, tx, profile_id);
+    } else {
+        // A focused card can vanish in a refresh; Dioxus moves focus to the first card.
+        focus_after_refresh(s, tx, profile_id);
+    }
+    true
+}
+
 /// Entering a profile's apps screen: the Dioxus route remounts `ProfileApps`, so its sort,
 /// autofocus and scroll position all start over. Do the same here, and forget the previous
 /// visit's remembered card so the first card (not the last one seen) takes focus.
@@ -1187,10 +1212,10 @@ mod tests {
         rt
     }
 
-    /// The production app has `ui::toast::poll` installed; these tests need it to see the timer.
+    /// The production app has `state::poll` installed; these tests need it to see the timer.
     fn poll_runtime() -> Runtime<State> {
         let spec = AppSpec {
-            poll: Some(crate::ui::toast::poll),
+            poll: Some(crate::state::poll),
             ..AppSpec::new(
                 "apps-poll-test",
                 (1280.0, 720.0),

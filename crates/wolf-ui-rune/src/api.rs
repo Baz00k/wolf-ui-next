@@ -1,11 +1,12 @@
 //! Bridge between the async Wolf API (tokio) and Rune's single-threaded state.
 //!
 //! `api.run(future, apply)` runs `future` on a small tokio runtime and then applies the result
-//! to `State` on the UI thread via `AppHandle::update`. Never block the UI thread on the network.
+//! to `State` on the UI thread. `apply` says what it did ([`Update`]): only a change the view reads
+//! rebuilds and redraws, so a refresh that finds nothing new costs no frame. Never block the UI
+//! thread on the network.
 //!
-//! `api.spawn` is for long-lived work (the SSE event listener). `api.spawn_cancellable` hands
-//! the task a [`Cancel`] and returns a [`Task`] that aborts it when dropped, so a listener's
-//! lifetime follows the screen/profile that started it.
+//! `api.spawn` is for long-lived work (the Wolf event listener, image pulls) that pushes its own
+//! updates through [`commit`].
 
 use std::future::Future;
 use std::sync::Arc;
@@ -13,7 +14,44 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::{AppHandle, Tx};
 
+use crate::domain::Outcome;
 use crate::state::State;
+
+/// What applying a background result did to [`State`].
+#[derive(Debug)]
+pub enum Update {
+    /// Nothing the view reads changed: no rebuild, no redraw.
+    Unchanged,
+    /// The view reads something that changed: rebuild once, without motion.
+    Changed,
+    /// An action finished. The UI layer reacts (toast, focus, dialog) through
+    /// [`crate::state::react`], which says whether that changed the view.
+    Done(Outcome),
+}
+
+impl From<bool> for Update {
+    fn from(changed: bool) -> Self {
+        if changed {
+            Self::Changed
+        } else {
+            Self::Unchanged
+        }
+    }
+}
+
+/// Commit an [`Update`] inside an `AppHandle::update_if`: returns whether the view must rebuild.
+pub fn commit(s: &mut State, tx: &mut Tx, update: Update) -> bool {
+    let changed = match update {
+        Update::Unchanged => false,
+        Update::Changed => true,
+        Update::Done(outcome) => crate::state::react(s, tx, outcome),
+    };
+    if changed {
+        // Data landing is not authored motion: snap to it (toasts still animate their entrance).
+        tx.instant();
+    }
+    changed
+}
 
 #[derive(Clone)]
 pub struct Api {
@@ -41,11 +79,12 @@ impl Api {
         }
     }
 
-    /// Run `make(client)` off the UI thread, then `apply(state, tx, output)` on it.
+    /// Run `make(client)` off the UI thread, then `apply(state, tx, output)` on it and
+    /// [`commit`] what it reports.
     pub fn run<F, Fut, T>(
         &self,
         make: F,
-        apply: impl FnOnce(&mut State, &mut Tx, T) + Send + 'static,
+        apply: impl FnOnce(&mut State, &mut Tx, T) -> Update + Send + 'static,
     ) where
         F: FnOnce(Arc<wolf_api::WolfApi>) -> Fut,
         Fut: Future<Output = T> + Send + 'static,
@@ -55,7 +94,10 @@ impl Api {
         let handle = self.handle.clone();
         self.runtime.spawn(async move {
             let out = fut.await;
-            handle.update(move |s, tx| apply(s, tx, out));
+            handle.update_if(move |s, tx| {
+                let update = apply(s, tx, out);
+                commit(s, tx, update)
+            });
         });
     }
 

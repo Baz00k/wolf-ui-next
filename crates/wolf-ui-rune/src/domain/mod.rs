@@ -18,7 +18,6 @@
 pub mod app_actions;
 pub mod apps;
 pub mod device;
-pub mod fixtures_dump;
 pub mod image_pulls;
 #[cfg(test)]
 mod live_tests;
@@ -53,6 +52,43 @@ pub use session::stop_current_session;
 pub use settings::{WolfUiImageState, load_wolf_ui_image, update_wolf_ui_image};
 
 use crate::state::State;
+
+/// A finished background action, for the UI layer to react to: the toast that reports it, the
+/// dialog it closes, where focus goes. The domain records the result in [`DomainState`] first and
+/// never reaches into screens, dialogs or toasts itself; [`crate::state::react`] is the one place
+/// that decides what each outcome means on screen.
+#[derive(Debug)]
+pub enum Outcome {
+    /// A profile's apps landed. `first`: the screen's initial load (not a refresh). `changed`:
+    /// the library differs from what was on screen.
+    AppsLoaded {
+        profile_id: String,
+        first: bool,
+        changed: bool,
+    },
+    AppAction {
+        profile_id: String,
+        app_id: String,
+        action: AppAction,
+        result: Result<(), app_actions::ActionError>,
+    },
+    LobbyAction {
+        lobby_id: String,
+        action: LobbyAction,
+        result: Result<(), app_actions::ActionError>,
+    },
+    Paired {
+        request: pairing::PairRequest,
+        outcome: pairing::PairOutcome,
+    },
+    /// Wolf did not save a device setting; the old value is back on screen.
+    DeviceSaveFailed(device::DeviceSetting),
+    PullFinished {
+        kind: PullKind,
+        title: String,
+        outcome: PullOutcome,
+    },
+}
 
 /// All domain data for one app run. The only Dioxus-era context values that survive are these.
 pub struct DomainState {
@@ -173,11 +209,8 @@ pub fn on_services_started(s: &mut State) {
     }
 }
 
-/// Entering a profile's apps screen: reset its screen-local state, load its apps and watch its
-/// lobbies. The Dioxus route remounts `ProfileApps` on every visit, so sort, focus and scroll all
-/// start fresh instead of inheriting the previous visit.
+/// Entering a profile's apps screen: load its apps and watch its lobbies.
 pub fn open_profile_apps(s: &mut State, profile_id: &str) {
-    crate::screens::apps::prepare_entry(s);
     apps::load_apps(s, profile_id);
     start_lobby_listener(s, LobbyScope::Profile(profile_id.to_string()));
 }

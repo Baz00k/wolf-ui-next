@@ -74,6 +74,7 @@ pub fn stop_current_session(s: &mut State, tx: &mut Tx) {
                 }
             }
             tx.instant();
+            crate::api::Update::Changed
         },
     );
 }

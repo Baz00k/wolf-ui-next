@@ -7,11 +7,9 @@
 
 use std::collections::HashMap;
 
-use rune::Tx;
-
-use crate::domain::Loadable;
+use crate::api::Update;
+use crate::domain::{Loadable, Outcome};
 use crate::state::State;
-use crate::ui::toast::ToastKind;
 
 /// Why an image is being pulled. Decides the progress label and how the result is announced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,14 +173,18 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
             }
         };
 
-        handle.update(move |s, tx| {
+        handle.update_if(move |s, tx| {
             s.domain.pulls.finish(&task_image, outcome);
             if outcome.is_success() {
                 mark_pulled_everywhere(s, &task_image);
             }
             s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-            announce(s, tx, kind, &title, outcome);
-            tx.instant();
+            let finished = Outcome::PullFinished {
+                kind,
+                title,
+                outcome,
+            };
+            crate::api::commit(s, tx, Update::Done(finished))
         });
     });
 }
@@ -207,45 +209,25 @@ async fn pull_image(
     Ok(downloaded)
 }
 
-/// Toast text for a finished pull. `None` means stay quiet.
-///
-/// Dioxus only has neutral and error toasts: downloads and updates report success with the
-/// default (info) variant, and the startup download stays on screen until dismissed.
-fn pull_toast(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<(ToastKind, String)> {
+/// What the player is told about a finished pull. `None` means stay quiet: a startup check that
+/// found nothing new (or could not check) is not worth interrupting anyone for.
+pub fn pull_message(kind: PullKind, title: &str, outcome: PullOutcome) -> Option<String> {
     match (kind, outcome) {
         (PullKind::Download, PullOutcome::Downloaded | PullOutcome::UpToDate) => {
-            Some((ToastKind::Info, format!("{title} downloaded.")))
+            Some(format!("{title} downloaded."))
         }
-        (PullKind::Download, PullOutcome::Failed) => Some((
-            ToastKind::Error,
-            format!("{title} download failed. Try again."),
-        )),
-        (PullKind::Update, PullOutcome::Downloaded) => {
-            Some((ToastKind::Info, format!("{title} updated.")))
+        (PullKind::Download, PullOutcome::Failed) => {
+            Some(format!("{title} download failed. Try again."))
         }
-        (PullKind::Update, PullOutcome::UpToDate) => {
-            Some((ToastKind::Info, format!("{title} is up to date.")))
+        (PullKind::Update, PullOutcome::Downloaded) => Some(format!("{title} updated.")),
+        (PullKind::Update, PullOutcome::UpToDate) => Some(format!("{title} is up to date.")),
+        (PullKind::Update, PullOutcome::Failed) => {
+            Some(format!("{title} update failed. Try again."))
         }
-        (PullKind::Update, PullOutcome::Failed) => Some((
-            ToastKind::Error,
-            format!("{title} update failed. Try again."),
-        )),
-        (PullKind::StartupUpdate, PullOutcome::Downloaded) => Some((
-            ToastKind::Info,
-            format!("A new {title} was downloaded. Restart to apply the update."),
+        (PullKind::StartupUpdate, PullOutcome::Downloaded) => Some(format!(
+            "A new {title} was downloaded. Restart to apply the update."
         )),
         (PullKind::StartupUpdate, PullOutcome::UpToDate | PullOutcome::Failed) => None,
-    }
-}
-
-fn announce(s: &mut State, tx: &mut Tx, kind: PullKind, title: &str, outcome: PullOutcome) {
-    if let Some((toast, message)) = pull_toast(kind, title, outcome) {
-        if kind == PullKind::StartupUpdate {
-            // `ToastOptions::default().persistent()` in Dioxus: no auto-hide.
-            s.toasts.push_with(tx, toast, message, None, None);
-        } else {
-            s.toasts.push(tx, toast, message, None);
-        }
     }
 }
 
@@ -329,35 +311,29 @@ mod tests {
     }
 
     #[test]
-    fn result_toasts_match_the_dioxus_app() {
+    fn result_messages_match_the_dioxus_app() {
         let download = PullKind::Download;
         let update = PullKind::Update;
         let startup = PullKind::StartupUpdate;
         let title = "Wolf UI image";
 
         assert_eq!(
-            pull_toast(download, title, PullOutcome::Downloaded),
-            Some((ToastKind::Info, "Wolf UI image downloaded.".to_string()))
+            pull_message(download, title, PullOutcome::Downloaded).as_deref(),
+            Some("Wolf UI image downloaded.")
         );
         assert_eq!(
-            pull_toast(download, title, PullOutcome::Failed),
-            Some((
-                ToastKind::Error,
-                "Wolf UI image download failed. Try again.".to_string()
-            ))
+            pull_message(download, title, PullOutcome::Failed).as_deref(),
+            Some("Wolf UI image download failed. Try again.")
         );
         assert_eq!(
-            pull_toast(update, title, PullOutcome::UpToDate),
-            Some((ToastKind::Info, "Wolf UI image is up to date.".to_string()))
+            pull_message(update, title, PullOutcome::UpToDate).as_deref(),
+            Some("Wolf UI image is up to date.")
         );
         assert_eq!(
-            pull_toast(startup, title, PullOutcome::Downloaded),
-            Some((
-                ToastKind::Info,
-                "A new Wolf UI image was downloaded. Restart to apply the update.".to_string(),
-            ))
+            pull_message(startup, title, PullOutcome::Downloaded).as_deref(),
+            Some("A new Wolf UI image was downloaded. Restart to apply the update.")
         );
-        assert_eq!(pull_toast(startup, title, PullOutcome::UpToDate), None);
-        assert_eq!(pull_toast(startup, title, PullOutcome::Failed), None);
+        assert_eq!(pull_message(startup, title, PullOutcome::UpToDate), None);
+        assert_eq!(pull_message(startup, title, PullOutcome::Failed), None);
     }
 }

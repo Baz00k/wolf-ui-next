@@ -15,10 +15,10 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::domain::Remote;
+use crate::api::Update;
+use crate::domain::{Outcome, Remote};
 use crate::permissions::PairingGrant;
 use crate::state::{Screen, State};
-use crate::ui::toast::ToastKind;
 
 /// Moonlight's pairing PIN is always four digits.
 pub const PIN_DIGITS: usize = 4;
@@ -73,7 +73,7 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
     s.domain.pairing.requests.start();
     api.run(
         |client| async move { client.pairing().pending().await },
-        |s, tx, result| {
+        |s, _tx, result| {
             let result = result
                 .map(|response| {
                     response
@@ -90,7 +90,7 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
                     LOAD_ERROR.to_string()
                 });
             s.domain.pairing.requests.land(result);
-            tx.instant();
+            Update::Changed
         },
     );
 }
@@ -118,47 +118,47 @@ pub fn submit_pin(s: &mut State, _grant: PairingGrant, request: PairRequest, pin
     let secret = request.secret.clone();
     api.run(
         move |client| async move { pair_and_confirm(&client, &secret, &pin).await },
-        move |s, tx, outcome| finish(s, tx, &request, outcome),
+        move |s, _tx, outcome| Update::Done(finish(s, request, outcome)),
     );
 }
 
-/// An attempt ended: report it, close the PIN dialog and refresh the list (Wolf dropped the
-/// request whatever the outcome, unless it was never reached).
-pub fn finish(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: PairOutcome) {
+/// An attempt ended: refresh the list (Wolf dropped the request whatever the outcome, unless it
+/// was never reached) and hand the outcome to the UI, which reports it and closes the PIN pad.
+pub fn finish(s: &mut State, request: PairRequest, outcome: PairOutcome) -> Outcome {
     s.domain.pairing.submitting = None;
-    report(s, tx, request, &outcome);
-    crate::dialogs::pair_complete(s, tx);
     if let Some(grant) = s.domain.permissions.pairing {
         load_requests(s, grant);
     }
-    tx.instant();
+    Outcome::Paired { request, outcome }
 }
 
-/// Report an outcome as a toast (the app's one way of reporting a finished action).
-fn report(s: &mut State, tx: &mut rune::Tx, request: &PairRequest, outcome: &PairOutcome) {
-    let (kind, title, description) = match outcome {
-        PairOutcome::Paired => (
-            ToastKind::Success,
-            "Device paired",
-            format!("{} can start streaming now.", request.client_ip),
-        ),
-        PairOutcome::NotConfirmed => (
-            ToastKind::Error,
-            "Pairing didn't finish",
-            "Check the PIN and pair again from Moonlight.".to_string(),
-        ),
-        PairOutcome::Expired => (
-            ToastKind::Error,
-            "That request has expired",
-            "Pair again from Moonlight.".to_string(),
-        ),
-        PairOutcome::Unreachable => (
-            ToastKind::Error,
-            "Couldn't reach Wolf",
-            "Nothing was paired. Try again.".to_string(),
-        ),
-    };
-    s.toasts.push(tx, kind, title, Some(description));
+impl PairOutcome {
+    /// Whether the device can stream now.
+    pub fn is_success(&self) -> bool {
+        matches!(self, Self::Paired)
+    }
+
+    /// What the player is told: a title and a description naming `client_ip` when it helps.
+    pub fn message(&self, client_ip: &str) -> (&'static str, String) {
+        match self {
+            Self::Paired => (
+                "Device paired",
+                format!("{client_ip} can start streaming now."),
+            ),
+            Self::NotConfirmed => (
+                "Pairing didn't finish",
+                "Check the PIN and pair again from Moonlight.".to_string(),
+            ),
+            Self::Expired => (
+                "That request has expired",
+                "Pair again from Moonlight.".to_string(),
+            ),
+            Self::Unreachable => (
+                "Couldn't reach Wolf",
+                "Nothing was paired. Try again.".to_string(),
+            ),
+        }
+    }
 }
 
 /// Note the paired clients, hand Wolf the PIN, then wait (bounded) for a new paired client.

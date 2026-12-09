@@ -37,7 +37,7 @@ fn main() {
         // Image cache waker: decode workers wake the window when an icon is ready.
         setup: Some(images::setup),
         families: (theme::FAMILY, theme::MONO_FALLBACK),
-        poll: Some(ui::toast::poll),
+        poll: Some(state::poll),
         ..AppSpec::new("Wolf UI", session_size(), State::default, |s, cx| {
             input::track_root(screens::view(s, cx))
         })
