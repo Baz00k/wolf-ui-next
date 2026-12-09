@@ -14,6 +14,8 @@ use crate::focus::NavDirection;
 use crate::state::State;
 
 pub use gamepad::GamepadFamily;
+#[cfg(test)]
+pub(crate) use gamepad::{GamepadEvent, PadState, apply as apply_gamepad, tests::gilrs_press};
 
 /// Abstract UI action, produced by every input device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
