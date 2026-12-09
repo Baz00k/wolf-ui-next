@@ -302,11 +302,8 @@ fn loading_skeletons_occupy_the_loaded_grid_cells() {
     let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
 
     // WebKitGTK fits four 22 rem tracks at 1920 (see `card_columns_match_the_webkit_grid`).
-    let capacity = grid_capacity(
-        1920.0,
-        1920.0 - 2.0 * space::S16 - 2.0 * space::S5,
-        space::S8,
-    );
+    let capacity =
+        CardGrid::at(1920.0).capacity(1920.0 - 2.0 * space::S16 - 2.0 * space::S5, COLUMNS);
     assert_eq!(capacity, 4);
 
     // The skeleton reserves exactly one full row of the loaded grid. The fixture has four
@@ -432,16 +429,17 @@ fn card_columns_match_the_webkit_grid() {
 fn grid_capacity_matches_webkit_autofit_track_counts() {
     // Track counts measured in WebKitGTK 2.54 with the exact Dioxus class chain (five, six
     // or nine cards all draw the same tracks; the extras wrap).
-    for (width, gap, pad, expected) in [
-        (1280.0, space::S6, space::S4, 3),
-        (1536.0, space::S8, space::S5, 3),
-        (1920.0, space::S8, space::S5, 4),
-        (2560.0, space::S8, space::S5, 4),
-        (3840.0, space::S8, space::S5, 4),
+    for (width, expected) in [
+        (1280.0, 3),
+        (1536.0, 3),
+        (1920.0, 4),
+        (2560.0, 4),
+        (3840.0, 4),
     ] {
+        let grid = CardGrid::at(width);
         let grid_box = (width - 2.0 * space::S16).min(GRID_MAX_WIDTH);
         assert_eq!(
-            grid_capacity(width, grid_box - 2.0 * pad, gap),
+            grid.capacity(grid_box - 2.0 * grid.pad, COLUMNS),
             expected,
             "{width}: tracks"
         );

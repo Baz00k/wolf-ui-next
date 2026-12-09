@@ -8,7 +8,7 @@ use rune::{Cx, El, col, el, row, text};
 
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
-use crate::ui::badge::badge;
+use crate::ui::badge::{COMPACT, badge};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, DialogShell, ProgressTone, StatusAlertVariant,
@@ -147,14 +147,18 @@ pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
                         .font(type_::DIALOG_TITLE)
                         .color(c.foreground),
                 )
-                .child(badge(BadgeVariant::Success, "Theme"))
+                .child(badge(BadgeVariant::Success, None, "Theme", COMPACT))
                 .child(badge(
                     BadgeVariant::Neutral,
+                    None,
                     format!("{}×{}", w.round(), h.round()),
+                    COMPACT,
                 ))
                 .child(badge(
                     BadgeVariant::Neutral,
+                    None,
                     format!("scale {:.2}", cx.env().scale),
+                    COMPACT,
                 )),
         )
         .child(
@@ -519,10 +523,10 @@ fn left_column() -> El {
                 .w_full()
                 .gap(space::S2)
                 .items_center()
-                .child(badge(BadgeVariant::Neutral, "Online"))
-                .child(badge(BadgeVariant::Success, "Ready"))
-                .child(badge(BadgeVariant::Warning, "Update"))
-                .child(badge(BadgeVariant::Overlay, "HDR")),
+                .child(badge(BadgeVariant::Neutral, None, "Online", COMPACT))
+                .child(badge(BadgeVariant::Success, None, "Ready", COMPACT))
+                .child(badge(BadgeVariant::Warning, None, "Update", COMPACT))
+                .child(badge(BadgeVariant::Overlay, None, "HDR", COMPACT)),
         )
         .child(
             row()

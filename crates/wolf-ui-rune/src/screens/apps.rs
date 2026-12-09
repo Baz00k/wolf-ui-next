@@ -31,13 +31,15 @@ use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rune::{Cx, El, ScrollSpec, TextStyle, Tx, WakeKey, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, WakeKey, col, el, row, text};
 
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
 use crate::state::{Screen, State};
-use crate::theme::{bp, motion, palette, radius, space};
+use crate::theme::{bp, motion, palette, radius, space, type_};
+use crate::ui::badge::{Mark, badge};
+use crate::ui::card_grid::CardGrid;
 use crate::ui::icon::{Icon, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
@@ -63,12 +65,8 @@ const POSTER_INSET: f32 = 24.0;
 const POSTER_INSET_BASE: f32 = 16.0;
 /// Every poster draws this 2 pt frame (`border-2 border-border/70`).
 const POSTER_BORDER: f32 = 2.0;
-
-const CAPTION: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
-/// Badge label: Dioxus `text-sm font-semibold uppercase tracking-wider` (`text-sm` line-height 20).
-const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
-/// Coverless card title: Dioxus `text-2xl font-bold leading-tight tracking-tight`.
-const FALLBACK_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
+/// The poster's status and pull pills: `px-3 py-1.5`.
+const STATUS_BADGE: (f32, f32) = (space::S3, space::S1_5);
 
 /// Dioxus `ACTIVE_POLL_DELAY`: refetch while the player can see the library. Lobbies arrive live
 /// on the event stream; this catches what Wolf sends no event for (images pulled or removed
@@ -386,38 +384,36 @@ struct GridLayout {
 /// leftover is centred by `justify-center` — that is why a 1920 pt window shows four 352 pt
 /// cards with a 208 pt margin, while 2560 pt shows five.
 fn grid_layout(window: f32) -> GridLayout {
-    let (gutter, pad, gap, py, min_w, max_w) = if window >= 1536.0 {
-        // md: px-12, p-5, gap-8, py-10.
-        (space::S12, space::S5, space::S8, space::S10, 288.0, 352.0)
-    } else if window >= 1280.0 {
-        // sm: px-12, p-4, gap-6, py-8.
-        (space::S12, space::S4, space::S6, space::S8, 288.0, 352.0)
+    let grid = CardGrid::at(window);
+    let (gutter, py) = if bp::md(window) {
+        // md: px-12, py-10.
+        (space::S12, space::S10)
+    } else if bp::sm(window) {
+        // sm: px-12, py-8.
+        (space::S12, space::S8)
     } else {
-        // base: px-6, p-2, gap-4, py-6.
-        (space::S6, space::S2, space::S4, space::S6, 224.0, 288.0)
+        // base: px-6, py-6.
+        (space::S6, space::S6)
     };
     let width = (window - 2.0 * gutter).clamp(0.0, GRID_MAX_WIDTH);
-    let inner = (width - 2.0 * pad).max(80.0);
-    // `auto-fill` with `minmax(min, max)` repeats by the track's max size.
-    let fit = ((inner + gap) / (max_w + gap)).floor().max(1.0) as usize;
-    let n = fit.min(APP_GRID_COLUMNS);
-    let column = ((inner - gap * (n.saturating_sub(1)) as f32) / n as f32)
-        .clamp(min_w, max_w)
-        .floor();
+    let inner = width - 2.0 * grid.pad;
+    // `auto-fill` keeps every track it creates, so the columns are the full capacity.
+    let columns = grid.capacity(inner, APP_GRID_COLUMNS);
+    let column = grid.track_width(inner, columns);
     GridLayout {
         column,
-        gap,
+        gap: grid.gap,
         gutter,
         inset: if bp::sm(window) {
             POSTER_INSET
         } else {
             POSTER_INSET_BASE
         },
-        pad,
+        pad: grid.pad,
         py,
         width,
-        columns: n,
-        tracks_width: column * n as f32 + gap * n.saturating_sub(1) as f32,
+        columns,
+        tracks_width: grid.span(column, columns),
     }
 }
 
@@ -683,38 +679,34 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     // Badges, top right (`absolute inset-x-4 top-4 … sm:inset-x-6 sm:top-6`).
     let mut badges = col().items_end().gap(space::S2);
     if card.supports_hdr {
-        badges = badges.child(card_badge(
+        badges = badges.child(badge(
             BadgeVariant::Warning,
-            "HDR",
-            space::S2,
-            space::S1,
             None,
+            "HDR",
+            (space::S2, space::S1),
         ));
     }
     if let Some((kind, progress)) = pull {
-        badges = badges.child(card_badge(
-            BadgeVariant::Warning,
+        badges = badges.child(badge(
+            BadgeVariant::WarningOverlay,
+            Some(Mark::Dot(c.warning_text)),
             format!("{} {progress}%", kind.progress_label()),
-            space::S3,
-            space::S1_5,
-            Some(c.warning_text),
+            STATUS_BADGE,
         ));
     } else if unavailable {
-        badges = badges.child(card_badge(
+        badges = badges.child(badge(
             BadgeVariant::Overlay,
-            "Not installed",
-            space::S3,
-            space::S1_5,
             None,
+            "Not installed",
+            STATUS_BADGE,
         ));
     }
     if playing {
-        badges = badges.child(card_badge(
+        badges = badges.child(badge(
             BadgeVariant::Overlay,
+            Some(Mark::Dot(c.success)),
             "Playing",
-            space::S3,
-            space::S1_5,
-            Some(c.success),
+            STATUS_BADGE,
         ));
     }
 
@@ -730,7 +722,7 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .gap(space::S3)
         .child(if show_runner {
             text(card.runner.clone())
-                .font(BADGE)
+                .font(type_::BADGE)
                 .text_case(rune::TextCase::Uppercase)
                 .color(c.muted_foreground)
                 .truncate()
@@ -793,7 +785,7 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
             .child(icon(Icon::Cube, 96.0, c.muted_foreground))
             .child(
                 text(card.title.clone())
-                    .font(FALLBACK_TITLE)
+                    .font(type_::APP_CARD_TITLE)
                     // Dioxus inherits the card text colour: muted, `card-foreground` on focus.
                     .color(if focused {
                         c.card_foreground
@@ -803,57 +795,6 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
                     .align(rune::Align::Center)
                     .wrap(),
             ),
-    )
-}
-
-/// A Dioxus `Badge`: Dioxus `rounded-full border px-3 py-1 text-sm font-semibold uppercase
-/// tracking-wider`, variant colours, and the `StatusBadge`/`PullBadge` overrides (px/py, dot).
-fn card_badge(
-    variant: BadgeVariant,
-    label: impl Into<String>,
-    px: f32,
-    py: f32,
-    dot: Option<rune::Color>,
-) -> El {
-    let c = palette();
-    // `PullBadge` is `Badge Warning` with `bg-black/55`: the warning border/ink over the dark veil.
-    // `HDR` (also Warning, no dot) keeps the amber tint.
-    let pull_warning = variant == BadgeVariant::Warning && dot.is_some();
-    let (mut fill, border, ink) = match variant {
-        BadgeVariant::Neutral => (rune::Color::TRANSPARENT, c.border, c.muted_foreground),
-        BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
-        BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
-        // StatusBadge: `bg-black/55`, transparent border.
-        BadgeVariant::Overlay => (
-            c.overlay_badge,
-            rune::Color::TRANSPARENT,
-            c.muted_foreground,
-        ),
-    };
-    if pull_warning {
-        fill = c.overlay_badge;
-    }
-    let mut pill = row()
-        .h_fit()
-        .items_center()
-        .gap(space::S2)
-        .px(px)
-        .py(py)
-        .radius(radius::FULL)
-        .fill(fill)
-        .a11y_hidden();
-    if border.a > 0.0 {
-        pill = pill.border(1.0, border);
-    }
-    if let Some(dot) = dot {
-        pill = pill.child(el().size(8.0, 8.0).radius(radius::FULL).fill(dot));
-    }
-    pill.child(
-        text(label)
-            .font(BADGE)
-            .text_case(rune::TextCase::Uppercase)
-            .color(ink)
-            .truncate(),
     )
 }
 
@@ -869,7 +810,7 @@ fn caption(card: &AppCardData, focused: bool) -> El {
             text(card.title.clone())
                 .w_full()
                 .truncate()
-                .font(CAPTION)
+                .font(type_::APP_CARD_LABEL_SM)
                 .color(c.card_foreground)
                 // Dioxus `opacity-0 group-focus-visible:opacity-100`: only the focused card's
                 // caption is shown, but its row is always reserved so the grid never shifts.

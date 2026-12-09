@@ -640,58 +640,6 @@ impl UiZoom {
     }
 }
 
-fn card_grid_metrics(window_width: f32) -> (f32, f32, f32) {
-    // Dioxus `CardGrid`: `gap-4 p-2`, `sm:gap-6 sm:p-4`, `md:gap-8 md:p-5` and the track
-    // bounds `minmax(min(100%,14rem),18rem)` → `sm:minmax(18rem,22rem)`.
-    if bp::md(window_width) {
-        (32.0, 288.0, 352.0)
-    } else if bp::sm(window_width) {
-        (24.0, 288.0, 352.0)
-    } else {
-        (16.0, 224.0, 288.0)
-    }
-}
-
-/// The layout width for one wrapped card-grid track (Dioxus's
-/// `repeat(auto-fit, minmax(min(100%, 14rem), 18rem))` / `sm:minmax(18rem, 22rem)`).
-///
-/// `window_width` picks the responsive ramp; `content_width` is the width the grid actually has
-/// to lay out in, after the screen's gutters and the grid's own padding. Pass the real content
-/// width: sizing from the window overflows any screen that reserves side padding. Both the
-/// profiles and apps grids use this with their own gutters, so the columns never disagree with
-/// the row they sit in.
-///
-/// The result is floored: fractional track widths sum past the available row by a rounding
-/// epsilon and drop a whole column at some sizes (800 pt did).
-///
-/// Note: CSS `auto-fit` collapses empty tracks, so a grid with *fewer items than columns* ends
-/// up at `max_w` (352) wider than this returns. Pass the real item count with
-/// [`card_width_for`] when the screen knows it.
-#[allow(dead_code)]
-pub fn card_width(window_width: f32, content_width: f32, columns: usize) -> f32 {
-    card_width_for(window_width, content_width, columns, columns)
-}
-
-/// [`card_width`] with the number of cards that will actually be laid out, so `auto-fit` can
-/// collapse the empty tracks Dioxus leaves out.
-pub fn card_width_for(window_width: f32, content_width: f32, columns: usize, items: usize) -> f32 {
-    let columns = columns.max(1);
-    let items = items.max(1);
-    let (gap, min_w, max_w) = card_grid_metrics(window_width);
-    let avail = content_width.max(80.0);
-    // CSS auto-repeats `minmax(min, max)` by the repeat's **max** track size when that size is
-    // definite (`treating each track as its max track sizing function if that is definite`), so
-    // `minmax(288px, 352px)` fits four tracks — not five — in 1752 pt at 1920.
-    let fit = ((avail + gap) / (max_w + gap)).floor().max(1.0);
-    // Then auto-fit collapses the tracks no item occupies; the occupied tracks share the row's
-    // free space up to `max_w`, and the leftover is centred by `justify-content: center`.
-    let n = fit.min(columns as f32).min(items as f32);
-    ((avail - gap * (n - 1.0)) / n)
-        .min(max_w)
-        .max(min_w)
-        .floor()
-}
-
 /// Set the app's global defaults on every view run: the UI scale ([`ui_scale`] through
 /// Rune's page zoom), text colour, the focus ring and Enter activation for focused controls.
 /// The pointer cursors belong to the input mode and are set by [`crate::input::pointer_cursor`].
@@ -869,19 +817,6 @@ mod tests {
         assert_eq!(radius::R2XL, 14.4);
         assert_eq!(radius::R3XL, 17.6);
         assert_eq!(radius::R4XL, 20.8);
-    }
-
-    #[test]
-    fn card_width_collapses_empty_autofit_tracks() {
-        // 1920: the 1752 pt grid content fits four 22 rem tracks, so every card reaches the cap
-        // and a fifth card wraps instead of squeezing the row.
-        assert_eq!(card_width_for(1920.0, 1752.0, 5, 4), 352.0);
-        assert_eq!(card_width_for(1920.0, 1752.0, 5, 5), 352.0);
-        // 1280 uses `sm:gap-6`; below `sm:` the tracks are the 14–18 rem ramp.
-        assert!(card_width_for(1280.0, 1120.0, 5, 5) > 224.0);
-        assert!(card_width_for(800.0, 712.0, 5, 3) <= 288.0);
-        // auto-fit still collapses to `max_w` when fewer items occupy the row.
-        assert_eq!(card_width_for(1920.0, 1752.0, 5, 2), 352.0);
     }
 
     #[test]

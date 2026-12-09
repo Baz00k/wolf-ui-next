@@ -19,7 +19,7 @@
 //!
 //! Scenes prove every state; see `crate::dev::scenes::profiles` for the `profiles*` rows.
 
-use rune::{Cx, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 use wolf_api::lobbies::Lobby;
 use wolf_api::types::Profile;
 
@@ -27,11 +27,13 @@ use crate::dialogs::Dialog;
 use crate::domain::Loadable;
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
+use crate::ui::badge::{COMPACT, Mark};
+use crate::ui::card_grid::CardGrid;
 use crate::ui::icon::{Icon, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{
-    BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge_with_icon,
-    card_trigger, pulse, skeleton_still, status_alert,
+    BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger,
+    pulse, skeleton_still, status_alert,
 };
 
 /// Per-screen state owned by this view.
@@ -54,9 +56,6 @@ const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.
 
 /// Focus key of the error-state retry button.
 pub(crate) const RETRY_KEY: &str = "profiles/retry";
-
-/// `text-4xl font-bold tracking-tight`: names are read from a couch.
-const NAME: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
 
 pub(crate) fn profile_key(id: &str) -> String {
     format!("profiles/card/{id}")
@@ -85,23 +84,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         space::S6
     };
-    let (gap, grid_pad) = grid_metrics(window_width);
+    let grid = CardGrid::at(window_width);
     // CSS Grid sizes its auto-repeat tracks from the grid container's *content* box: the window
     // minus the section's page padding (`px-6 sm:px-16`), clamped by `CardGrid`'s inline
     // `max-width: min(100%, 22rem * 5 + 2rem * 4)`, then minus its own padding
     // (`p-2 sm:p-4 md:p-5`). The scroll viewport hides its scrollbar, so no gutter is reserved.
     let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
-    let grid_width = (grid_box - 2.0 * grid_pad).max(160.0);
+    let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
     let body = match &s.domain.profiles {
-        Loadable::Ready(_) => ready_body(
-            s,
-            window_width,
-            min_height,
-            page_pad,
-            gap,
-            grid_pad,
-            grid_width,
-        ),
+        Loadable::Ready(_) => ready_body(s, window_width, min_height, page_pad, grid, grid_width),
         Loadable::Failed(message) => alert_body(error_alert(
             Some("Profiles unavailable".to_owned()),
             message.clone(),
@@ -109,14 +100,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )),
         // `NotLoaded` is the first frame before services start: the same skeleton state as a
         // loading fetch, exactly like Dioxus's `None` resource arm.
-        Loadable::NotLoaded | Loadable::Loading => loading_body(
-            window_width,
-            min_height,
-            page_pad,
-            gap,
-            grid_pad,
-            grid_width,
-        ),
+        Loadable::NotLoaded | Loadable::Loading => {
+            loading_body(window_width, min_height, page_pad, grid, grid_width)
+        }
     };
 
     col()
@@ -134,19 +120,11 @@ fn ready_body(
     window_width: f32,
     min_height: f32,
     page_pad: f32,
-    gap: f32,
-    grid_pad: f32,
+    grid: CardGrid,
     grid_width: f32,
 ) -> El {
     let Some(data) = s.domain.profiles.ready() else {
-        return loading_body(
-            window_width,
-            min_height,
-            page_pad,
-            gap,
-            grid_pad,
-            grid_width,
-        );
+        return loading_body(window_width, min_height, page_pad, grid, grid_width);
     };
     if !data.response.success {
         // Dioxus `ProfilesContent`: a 200 with `success: false` is still an error, no retry.
@@ -196,7 +174,7 @@ fn ready_body(
                 // arrive after the shell's first layout, so the shell could only have focused
                 // header chrome (or Retry). Dioxus autofocuses the first card when it mounts.
                 .on_layout_tx(grid_ready)
-                .child(persona_grid(window_width, grid_width, gap, grid_pad, cards)),
+                .child(persona_grid(grid_width, grid, cards)),
         )
 }
 
@@ -204,12 +182,11 @@ fn loading_body(
     window_width: f32,
     min_height: f32,
     page_pad: f32,
-    gap: f32,
-    grid_pad: f32,
+    grid: CardGrid,
     grid_width: f32,
 ) -> El {
-    let skeletons = (0..grid_capacity(window_width, grid_width, gap))
-        .map(|index| skeleton_card(index, window_width));
+    let skeletons =
+        (0..grid.capacity(grid_width, COLUMNS)).map(|index| skeleton_card(index, window_width));
     col()
         .key("profiles-body")
         .w_full()
@@ -225,26 +202,8 @@ fn loading_body(
                 .justify_center()
                 .px(page_pad)
                 .py(space::S10)
-                .child(persona_grid(
-                    window_width,
-                    grid_width,
-                    gap,
-                    grid_pad,
-                    skeletons,
-                )),
+                .child(persona_grid(grid_width, grid, skeletons)),
         )
-}
-
-/// Dioxus `CardGrid` gap and padding at this width: `gap-4 p-2`, `sm:gap-6 sm:p-4`,
-/// `md:gap-8 md:p-5` (the `sm`/`md` breakpoints are 1280 and 1536).
-fn grid_metrics(window_width: f32) -> (f32, f32) {
-    if window_width >= 1536.0 {
-        (space::S8, space::S5)
-    } else if window_width >= 1280.0 {
-        (space::S6, space::S4)
-    } else {
-        (space::S4, space::S2)
-    }
 }
 
 /// The persona card grid, centered and wrapping exactly like the Dioxus `CardGrid`.
@@ -260,20 +219,14 @@ fn grid_metrics(window_width: f32) -> (f32, f32) {
 /// a short last row is left-aligned inside that block: the fifth card sits under the first card
 /// (x=208), it is not centered under the row. Building explicit rows around one centered block
 /// reproduces both behaviours; `flex-wrap` would center each row independently.
-fn persona_grid(
-    window_width: f32,
-    grid_width: f32,
-    gap: f32,
-    grid_pad: f32,
-    cards: impl IntoIterator<Item = El>,
-) -> El {
+fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item = El>) -> El {
     let cards: Vec<El> = cards.into_iter().collect();
     // The track count comes from the available width; the block width comes from the tracks
     // cards actually occupy (`auto-fit` collapses the rest).
-    let columns = grid_capacity(window_width, grid_width, gap);
+    let columns = grid.capacity(grid_width, COLUMNS);
     let occupied = cards.len().clamp(1, columns);
-    let column = track_width(window_width, grid_width, occupied, gap);
-    let block_width = column * occupied as f32 + gap * occupied.saturating_sub(1) as f32;
+    let column = grid.track_width(grid_width, occupied);
+    let block_width = grid.span(column, occupied);
 
     let mut rows: Vec<El> = Vec::new();
     let mut current: Vec<El> = Vec::new();
@@ -285,18 +238,18 @@ fn persona_grid(
                 .child(card),
         );
         if current.len() == columns {
-            rows.push(row().gap(gap).children(std::mem::take(&mut current)));
+            rows.push(row().gap(grid.gap).children(std::mem::take(&mut current)));
         }
     }
     if !current.is_empty() {
-        rows.push(row().gap(gap).children(current));
+        rows.push(row().gap(grid.gap).children(current));
     }
 
     col()
         .key("card-grid")
         .w_full()
         .items_center()
-        .padding(grid_pad)
+        .padding(grid.pad)
         // A lobby (or profile) landing later adds cards and grows this grid, while the wrapper
         // above keeps its min-height and does not re-report. Refresh the focus snapshot here so
         // the new card is a target for the next arrow press.
@@ -305,45 +258,10 @@ fn persona_grid(
             col()
                 .key("card-grid-tracks")
                 .w(block_width)
-                .gap(gap)
+                .gap(grid.gap)
                 .items_start()
                 .children(rows),
         )
-}
-
-/// `minmax()` bounds for one card track: `minmax(min(100%, 14rem), 18rem)` below `sm:` and
-/// `minmax(18rem, 22rem)` at `sm:` and up (the body rem stays 16 pt at every resolution).
-fn track_bounds(window_width: f32) -> (f32, f32) {
-    if crate::theme::bp::sm(window_width) {
-        (288.0, 352.0)
-    } else {
-        (224.0, 288.0)
-    }
-}
-
-/// Width of one occupied `auto-fit` track at this window width and card count.
-///
-/// CSS first gives the grid [`grid_capacity`] tracks, collapses the empty ones, then shares the
-/// row's free space equally across the occupied tracks up to the track maximum. The result is
-/// floored so competing fractional tracks cannot overflow the row.
-fn track_width(window_width: f32, content_width: f32, occupied: usize, gap: f32) -> f32 {
-    let (min_w, max_w) = track_bounds(window_width);
-    let avail = content_width.max(80.0);
-    let n = occupied.max(1) as f32;
-    ((avail - gap * (n - 1.0)) / n).clamp(min_w, max_w).floor()
-}
-
-/// How many card tracks Dioxus's `repeat(auto-fit, minmax( … ))` creates at this width.
-///
-/// Per CSS Grid's auto-repetition rule, the count treats each repeated track as its **maximum**
-/// track sizing function when that function is definite:
-/// `floor((content + gap) / (max_track + gap))`, not the min track size. `minmax(288px, 352px)`
-/// therefore fits four tracks in 1752 pt (not five), which is what WebKitGTK renders. The loading
-/// skeleton renders this many placeholder cards, so a full row reserves the loaded row's tracks.
-fn grid_capacity(window_width: f32, content_width: f32, gap: f32) -> usize {
-    let (_, max_w) = track_bounds(window_width);
-    let avail = content_width.max(80.0);
-    (((avail + gap) / (max_w + gap)).floor().max(1.0) as usize).min(COLUMNS)
 }
 
 /// Center an alert in the body area (`grid place-items-center` in Dioxus).
@@ -410,7 +328,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
             .w_full()
             .truncate()
             .align(rune::Align::Center)
-            .font(NAME)
+            .font(type_::PERSONA_NAME)
             .color(c.card_foreground),
     ));
     if pin {
@@ -461,19 +379,20 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
             .w_full()
             .truncate()
             .align(rune::Align::Center)
-            .font(NAME)
+            .font(type_::PERSONA_NAME)
             .color(c.card_foreground),
     ));
     content = content.child(
         el().key("players-badge")
             .pin(Some(space::S5), Some(space::S5), None, None)
-            .child(badge_with_icon(
+            .child(badge(
                 BadgeVariant::Success,
-                Some(Icon::UserGroup),
+                Some(Mark::Icon(Icon::UserGroup)),
                 format!(
                     "{connected} player{}",
                     if connected == 1 { "" } else { "s" }
                 ),
+                COMPACT,
             )),
     );
     if pin {
@@ -505,25 +424,12 @@ fn person_avatar() -> El {
 
 /// The Dioxus PIN badge: the neutral pill plus the `HiLockClosed` mark before the label.
 fn pin_badge() -> El {
-    let c = palette();
-    el().h_fit()
-        .center()
-        .gap(space::S1_5)
-        .px(space::S3)
-        .py(space::S1)
-        .radius(radius::FULL)
-        .fill(c.background.alpha(0.5))
-        .border(1.0, c.border)
-        .a11y_hidden()
-        .child(icon(Icon::LockClosed, 14.0, c.muted_foreground))
-        .child(
-            text("PIN")
-                .key("label")
-                .font(type_::BADGE)
-                .color(c.muted_foreground)
-                .text_case(rune::TextCase::Uppercase)
-                .truncate(),
-        )
+    badge(
+        BadgeVariant::Neutral,
+        Some(Mark::Icon(Icon::LockClosed)),
+        "PIN",
+        COMPACT,
+    )
 }
 
 /// Dioxus `lobby_name`: the creator's name in the possessive, else the lobby's own name.

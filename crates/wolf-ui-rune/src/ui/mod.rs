@@ -15,6 +15,7 @@
 pub mod badge;
 pub mod button;
 pub mod card;
+pub mod card_grid;
 pub mod dialog;
 pub mod focusable;
 pub mod icon;
@@ -26,7 +27,7 @@ pub mod status_alert;
 pub mod toast;
 
 #[allow(unused_imports)]
-pub use badge::{BadgeVariant, badge_with_icon};
+pub use badge::{BadgeVariant, badge};
 #[allow(unused_imports)]
 pub use button::{Button, ButtonSize, ButtonVariant};
 #[allow(unused_imports)]

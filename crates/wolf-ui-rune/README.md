@@ -51,12 +51,12 @@ Register a scene in `src/dev/scenes/` for every screen/state you build (dev buil
 Read the module doc comments for details; the main entry points:
 
 - **Theme** `src/theme.rs`: `theme::palette()`, `theme::type_::*`, `theme::radius::*`, `theme::space::*`,
-  `theme::motion::*`, `theme::bp::at(width, ..)` (per-breakpoint sizes), `theme::card_width(window_width, content_width, columns)`
+  `theme::motion::*`, `theme::bp::at(width, ..)` (per-breakpoint sizes), `ui::card_grid::CardGrid`
   (both card grids use it; pass the width the grid lays out in, not the window). Never hard-code
   colours.
-- **Primitives** `src/ui/`: `Button::new(..)`, `ui::card*`, `ui::card_trigger*`,
+- **Primitives** `src/ui/`: `Button::new(..)`, `ui::card`, `ui::card_trigger`,
   `ui::badge`, `ui::dialog*` (Rune modal, traps focus, Escape closes), `ui::numpad`,
-  `ui::progress*`, `ui::spinner`, `ui::skeleton*`, `ui::status_alert`, toasts via `s.toasts.push(tx, ..)`
+  `ui::progress`, `ui::spinner`, `ui::skeleton_still`, `ui::status_alert`, toasts via `s.toasts.push(tx, ..)`
   (the push asks for its entrance, so async results animate too).
   Gotcha: `.clip_rounded(..)` on a focusable element clips its own focus ring — clip an inner child instead.
 - **Focus** `src/focus.rs`: geometric neighbour search over every focusable `key`. Give every

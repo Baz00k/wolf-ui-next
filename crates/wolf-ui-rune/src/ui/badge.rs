@@ -13,6 +13,9 @@ pub enum BadgeVariant {
     Warning,
     /// Over a poster image: a dark veil without a border.
     Overlay,
+    /// Warning ink and border over the poster veil: Dioxus's `PullBadge`
+    /// (`Badge Warning` with `bg-black/55`).
+    WarningOverlay,
 }
 
 impl BadgeVariant {
@@ -22,43 +25,56 @@ impl BadgeVariant {
             BadgeVariant::Neutral => (c.background_half, c.border, c.muted_foreground),
             BadgeVariant::Success => (c.success_soft, c.success.alpha(0.3), c.success_text),
             // Dioxus `border-yellow-400/30 bg-yellow-400/10 text-yellow-300`.
-            BadgeVariant::Warning => (c.warning.alpha(0.1), c.warning.alpha(0.3), c.warning_text),
+            BadgeVariant::Warning => (c.warning_soft, c.warning.alpha(0.3), c.warning_text),
             // Dioxus `border-transparent bg-black/55 text-muted-foreground backdrop-blur-sm`.
             BadgeVariant::Overlay => (
                 c.overlay_badge,
                 rune::Color::TRANSPARENT,
                 c.muted_foreground,
             ),
+            BadgeVariant::WarningOverlay => (c.overlay_badge, c.warning.alpha(0.3), c.warning_text),
         }
     }
 }
 
-/// A non-interactive pill. Not focusable: badges never take gamepad focus.
-#[cfg(any(test, feature = "dev-scenes"))]
-pub fn badge(variant: BadgeVariant, label: impl Into<String>) -> El {
-    badge_with_icon(variant, None, label)
+/// What a badge draws before its label.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    /// A 14 pt icon in the badge's ink (`h-3.5 w-3.5`, `gap-1.5`), as a `currentColor` Heroicon
+    /// does in Dioxus.
+    Icon(Icon),
+    /// An 8 pt status dot (`h-2 w-2 rounded-full`, `gap-2`).
+    Dot(rune::Color),
 }
 
-/// [`badge`] with an optional leading mark, like Dioxus's `Badge` children: `gap-1.5`, the icon
-/// at `h-3.5 w-3.5` (14 pt), and both centred on the text line. The mark takes the badge's ink,
-/// as a `currentColor` Heroicon does in Dioxus.
-pub fn badge_with_icon(
+/// Dioxus `Badge` padding, `px-3 py-1`. The app card's status pills are larger.
+pub const COMPACT: (f32, f32) = (space::S3, space::S1);
+
+/// A non-interactive uppercase pill. Not focusable: badges never take gamepad focus.
+/// `padding` is `(x, y)`; `mark` and the label are centred on the text line.
+pub fn badge(
     variant: BadgeVariant,
-    leading: Option<Icon>,
+    mark: Option<Mark>,
     label: impl Into<String>,
+    padding: (f32, f32),
 ) -> El {
     let (fill, border, ink) = variant.colors();
     let mut pill = el()
         .h_fit()
         .center()
-        .gap(space::S1_5)
-        .px(space::S3)
-        .py(space::S1)
+        .px(padding.0)
+        .py(padding.1)
         .radius(radius::FULL)
         .fill(fill)
         .a11y_hidden();
-    if let Some(leading) = leading {
-        pill = pill.child(icon(leading, 14.0, ink));
+    match mark {
+        Some(Mark::Icon(glyph)) => pill = pill.gap(space::S1_5).child(icon(glyph, 14.0, ink)),
+        Some(Mark::Dot(color)) => {
+            pill = pill
+                .gap(space::S2)
+                .child(el().size(8.0, 8.0).radius(radius::FULL).fill(color));
+        }
+        None => {}
     }
     pill = pill.child(
         text(label)
@@ -82,7 +98,7 @@ mod tests {
     fn badge_is_not_focusable() {
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             el().size(200.0, 40.0)
-                .child(badge(BadgeVariant::Success, "Ready"))
+                .child(badge(BadgeVariant::Success, None, "Ready", COMPACT))
         }
         let mut rt = rune::Runtime::new((), view, (220.0, 60.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
@@ -93,10 +109,11 @@ mod tests {
     fn a_badge_can_lead_with_an_icon_like_dioxus() {
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             el().size(400.0, 100.0)
-                .child(el().key("players-badge").child(badge_with_icon(
+                .child(el().key("players-badge").child(badge(
                     BadgeVariant::Success,
-                    Some(Icon::UserGroup),
+                    Some(Mark::Icon(Icon::UserGroup)),
                     "3 players",
+                    COMPACT,
                 )))
         }
         let mut rt = rune::Runtime::new((), view, (420.0, 120.0), rune::Env::new(true, 1.0));
@@ -160,7 +177,8 @@ mod tests {
         ];
         for (variant, fill, border, ink) in cases {
             fn view(variant: &BadgeVariant, _: &mut rune::Cx<BadgeVariant>) -> El {
-                el().size(400.0, 100.0).child(badge(*variant, "Ready"))
+                el().size(400.0, 100.0)
+                    .child(badge(*variant, None, "Ready", COMPACT))
             }
             let mut rt =
                 rune::Runtime::new(variant, view, (420.0, 120.0), rune::Env::new(true, 1.0));
