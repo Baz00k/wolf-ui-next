@@ -7,13 +7,14 @@ use crate::state::{Screen, State};
 
 use super::{NavDirection, activate_focused, demo_view, focus_key, on_screen_changed};
 
+/// The demo inside the production root's input tracker, so pointer presses and hover reach focus
+/// the way they do in the app.
+fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
+    crate::input::track_root(demo_view(s, cx))
+}
+
 fn runtime() -> Runtime<State> {
-    let mut rt = Runtime::new(
-        State::default(),
-        demo_view,
-        (1000.0, 620.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(State::default(), view, (1000.0, 620.0), Env::new(true, 1.0));
     settle(&mut rt);
     rt
 }

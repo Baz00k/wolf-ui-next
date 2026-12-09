@@ -460,21 +460,32 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() || p.pressing {
         return;
     }
-    focus_under(s, tx, p.window_x, p.window_y);
+    focus_under(s, tx, p.window_x, p.window_y, Under::Hover);
 }
 
-/// A mouse press on a control: Rune focuses it on press but hides the ring (a pointer press is
-/// not `:focus-visible`), so the control under the mouse lost the look hovering had just given
-/// it. Show the same focus as hover does. Touch keeps Rune's rule (no ring after a tap).
-pub fn press_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
-    if p.touch() || tx.touch_tap() {
-        return;
-    }
-    focus_under(s, tx, p.window_x, p.window_y);
+/// A pointer or touch press anywhere (the root and every dialog panel forward theirs here): the
+/// control under it becomes the shared focus, so the next arrow press resumes from the card the
+/// user clicked or tapped and the views style it, like `document.activeElement` in the browser.
+///
+/// Rune focuses a control on press by itself, but a mouse press hides the ring (a pointer press
+/// is not `:focus-visible`), so the control under the mouse would lose the look hovering had just
+/// given it: a mouse press lands the same focus hover does. A tap keeps Rune's rule (no ring
+/// after a tap) and is only mirrored.
+pub fn pointer_pressed(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
+    let touch = p.touch() || tx.touch_tap();
+    focus_under(s, tx, p.window_x, p.window_y, Under::Press { touch });
 }
 
-/// Pick the control under window point (`x`, `y`) and give it the focus (with its ring).
-fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32) {
+/// Why [`focus_under`] is picking the control under the pointer.
+#[derive(Clone, Copy)]
+enum Under {
+    Hover,
+    Press { touch: bool },
+}
+
+/// Pick the control under window point (`x`, `y`) and give it the focus: with its ring for the
+/// mouse, mirrored only for a tap.
+fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Under) {
     // Controls not built on `ui::interactive` are recognised from the snapshot. Reads run in the
     // order they are asked, so this one is stored before the pick below resolves.
     if !s.focus.snapped {
@@ -519,7 +530,23 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32) {
                     key
                 }
             };
-            hover_land(s, tx, key, shown.as_deref());
+            match why {
+                Under::Hover => hover_land(s, tx, key, shown.as_deref()),
+                Under::Press { touch: true } => {
+                    s.focus.current = Some(key);
+                    s.focus.clear_pending();
+                }
+                // A press always lands, even on a control this module asked for a moment ago:
+                // Rune's own press focus would otherwise drop that ask's ring.
+                Under::Press { touch: false } => {
+                    if shown.as_deref() == Some(key.as_str()) {
+                        s.focus.current = Some(key);
+                        s.focus.clear_pending();
+                    } else {
+                        land_at(s, tx, key, false);
+                    }
+                }
+            }
         },
     );
 }
@@ -536,21 +563,6 @@ fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
     if shown != Some(key.as_str()) && !asked {
         land_at(s, tx, key, false);
     }
-}
-
-/// The innermost focusable whose rect holds the point (tree order, so the last hit wins).
-fn hit(items: &[FocusItem], x: f32, y: f32, allow_inert: bool) -> Option<&str> {
-    items
-        .iter()
-        .rev()
-        .find(|item| {
-            if item.inert && !allow_inert {
-                return false;
-            }
-            let [rx, ry, rw, rh] = item.rect;
-            x >= rx && x < rx + rw && y >= ry && y < ry + rh
-        })
-        .map(|item| item.key.as_str())
 }
 
 /// Call after changing `State::screen`: restores remembered focus or focuses the screen's default.
@@ -730,38 +742,6 @@ pub fn refresh_snapshot(tx: &mut Tx) {
 /// refreshing lazily and coming back empty.
 pub fn refresh_on_layout(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
     refresh(s, tx);
-}
-
-/// `El::on_any_press` observer for a screen root: a click or tap on a focusable makes it the
-/// focus origin for the next arrow press, and the styled one. Rune focuses a control on pointer
-/// press by itself; this only mirrors that into [`FocusState::current`], from the snapshot (the
-/// press runs before focus lands, so reading the frame here would still show the old focus).
-pub fn refresh_on_press(
-    s: &mut State,
-    _button: rune::PointerButton,
-    p: rune::PointerEvent,
-    tx: &mut Tx,
-) {
-    let allow_inert = !modal_open(s);
-    if let Some(key) = hit(&s.focus.items, p.window_x, p.window_y, allow_inert) {
-        s.focus.current = Some(key.to_owned());
-        s.focus.clear_pending();
-        return;
-    }
-    // The very first press of a screen can arrive before any snapshot exists (nothing has asked
-    // for one yet). Mirror it after this change's layout, once, instead of dropping it.
-    if s.focus.snapped {
-        return;
-    }
-    let (x, y) = (p.window_x, p.window_y);
-    read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
-        s.focus.store(&s.screen, elements, tx.t());
-        let allow_inert = !modal_open(s);
-        if let Some(key) = hit(&s.focus.items, x, y, allow_inert).map(str::to_owned) {
-            s.focus.current = Some(key);
-            s.focus.clear_pending();
-        }
-    });
 }
 
 fn land(s: &mut State, tx: &mut Tx, key: String) {
@@ -1306,7 +1286,6 @@ pub fn demo_view(s: &State, _cx: &mut Cx<State>) -> El {
         .gap(12.0)
         .fill(BG)
         .on_key(demo_key)
-        .on_any_press(refresh_on_press)
         .on_layout_tx(demo_boot)
         .child(header)
         .child(scroll)

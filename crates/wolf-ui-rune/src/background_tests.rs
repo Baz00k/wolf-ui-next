@@ -20,7 +20,7 @@ thread_local! {
 
 fn counting_view(s: &State, cx: &mut Cx<State>) -> El {
     VIEWS.with(|views| views.set(views.get() + 1));
-    crate::screens::view(s, cx)
+    crate::root_view(s, cx)
 }
 
 fn views() -> usize {

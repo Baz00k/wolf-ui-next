@@ -36,7 +36,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(rune::Color::BLACK)
-        .on_any_press(crate::focus::refresh_on_press)
         .child(crate::shell::frame(s, body, cx, overlays));
     let root = crate::input::pointer_cursor(s, cx, root);
 

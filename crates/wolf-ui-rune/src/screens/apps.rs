@@ -186,7 +186,6 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             // arrow press must resolve from this layout, not a snapshot refreshed mid-press.
             crate::focus::refresh_on_layout(s, rect, tx);
         })
-        .on_any_press(crate::focus::refresh_on_press)
         .child(body)
 }
 
@@ -1186,7 +1185,7 @@ mod tests {
         // These states only need rendering (no controller routing), so a plain Runtime is enough.
         let mut rt = Runtime::new(
             state,
-            crate::screens::view,
+            crate::root_view,
             (1280.0, 720.0),
             Env::new(true, 1.0),
         );
@@ -1199,7 +1198,7 @@ mod tests {
             "apps-test",
             (1280.0, 720.0),
             scene_state,
-            crate::screens::view,
+            crate::root_view,
         ))
         .on_key_capture(crate::input::on_key_capture);
         let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
@@ -1215,7 +1214,7 @@ mod tests {
                 "apps-poll-test",
                 (1280.0, 720.0),
                 scene_state,
-                crate::screens::view,
+                crate::root_view,
             )
         };
         let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
@@ -1281,12 +1280,7 @@ mod tests {
         let mut s = State::default();
         s.images.fixtures = true;
         scene(&mut s);
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (width, height),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (width, height), Env::new(true, 1.0));
         settle(&mut rt);
         rt
     }
@@ -1572,12 +1566,7 @@ mod tests {
             .profile_apps
             .insert(fixtures::STRESS_PROFILE_ID.to_owned(), Loadable::Loading);
         s.domain.pulls = crate::domain::ImagePullsState::default();
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         let mut data = fixtures::apps_data(fixtures::STRESS_PROFILE_ID);
         data.apps.truncate(8);
@@ -1797,12 +1786,7 @@ mod tests {
         s.domain
             .profile_apps
             .insert(profile_id.to_owned(), crate::domain::Loadable::Loading);
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(rt.animating, "the skeleton pulses while loading");
         assert!(rt.frame(1.0), "a pulsing skeleton draws a frame");

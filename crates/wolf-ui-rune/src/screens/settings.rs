@@ -510,14 +510,9 @@ mod tests {
 
     /// The real app wiring (key capture → input → focus), sized like a 1080p TV.
     fn app_runtime(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
-        let app = App::new(AppSpec::new(
-            "settings-test",
-            size,
-            init,
-            crate::screens::view,
-        ))
-        .on_key_capture(crate::input::on_key_capture)
-        .on_key_up_capture(crate::input::on_key_up_capture);
+        let app = App::new(AppSpec::new("settings-test", size, init, crate::root_view))
+            .on_key_capture(crate::input::on_key_capture)
+            .on_key_up_capture(crate::input::on_key_up_capture);
         let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
         settle(&mut rt);
         rt
@@ -720,7 +715,7 @@ mod tests {
                 s.screen = Screen::Settings;
                 s
             },
-            crate::screens::view,
+            crate::root_view,
         );
         let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
         let handle = app.handle();
@@ -812,12 +807,7 @@ mod tests {
     fn a_saved_value_this_session_is_not_using_says_when_it_applies() {
         let mut s = State::default();
         scene_changed(&mut s);
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         let notes = rt
             .elements()
@@ -1265,7 +1255,7 @@ mod tests {
                 s.screen = Screen::Settings;
                 s
             },
-            crate::screens::view,
+            crate::root_view,
         );
         let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
         let handle = app.handle();

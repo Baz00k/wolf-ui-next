@@ -303,7 +303,7 @@ mod tests {
             "footer-test",
             SIZE,
             State::default,
-            crate::screens::view,
+            crate::root_view,
         ));
         let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
         rt.update(move |s, tx| {

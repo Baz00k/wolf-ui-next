@@ -207,15 +207,11 @@ pub fn on_key_up_capture(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
 /// A pointer or touch press anywhere: mirror it into the shared focus and the input mode.
 fn pointer_pressed(
     s: &mut State,
-    button: rune::PointerButton,
+    _button: rune::PointerButton,
     point: rune::PointerEvent,
     tx: &mut Tx,
 ) {
-    // Mirror the press's focus into the shared state, like `document.activeElement` in the
-    // browser app: screens can then resume navigation from the card the user clicked or tapped
-    // without each wiring its own observer.
-    crate::focus::refresh_on_press(s, button, point, tx);
-    crate::focus::press_at(s, tx, &point);
+    crate::focus::pointer_pressed(s, tx, &point);
     let mode = if point.touch() || tx.touch_tap() {
         InputMode::Touch
     } else {

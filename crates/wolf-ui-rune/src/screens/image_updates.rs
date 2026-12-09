@@ -229,7 +229,7 @@ mod tests {
             "settings-test",
             (1280.0, 720.0),
             fixture_state,
-            crate::screens::view,
+            crate::root_view,
         );
         let app = App::new(spec);
         let handle = app.handle();
@@ -266,12 +266,7 @@ mod tests {
         let source = crate::fixtures::WOLF_UI_IMAGE;
         s.domain.pulls.start(source, PullKind::Update);
         s.domain.pulls.set_progress(source, 63);
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         assert!(
             rt.elements()
@@ -330,12 +325,7 @@ mod tests {
                     .pulls
                     .finish(crate::fixtures::WOLF_UI_IMAGE, outcome);
             }
-            let mut rt = Runtime::new(
-                s,
-                crate::screens::view,
-                (1920.0, 1080.0),
-                Env::new(true, 1.0),
-            );
+            let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
             settle(&mut rt);
             assert!(
                 texts(&rt).iter().any(|t| t == shown),
@@ -351,7 +341,7 @@ mod tests {
     fn the_unchecked_row_draws_its_action_like_a_button() {
         let mut rt = Runtime::new(
             fixture_state(),
-            crate::screens::view,
+            crate::root_view,
             (1920.0, 1080.0),
             Env::new(true, 1.0),
         );
@@ -380,12 +370,7 @@ mod tests {
     fn loading_shows_a_placeholder_and_failure_offers_to_check_again() {
         let mut s = fixture_state();
         s.domain.wolf_ui_image.data.set_loading();
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         assert!(
             !rt.elements()

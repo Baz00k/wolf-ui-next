@@ -823,7 +823,7 @@ mod tests {
         // only land on the header's End session button. When the fetch lands, the first profile
         // card must take focus (Dioxus autofocuses it on mount).
         fn app_view(s: &State, cx: &mut Cx<State>) -> El {
-            crate::screens::view(s, cx)
+            crate::root_view(s, cx)
         }
 
         let mut rt = Runtime::new(

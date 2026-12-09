@@ -26,7 +26,7 @@ fn live_wolf_refreshes_the_apps_screen_on_the_timer() {
             "live-poll",
             (1280.0, 720.0),
             crate::state::State::default,
-            crate::screens::view,
+            crate::root_view,
         )
     };
     let app = App::new(spec);
