@@ -1,15 +1,12 @@
-//! Profile apps library: the card grid a Moonlight session lands on. OWNER: apps agent.
-//!
-//! Port of `crates/wolf-ui/src/views/profiles/apps.rs`,
-//! `components/profile_apps.rs` and `components/app_card.rs` without Dioxus.
+//! Profile apps library: the card grid a Moonlight session lands on.
 //!
 //! # The shell contract
 //!
-//! The Dioxus `AppsHeader` is the page's only top bar: Back, "Applications", the Available / A-Z
-//! filter and the End session control. The body below it has no heading of its own. This screen
-//! follows the same split: `shell::header` draws the title and this module contributes the filter
-//! ([`filter_control`]); [`view`] draws only the grid and its loading / error / empty states.
-//! That keeps "Applications" on screen once and gives the grid the whole body height.
+//! The shell header is the page's only top bar: Back, "Applications", the Available / A-Z
+//! filter and the End session control. The body below it has no heading of its own: this module
+//! contributes the filter ([`filter_control`]), and [`view`] draws only the grid and its
+//! loading / error / empty states. That keeps "Applications" on screen once and gives the grid
+//! the whole body height.
 //!
 //! The body renders:
 //!
@@ -17,10 +14,10 @@
 //! - the responsive poster grid (`images::cover` + title + status badges + pull progress),
 //! - focusable cards keyed `apps/card/<app_id>` that open `Dialog::AppActions` on press.
 //!
-//! Sizing follows the Dioxus `CardGridViewport` rules: the column is bounded, the grid lives in
-//! one vertical scroll viewport with `scroll_margin`, and every flex column between the bounded
-//! root and the viewport has `min_h(0.0)` so focus reveal (Rune's `scroll_into_view` on the
-//! nearest viewport) actually scrolls instead of growing the page.
+//! Sizing: the column is bounded, the grid lives in one vertical scroll viewport with
+//! `scroll_margin`, and every flex column between the bounded root and the viewport has
+//! `min_h(0.0)` so focus reveal (Rune's `scroll_into_view` on the nearest viewport) actually
+//! scrolls instead of growing the page.
 //!
 //! Card view models are cached per profile / filter / domain revision, so moving focus around a
 //! loaded library never rebuilds or clones the app list.
@@ -44,9 +41,8 @@ use crate::ui::icon::{Icon, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
-/// The Dioxus `APP_GRID_COLUMNS`: caps a row so the grid stays centered on ultra-wide screens.
+/// Caps a row so the grid stays centered on ultra-wide screens.
 const APP_GRID_COLUMNS: usize = 6;
-/// The Dioxus `LOADING_CARD_COUNT`.
 const LOADING_CARD_COUNT: usize = 8;
 /// Poster aspect (`aspect-[3/4]`): width / height.
 const CARD_ASPECT: f32 = 0.75;
@@ -56,21 +52,21 @@ const CAPTION_HEIGHT: f32 = 36.0;
 pub const SCROLL_KEY: &str = "apps/scroll";
 /// Card key prefix. Cards are `apps/card/<app_id>`.
 const CARD_PREFIX: &str = "apps/card/";
-/// Dioxus `CardGrid` inline max width: `22rem * 6 + 2rem * 5` at the 16 pt rem. The cap is what
-/// makes the grid five 352 pt tracks wide at most (the padding leaves less than six).
+/// The grid's max width: `22rem * 6 + 2rem * 5` at the 16 pt rem. The cap is what makes the grid
+/// five 352 pt tracks wide at most (the padding leaves less than six).
 const GRID_MAX_WIDTH: f32 = 352.0 * 6.0 + 32.0 * 5.0;
-/// Dioxus `sm:inset-x-6 sm:top-6` for the runner/badges row and `sm:bottom-6` for the pull bar.
+/// `sm:inset-x-6 sm:top-6` for the runner/badges row and `sm:bottom-6` for the pull bar.
 const POSTER_INSET: f32 = 24.0;
-/// Below `sm:` the same Dioxus classes are `inset-x-4` / `top-4` / `bottom-4`.
+/// Below `sm:` the same insets are `inset-x-4` / `top-4` / `bottom-4`.
 const POSTER_INSET_BASE: f32 = 16.0;
 /// Every poster draws this 2 pt frame (`border-2 border-border/70`).
 const POSTER_BORDER: f32 = 2.0;
 /// The poster's status and pull pills: `px-3 py-1.5`.
 const STATUS_BADGE: (f32, f32) = (space::S3, space::S1_5);
 
-/// Dioxus `ACTIVE_POLL_DELAY`: refetch while the player can see the library. Lobbies arrive live
-/// on the event stream; this catches what Wolf sends no event for (images pulled or removed
-/// elsewhere, apps added) and lets an "Apps unavailable" error recover on its own.
+/// Refetch interval while the player can see the library. Lobbies arrive live on the event
+/// stream; this catches what Wolf sends no event for (images pulled or removed elsewhere, apps
+/// added) and lets an "Apps unavailable" error recover on its own.
 pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
 /// Runtime-local key of the one apps refresh timer. Rune's toast timer is unkeyed, so any key
 /// is free; a constant keeps it replaceable across frames without allocating.
@@ -81,7 +77,7 @@ const DUE_EPSILON: f64 = 1e-6;
 /// Screen-local state (stored on `State::apps` by `state.rs`).
 #[derive(Default)]
 pub struct AppsState {
-    /// The active sort: availability first, or A-Z (Dioxus `AppFilter`).
+    /// The active sort: availability first, or A-Z.
     pub filter: AppFilter,
     /// The next timed refresh, on Rune's frame clock. `Some` only while the apps screen is open,
     /// so leaving it cannot leave a timer running. While nobody can see the screen it stays set
@@ -108,8 +104,8 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     let c = palette();
     let window_width = cx.window_size().0;
     let layout = grid_layout(window_width);
-    // Dioxus `px-6 pt-6 sm:px-12 sm:pt-10`, then `section pt-4 sm:pt-6`. The shell already
-    // reserves the header height above this body.
+    // `px-6 pt-6 sm:px-12 sm:pt-10`, then `section pt-4 sm:pt-6`. The shell already reserves
+    // the header height above this body.
     let pad_top = if window_width >= 1280.0 {
         space::S6
     } else {
@@ -118,7 +114,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     // Guard against a layout report arriving after this route has been left. Rune queues the
     // report for the node that laid out; a screen switch can commit first.
     let layout_profile = profile_id.to_owned();
-    // Dioxus `CardGridViewport` scroll padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
+    // The scroll viewport's padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
     let scroll_margin = if window_width >= 1536.0 {
         space::S10
     } else if window_width >= 1280.0 {
@@ -136,7 +132,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             }
         }
         Some(Loadable::Failed(message)) => error_body(profile_id, message.clone()),
-        // `None` and `Loading`/`NotLoaded` both mean "not ready yet": the Dioxus `AppsLoading`.
+        // `None` and `Loading`/`NotLoaded` both mean "not ready yet".
         _ => loading_body(layout),
     };
 
@@ -152,7 +148,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
             if !matches!(&s.screen, Screen::ProfileApps { profile_id } if *profile_id == layout_profile) {
                 return;
             }
-            // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
+            // Re-register on every layout so a resize tracks the padding breakpoint.
             crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
             // The body's geometry changed (first layout, a new row of cards, a resize): the next
             // arrow press must resolve from this layout, not a snapshot refreshed mid-press.
@@ -176,19 +172,19 @@ pub fn on_apps_loaded(
         return false;
     }
     if first {
-        // The loading skeleton had no cards; the Dioxus grid remount autofocuses its first card
-        // (or the error alert's Retry) when the load lands.
+        // The loading skeleton had no cards; the first card (or the error alert's Retry) takes
+        // focus when the load lands.
         focus_after_load(s, tx, profile_id);
     } else {
-        // A focused card can vanish in a refresh; Dioxus moves focus to the first card.
+        // A focused card can vanish in a refresh; focus moves to the first card.
         focus_after_refresh(s, tx, profile_id);
     }
     true
 }
 
-/// Entering a profile's apps screen: the Dioxus route remounts `ProfileApps`, so its sort,
-/// autofocus and scroll position all start over. Do the same here, and forget the previous
-/// visit's remembered card so the first card (not the last one seen) takes focus.
+/// Entering a profile's apps screen: sort, focus and scroll position all start over, and the
+/// previous visit's remembered card is forgotten so the first card (not the last one seen) takes
+/// focus.
 pub fn prepare_entry(s: &mut State) {
     s.apps.filter = AppFilter::Available;
     s.apps.poll_due = None;
@@ -200,8 +196,8 @@ pub fn prepare_entry(s: &mut State) {
 /// The apps screen's timed refresh, chained into the app's one `poll` hook (`state::poll`).
 ///
 /// Every 15 s while the player can see the library, and never while they can't: the apps screen
-/// is where Wolf UI sits for the whole game once the player launches one, so the Dioxus app's
-/// 60 s background refresh woke every idle session for nothing. "Can't see" is either signal:
+/// is where Wolf UI sits for the whole game once the player launches one, so a background
+/// refresh would wake every idle session for nothing. "Can't see" is either signal:
 ///
 /// - this session joined a lobby ([`crate::domain::DomainState::in_lobby`], from Wolf's event
 ///   stream). That is what launching a game does: Wolf streams the lobby instead and leaves Wolf
@@ -257,23 +253,22 @@ pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
     if dir == 0 {
         return false;
     }
-    // Rune pages the keyed viewport by 90% of its height, clamped, like scroll-animation.js.
+    // Rune pages the keyed viewport by 90 % of its height, clamped.
     tx.scroll_page(SCROLL_KEY, dir.signum());
     true
 }
 
-/// Whether focus is in the library grid, the scope that promises the Menu "Sort" hint
-/// (`data-scope-actions` on the Dioxus grid section; the filter and header have none).
+/// Whether focus is in the library grid, the scope that promises the Menu "Sort" hint (the
+/// filter and header have none).
 pub fn sort_in_scope(s: &State) -> bool {
     s.focus
         .current()
         .is_some_and(|key| key.starts_with(CARD_PREFIX) || key == "apps/retry")
 }
 
-/// Focus the sort filter, as the Dioxus `Menu` action does: its handler runs
-/// `__wolfUiFocusSelector('#apps-filter button')`, which is the *first* button (Available), not
-/// the one that is currently active. Pressing Confirm there re-sorts the grid to availability
-/// order, exactly like the browser. Reached through [`super::on_menu`].
+/// Focus the sort filter: the *first* button (Available), not the one that is currently active.
+/// Pressing Confirm there re-sorts the grid to availability order. Reached through
+/// [`super::on_menu`].
 pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
     if !matches!(s.screen, Screen::ProfileApps { .. }) {
         return false;
@@ -286,8 +281,8 @@ pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
 // Layout pieces
 // ---------------------------------------------------------------------------
 
-/// The Available / A-Z segment. It lives in the shell header (Dioxus `AppsHeader`), so the
-/// shell calls this; the screen body stays a pure grid.
+/// The Available / A-Z segment. It lives in the shell header, so the shell calls this; the
+/// screen body stays a pure grid.
 pub fn filter_control(s: &State) -> El {
     let c = palette();
     row()
@@ -319,7 +314,7 @@ fn filter_button(s: &State, item: AppFilter) -> El {
         .size(ButtonSize::Sm)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             s.apps.filter = item;
-            // The Dioxus filter resets `selected_index` and focuses the first app afterwards.
+            // Changing the filter focuses the first app of the new order.
             let profile = match &s.screen {
                 Screen::ProfileApps { profile_id } => Some(profile_id.clone()),
                 _ => None,
@@ -333,12 +328,12 @@ fn filter_button(s: &State, item: AppFilter) -> El {
                 if let Some(first) = first {
                     // Not `focus_key`: a sort is not a focus move through the old list. Its
                     // snapshot describes the previous order, and revealing from it scrolls the
-                    // grid to where the new first card used to sit (the reported jump to the
-                    // bottom). Focus the card, then rebuild the snapshot from the new order.
+                    // grid to where the new first card used to sit (the jump to the bottom).
+                    // Focus the card, then rebuild the snapshot from the new order.
                     crate::focus::request_after_reorder(s, tx, first);
                 }
             }
-            // The Dioxus filter also brings the first row back into view.
+            // Changing the filter also brings the first row back into view.
             tx.scroll_to_instant(SCROLL_KEY, 0.0, 0.0);
         })
 }
@@ -352,7 +347,7 @@ fn grid_body(s: &State, profile_id: &str, cards: &[AppCardData], layout: GridLay
     viewport(grid(card_els, layout), layout)
 }
 
-/// The Dioxus `CardGrid` layout at one window width, in the app's 16 pt rem.
+/// The grid layout at one window width, in the app's 16 pt rem.
 #[derive(Clone, Copy)]
 struct GridLayout {
     /// One track: `minmax(18rem, 22rem)` (or `minmax(min(100%,14rem),18rem)` below `sm:`).
@@ -376,13 +371,13 @@ struct GridLayout {
     tracks_width: f32,
 }
 
-/// Dioxus `CardGrid` track sizing, exactly as the browser lays it out.
+/// Grid track sizing.
 ///
-/// `tailwind.css` overrides the breakpoints to `sm: 80rem` (1280), `md: 96rem` (1536); every
-/// size is a plain rem value, so the grid does NOT follow the app-wide couch scale. `auto-fill`
-/// counts tracks at the track's *max* size (`22rem`), then every track takes its max and the
-/// leftover is centred by `justify-center` — that is why a 1920 pt window shows four 352 pt
-/// cards with a 208 pt margin, while 2560 pt shows five.
+/// The breakpoints are `sm: 80rem` (1280), `md: 96rem` (1536); every size is a plain rem value,
+/// so the grid does NOT follow the app-wide couch scale. `auto-fill` counts tracks at the track's
+/// *max* size (`22rem`), then every track takes its max and the leftover is centred by
+/// `justify-center` — that is why a 1920 pt window shows four 352 pt cards with a 208 pt margin,
+/// while 2560 pt shows five.
 fn grid_layout(window: f32) -> GridLayout {
     let grid = CardGrid::at(window);
     let (gutter, py) = if bp::md(window) {
@@ -425,18 +420,18 @@ fn cell(index: usize, column: f32, card: El) -> El {
         .child(card)
 }
 
-/// The Dioxus `CardGrid`: a centred block of `auto-fill` tracks.
+/// A centred block of `auto-fill` tracks.
 ///
 /// `auto-fill` keeps empty tracks, so a short last row starts at the grid's first track, not at
 /// the centre of the row. Building explicit rows and centring the whole track block keeps both
-/// cases identical to CSS (the same numbers as `22rem * n + 2rem * (n-1)`, centred).
+/// cases identical to CSS (`22rem * n + 2rem * (n-1)`, centred).
 fn grid(cells: Vec<El>, layout: GridLayout) -> El {
     let mut grid = col()
         .key("apps/grid")
         .w((layout.tracks_width + layout.pad * 2.0).min(layout.width))
         .self_center()
         .gap(layout.gap)
-        // Dioxus `CardGrid` padding, then the AppsContent `py-6 sm:py-8 md:py-10`.
+        // The grid padding, then the content `py-6 sm:py-8 md:py-10`.
         .padding(layout.pad)
         .py(layout.py)
         // Loading skeletons and loaded cards can share the screen root's rect, so the root's
@@ -456,7 +451,7 @@ fn grid(cells: Vec<El>, layout: GridLayout) -> El {
     grid
 }
 
-/// The Dioxus `CardGridViewport`: the one scroll container, bounded by the root column.
+/// The one scroll container, bounded by the root column.
 fn viewport(grid: El, layout: GridLayout) -> El {
     col()
         .key(SCROLL_KEY)
@@ -464,7 +459,8 @@ fn viewport(grid: El, layout: GridLayout) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        // Dioxus `scroll-py-6 sm:scroll-py-8 md:scroll-py-10` (same ramp as the grid's `py`).
+        // The scroll padding `scroll-py-6 sm:scroll-py-8 md:scroll-py-10` (same ramp as the
+        // grid's `py`).
         .scroll_margin(layout.py)
         .child(grid)
 }
@@ -476,12 +472,11 @@ fn loading_body(layout: GridLayout) -> El {
     viewport(grid(cards, layout), layout)
 }
 
-/// The Dioxus `AppCardSkeleton`: the real poster's aspect box and caption reservation, pulsed as
-/// one surface (`animate-pulse` on the article). Its border and card fill are the Dioxus classes
-/// (`border border-border bg-card/60`); inside, the full-bleed `Skeleton` is `bg-muted`, and the
-/// badge/icon skeletons Dioxus layers on top are that same colour, so they stay invisible.
-/// Keeping the outer box identical to [`app_poster`] + [`caption`] is what stops the grid from
-/// jumping when the real cards arrive.
+/// The skeleton card: the real poster's aspect box and caption reservation, pulsed as one
+/// surface. Its border and card fill are `border border-border bg-card/60`; inside, the
+/// full-bleed art is `bg-muted`, the same colour as the badge/icon skeletons layered on top, so
+/// they stay invisible. Keeping the outer box identical to [`app_poster`] + [`caption`] is what
+/// stops the grid from jumping when the real cards arrive.
 fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
     let c = palette();
     let width = layout.column;
@@ -495,7 +490,7 @@ fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
                 .aspect_ratio(CARD_ASPECT)
                 .radius(radius::XL)
                 .border(1.0, c.border)
-                // Dioxus `bg-card/60`; the pulse itself comes from `animate-pulse`.
+                // `bg-card/60`; the pulse itself comes from the outer pulse wrapper.
                 .fill(c.card.alpha(0.6))
                 .child(
                     el().key(format!("apps/skeleton/{index}/art"))
@@ -513,7 +508,7 @@ fn error_body(profile_id: &str, message: String) -> El {
     let profile = profile_id.to_owned();
     let retry = Button::new("Retry")
         .key("apps/retry")
-        // Dioxus's Retry keeps `Button`'s default `action_label`.
+        // Retry keeps `Button`'s default `action_label`.
         .confirm(Confirm::Verb("Select"))
         .size(ButtonSize::Lg)
         .on_press(move |s: &mut State| crate::domain::load_apps(s, &profile));
@@ -574,7 +569,7 @@ pub(crate) fn cards_for<'a>(
         })
     };
     if !fresh {
-        // The Dioxus app marks images whose latest pull succeeded as present before sorting.
+        // Mark images whose latest pull succeeded as present before sorting.
         let mut images = data.images.clone();
         s.domain.pulls.mark_pulled(&mut images);
         let cards = crate::domain::apps::sorted_apps(
@@ -621,8 +616,7 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
     let lift = crate::focus::focus_lift(s, &key);
     let ring_key = key.clone();
     // The ring belongs to the poster, not to the trigger + caption: the poster draws it for this
-    // key so the caption stays outside the outline, exactly like Dioxus.
-    // Dioxus `AppCard`: `action_label: "Actions"`.
+    // key so the caption stays outside the outline. The card's action label is "Actions".
     ui::interactive::interactive(
         ui::interactive::Control::new(
             key,
@@ -637,7 +631,7 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
     )
     .motion(motion::LIFT)
     .w_full()
-    // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
+    // The trigger slides on focus and press, it does not scale.
     .offset(0.0, lift)
     .press_offset(0.0, 2.0)
     .child(
@@ -660,13 +654,14 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     let artwork = match card.source.icon_png_path.as_deref() {
         Some(path) if !path.trim().is_empty() => {
             if unavailable {
-                // Dioxus `grayscale brightness-40` on the missing image.
+                // `grayscale brightness-40` on the missing image.
                 crate::images::cover_unavailable(s, Some(path), art, &card.title)
             } else {
                 crate::images::cover(s, Some(path), art, &card.title)
             }
         }
-        // `HiCube` + the title, centred inside the card (`title` wraps under the icon).
+        // The fallback glyph plus the title, centred inside the card (`title` wraps under the
+        // icon).
         _ => fallback_art(card, focused, art),
     }
     .absolute(0.0, 0.0);
@@ -736,10 +731,10 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .w_full()
         .aspect_ratio(CARD_ASPECT)
         .radius(radius::XL)
-        // Dioxus `border-border/70`: the token's 15 % white at 70 % opacity (not 70 % white).
+        // `border-border/70`: the token's 15 % white at 70 % opacity (not 70 % white).
         .border(POSTER_BORDER, c.border.alpha(c.border.a * 0.7))
         .fill(c.card)
-        // Dioxus `group-focus-visible:outline-3 outline-offset-4 outline-foreground` on the Card.
+        // `group-focus-visible:outline-3 outline-offset-4 outline-foreground` on the card.
         .focus_ring_for(key, 3.0, 4.0, c.ring)
         .focus_ring_radius(radius::XL + 4.0 + 3.0)
         // The artwork clips to `rounded-lg`; the focus ring is painted by this element, so the
@@ -757,8 +752,8 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .child(top);
 
     if let Some((_, value)) = pull {
-        // Dioxus `PullProgressBar`: `absolute inset-x-4 bottom-4 sm:inset-x-6 sm:bottom-6 h-2
-        // bg-black/60` — an 8 pt bar on the dark veil, not the 6 pt `bg-background/80` default.
+        // The pull bar: `absolute inset-x-4 bottom-4 sm:inset-x-6 sm:bottom-6 h-2 bg-black/60` —
+        // an 8 pt bar on the dark veil, not the 6 pt `bg-background/80` default.
         poster = poster.child(
             ui::progress(value, ProgressTone::Warning)
                 .key("apps/progress")
@@ -769,11 +764,11 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         );
     }
 
-    // Dioxus `opacity-80` on the card, `opacity-100` while focused.
+    // `opacity-80` on the card, `opacity-100` while focused.
     poster.dim(if focused { 1.0 } else { 0.8 })
 }
 
-/// The Dioxus coverless card: a `HiCube` glyph over the title, both centred in the poster.
+/// The coverless card: a cube glyph over the title, both centred in the poster.
 fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
     let c = palette();
     el().size(art.0, art.1).center().child(
@@ -781,12 +776,12 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
             .items_center()
             .gap(space::S4)
             .px(space::S6)
-            // Dioxus keeps the glyph `text-muted-foreground` even while the card is focused.
+            // The glyph stays `text-muted-foreground` even while the card is focused.
             .child(icon(Icon::Cube, 96.0, c.muted_foreground))
             .child(
                 text(card.title.clone())
                     .font(type_::APP_CARD_TITLE)
-                    // Dioxus inherits the card text colour: muted, `card-foreground` on focus.
+                    // The title inherits the card text colour: muted, `card-foreground` on focus.
                     .color(if focused {
                         c.card_foreground
                     } else {
@@ -812,8 +807,8 @@ fn caption(card: &AppCardData, focused: bool) -> El {
                 .truncate()
                 .font(type_::APP_CARD_LABEL_SM)
                 .color(c.card_foreground)
-                // Dioxus `opacity-0 group-focus-visible:opacity-100`: only the focused card's
-                // caption is shown, but its row is always reserved so the grid never shifts.
+                // `opacity-0 group-focus-visible:opacity-100`: only the focused card's caption is
+                // shown, but its row is always reserved so the grid never shifts.
                 .opacity(if focused { 1.0 } else { 0.0 })
                 .opacity_motion(motion::STATE),
         )
@@ -833,9 +828,9 @@ pub fn entry_key(s: &State, profile_id: &str) -> Option<String> {
     }
 }
 
-/// A load (first visit or Retry) finished: the Dioxus grid remounts and its `autofocus` card
-/// takes focus, or the error alert's Retry button does. The loading skeleton had no cards, so
-/// this deliberately moves focus even if the user parked it in the header meanwhile.
+/// A load (first visit or Retry) finished: the first card takes focus, or the error alert's Retry
+/// button does. The loading skeleton had no cards, so this deliberately moves focus even if the
+/// user parked it in the header meanwhile.
 pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
     let Screen::ProfileApps { profile_id: shown } = &s.screen else {
         return;
@@ -863,8 +858,8 @@ pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
 }
 
 /// A refresh changed the library. If the focused card (or the error state's Retry) disappeared,
-/// Dioxus's focus MutationObserver focuses the first candidate again; do the same. Focus that is
-/// already on a surviving card, or in the header/filter, is left alone.
+/// focus the first candidate again. Focus that is already on a surviving card, or in the
+/// header/filter, is left alone.
 pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
     let Screen::ProfileApps { profile_id: shown } = &s.screen else {
         return;

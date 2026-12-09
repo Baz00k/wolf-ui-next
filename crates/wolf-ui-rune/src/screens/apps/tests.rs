@@ -296,9 +296,9 @@ fn down_to_the_last_row_scrolls_the_focused_card_into_the_viewport() {
         .expect("the grid scroll viewport exists")
         .rect;
     let card = rt.presented(&last_row_first).expect("focused card drawn").0;
-    // The focused card lifts 4 pt and grows 2 % on its spring (`focus-visible:-top-1` in
-    // Dioxus), so its drawn rect can poke a few points past the viewport edge that its
-    // layout box fits in. Allow the lift, not a card that is actually clipped.
+    // The focused card lifts 4 pt and grows 2 % on its spring, so its drawn rect can poke a few
+    // points past the viewport edge that its layout box fits in. Allow the lift, not a card that
+    // is actually clipped.
     let lift = 8.0;
     assert!(
         card[1] >= viewport[1] - lift && card[1] + card[3] <= viewport[1] + viewport[3] + lift,
@@ -344,8 +344,7 @@ fn filter_switching_sorts_alphabetically_and_refocuses() {
 
 #[test]
 fn menu_focuses_the_first_sort_filter_like_dioxus() {
-    // Dioxus' Sort action runs `__wolfUiFocusSelector('#apps-filter button')`, the first
-    // button (Available), not the active one.
+    // Sort focuses the first filter button (Available), not the active one.
     let mut rt = runtime();
     rt.update(|s, tx| {
         assert!(focus_filter(s, tx));
@@ -358,11 +357,11 @@ fn menu_focuses_the_first_sort_filter_like_dioxus() {
 // Sorting a library that landed after the skeleton
 // -----------------------------------------------------------------------
 
-/// The real-server ordering that made sorting jump: the screen boots its skeleton grid, then
-/// the library arrives in a change that leaves the grid the same size, so no `on_layout`
-/// observer fires and the focus snapshot still describes the skeleton (no cards). Reversing
-/// the 8 fixture apps makes the alphabetical first card the *last* one in the availability
-/// order, so revealing it from the old snapshot travels to the bottom of the grid.
+/// A library that lands after the skeleton without a relayout: the screen boots its skeleton
+/// grid, then the library arrives in a change that leaves the grid the same size, so no
+/// `on_layout` observer fires and the focus snapshot still describes the skeleton (no cards).
+/// Reversing the 8 fixture apps makes the alphabetical first card the *last* one in the
+/// availability order, so revealing it from the old snapshot travels to the bottom of the grid.
 fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
     let mut s = State::default();
     s.images.fixtures = true;
@@ -568,7 +567,7 @@ fn the_skeleton_cells_keep_the_loaded_grid_geometry() {
             "cell {index}: the skeleton must reserve the exact loaded cell"
         );
 
-        // The pulsing article is the poster; the caption row below it is static, like Dioxus.
+        // The pulsing article is the poster; the caption row below it is static.
         let poster = rect_of(&loading, &format!("apps/skeleton/{index}"));
         assert_eq!(
             poster,
@@ -642,7 +641,7 @@ fn the_pull_bar_matches_the_dioxus_card_metrics() {
         })
         .expect("the pulling card's poster");
 
-    // Dioxus `h-2 bg-black/60` over the cover: 8 pt tall on the black 60 % veil.
+    // `h-2 bg-black/60` over the cover: 8 pt tall on the black 60 % veil.
     assert_eq!(bar.target[3], 8.0, "h-2");
     assert_eq!(bar.fill, c.track_over_art, "bg-black/60 track");
     assert_eq!(bar.radius, radius::FULL, "rounded-full track");

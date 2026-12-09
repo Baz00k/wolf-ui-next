@@ -1,5 +1,5 @@
 //! Settings: one centred, scrolling column of sections, built for a controller at TV distance.
-//! OWNER: settings agent. Design and rationale: `docs/settings-design.md`.
+//! Design and rationale: `docs/settings-design.md`.
 //!
 //! Every section exists only with the admin's grant for it ([`crate::permissions`]); with none,
 //! the profiles screen has no cog and this page can't be reached.
@@ -83,8 +83,8 @@ pub fn entry_key(s: &State) -> Option<String> {
 }
 
 /// Entering settings (from `screens::navigate`): load what the granted sections show (a refresh
-/// keeps rows that are already on screen). The page remounts in Dioxus, so it always opens on its
-/// entry row ([`entry_key`]), never on the row of the previous visit.
+/// keeps rows that are already on screen). Every visit opens on its entry row ([`entry_key`]),
+/// never on the row of the previous visit.
 pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
     let permissions = s.domain.permissions;
