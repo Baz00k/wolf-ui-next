@@ -11,7 +11,7 @@ mod transport;
 
 pub mod types;
 
-pub use endpoints::{apps, clients, docker, events, lobbies, profiles, sessions};
+pub use endpoints::{apps, clients, docker, events, lobbies, pairing, profiles, sessions};
 
 pub use client::WolfApi;
 pub use config::{

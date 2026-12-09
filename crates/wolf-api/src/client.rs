@@ -67,6 +67,10 @@ impl WolfApi {
         endpoints::lobbies::Lobbies::new(self)
     }
 
+    pub fn pairing(&self) -> endpoints::Pairing<'_> {
+        endpoints::pairing::Pairing::new(self)
+    }
+
     pub fn sessions(&self) -> endpoints::Sessions<'_> {
         endpoints::sessions::Sessions::new(self)
     }
