@@ -808,3 +808,28 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
     );
     assert_eq!(rt.state.dialogs.lobby_step(), Some(&LobbyStep::Actions));
 }
+
+#[test]
+fn the_mouse_back_button_over_the_scrim_closes_a_top_level_dialog_once() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
+    settle(&mut rt);
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    settle(&mut rt);
+    let _ = rt.state.audio.take_requested();
+
+    mouse_back(&mut rt, (8.0, 8.0));
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "Rune drops the back button off a modal panel; the dialog must still hear it"
+    );
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back]
+    );
+    assert_eq!(
+        rt.state.input.dispatched, 0,
+        "the press is the dialog's, not a second Back for the screen underneath"
+    );
+    assert!(focused(&rt, OPENER));
+}

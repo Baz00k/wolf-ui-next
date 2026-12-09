@@ -59,6 +59,9 @@ pub trait PointerHost: 'static {
     fn play_sound(&mut self, _sound: Sound) {}
 }
 
+/// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers.
+type Back<S> = dyn Fn(&mut S, &mut Tx);
+
 /// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
 /// on a scrim as a modal layer; [`DialogShell::panel`] is the bare card for stories.
 pub struct DialogShell<S> {
@@ -128,32 +131,34 @@ impl<S: PointerHost> DialogShell<S> {
     }
 
     /// The card as a modal over a scrim. `back` is every way out that is not a footer button:
-    /// Escape when it reaches the modal, a scrim press, and the mouse's back side button (an open
-    /// modal owns the presses inside it, so the root's Back handler never hears them). Pointer
-    /// dismissals play the Back blip; Escape is consumed by `input::dispatch` before the modal
-    /// sees it, so it never plays a second one here.
+    /// Escape when it reaches the modal, a scrim press, and the mouse's back side button anywhere
+    /// in the window. Pointer dismissals play the Back blip; Escape is consumed by
+    /// `input::dispatch` before the modal sees it, so it never plays a second one here.
     pub fn modal(self, back: impl Fn(&mut S, &mut Tx) + 'static) -> El {
         let c = palette();
         let key = self.key.clone();
-        let back = Rc::new(back);
-        let mouse_back = {
-            let back = back.clone();
+        let pointer_back: Rc<Back<S>> = Rc::new(move |s: &mut S, tx: &mut Tx| {
+            back(s, tx);
+            s.play_sound(Sound::Back);
+        });
+        // An open modal owns the presses inside it, so the root's Back handler never hears the
+        // back button over the panel: the panel takes it. Outside the panel Rune drops every
+        // non-primary button before any `on_button` runs, but passive press observers still see
+        // it, so the panel's observer takes the back button over the scrim.
+        let inside = {
+            let pointer_back = pointer_back.clone();
             move |s: &mut S, button: PointerButton, tx: &mut Tx| {
                 if button != PointerButton::Back {
                     return false;
                 }
-                back(s, tx);
-                s.play_sound(Sound::Back);
+                pointer_back(s, tx);
                 true
             }
         };
         let panel = self
-            .panel()
-            .modal_tx(true, move |s: &mut S, tx: &mut Tx| {
-                back(s, tx);
-                s.play_sound(Sound::Back);
-            })
-            .on_button(mouse_back.clone());
+            .card(Some(pointer_back.clone()))
+            .modal_tx(true, move |s: &mut S, tx: &mut Tx| pointer_back(s, tx))
+            .on_button(inside);
         el().key(key)
             .absolute(0.0, 0.0)
             .w_full()
@@ -161,12 +166,16 @@ impl<S: PointerHost> DialogShell<S> {
             .center()
             .padding(space::S5)
             .fill(c.scrim)
-            .on_button(mouse_back)
             .child(panel)
     }
 
     /// The card alone, with no scrim or modal behaviour.
     pub fn panel(self) -> El {
+        self.card(None)
+    }
+
+    /// The card. `back_outside` runs for the mouse's back button pressed off the card.
+    fn card(self, back_outside: Option<Rc<Back<S>>>) -> El {
         let c = palette();
         let dialog_label = self.title.clone();
 
@@ -213,7 +222,16 @@ impl<S: PointerHost> DialogShell<S> {
         let mut panel = col()
             .key(format!("{}-panel", self.key))
             .on_pointer_move_local(|s: &mut S, p, tx| s.pointer_moved(p, tx))
-            .on_any_press(|s: &mut S, button, p, tx| s.pointer_pressed(button, p, tx))
+            .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
+                s.pointer_pressed(button, p, tx);
+                let off_card = p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h;
+                if button == PointerButton::Back
+                    && off_card
+                    && let Some(back) = &back_outside
+                {
+                    back(s, tx);
+                }
+            })
             .role("dialog")
             .label(dialog_label)
             .w_full()
