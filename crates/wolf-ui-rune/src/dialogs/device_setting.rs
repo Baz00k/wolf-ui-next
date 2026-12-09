@@ -62,7 +62,7 @@ pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
     DialogShell::new("dialog", setting.title(), body)
         .description(setting.description())
         .footer(footer)
-        .modal(super::back_press)
+        .modal(super::back)
 }
 
 fn pick(s: &mut State, tx: &mut Tx, choice: DeviceChoice) {

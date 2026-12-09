@@ -81,7 +81,7 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
     DialogShell::new("dialog", lobby.name.clone(), body)
         .description("Select lobby action")
         .footer(footer)
-        .modal(back_press)
+        .modal(super::back)
 }
 
 fn set_step(s: &mut State, next: LobbyStep) {

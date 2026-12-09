@@ -103,7 +103,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
                 .child(cancel)
                 .child(confirm),
         )
-        .modal(super::back_press)
+        .modal(super::back)
 }
 
 #[cfg(test)]

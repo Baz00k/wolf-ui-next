@@ -40,10 +40,11 @@ fn framed(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// Back / Escape / gamepad B on the current screen: back out of the open dialog (one step, or
-/// closed from its top level), else go up a level.
+/// closed from its top level), else go up a level. Returns whether anything went back: a dialog
+/// waiting on Wolf keeps Back to itself and refuses it.
 pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
-    if crate::dialogs::back(s, tx) {
-        return true;
+    if s.dialogs.open.is_some() {
+        return crate::dialogs::back(s, tx);
     }
 
     let to = match &s.screen {

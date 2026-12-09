@@ -684,3 +684,57 @@ fn an_unavailable_dialog_opens_on_cancel() {
         "the unavailable dialog opens on Cancel",
     );
 }
+
+// --- #13: Back over a busy dialog ---
+
+#[test]
+fn back_over_a_busy_dialog_is_silent() {
+    let (_listener, client) = MockWolf::unanswered();
+    let app = crate::app(crate::spec(TV, || {
+        let mut s = fixture_state();
+        s.domain.session_id = Ok("4242".to_string());
+        s
+    }));
+    let handle = app.handle();
+    let mut rt = app.headless_runtime(TV, Env::new(true, 1.0));
+    rt.update(move |s, tx| {
+        s.api = Some(crate::api::Api::with_client(handle.clone(), client.clone()));
+        tx.instant();
+    });
+    settle(&mut rt);
+    rt.update(|s, tx| crate::dialogs::open(s, tx, Dialog::EndSession { failed: false }));
+    settle(&mut rt);
+    pad(&mut rt, Action::Right);
+    pad(&mut rt, Action::Confirm);
+    assert!(rt.state.domain.stopping_session, "the stop is in flight");
+    rt.state.audio.take_requested();
+
+    let (x, y) = rt.find("shell/session-dialog-panel").expect("panel");
+    rt.button_down(x, y, rune::PointerButton::Back);
+    rt.button_up(x, y, rune::PointerButton::Back);
+    settle(&mut rt);
+    assert!(rt.state.dialogs.open.is_some(), "a busy dialog stays open");
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        Vec::<Sound>::new(),
+        "nothing went back, so no Back sound"
+    );
+
+    // Off the card (the scrim) too.
+    rt.button_down(4.0, 4.0, rune::PointerButton::Back);
+    rt.button_up(4.0, 4.0, rune::PointerButton::Back);
+    settle(&mut rt);
+    assert!(rt.state.dialogs.open.is_some());
+    assert_eq!(rt.state.audio.take_requested(), Vec::<Sound>::new());
+
+    // Escape and gamepad B are refused the same way, and stay on the dialog's screen.
+    let screen = rt.state.screen.clone();
+    key(&mut rt, Key::Escape);
+    pad(&mut rt, Action::Back);
+    assert!(rt.state.dialogs.open.is_some());
+    assert_eq!(
+        rt.state.screen, screen,
+        "Back is consumed, not passed to the screen"
+    );
+    assert_eq!(rt.state.audio.take_requested(), Vec::<Sound>::new());
+}

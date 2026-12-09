@@ -19,7 +19,7 @@
 //! DialogShell::new("dialog", "Launch game?", body)
 //!     .description("Starts a new Wolf session")
 //!     .footer(footer)
-//!     .modal(|s: &mut State, _tx: &mut Tx| s.confirm_open = false)
+//!     .modal(|s: &mut State, _tx: &mut Tx| std::mem::take(&mut s.confirm_open))
 //! ```
 
 use std::rc::Rc;
@@ -63,8 +63,9 @@ pub trait PointerHost: 'static {
 #[cfg(test)]
 impl PointerHost for () {}
 
-/// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers.
-type Back<S> = dyn Fn(&mut S, &mut Tx);
+/// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers. Returns whether
+/// it went back (a dialog waiting on a request refuses).
+type Back<S> = dyn Fn(&mut S, &mut Tx) -> bool;
 
 /// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
 /// on a scrim as a modal layer; `DialogShell::panel` (dev scenes only) is the bare card.
@@ -136,14 +137,18 @@ impl<S: PointerHost> DialogShell<S> {
 
     /// The card as a modal over a scrim. `back` is every way out that is not a footer button:
     /// Escape when it reaches the modal, a scrim press, and the mouse's back side button anywhere
-    /// in the window. Pointer dismissals play the Back blip; Escape is consumed by
-    /// `input::dispatch` before the modal sees it, so it never plays a second one here.
-    pub fn modal(self, back: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    /// in the window; it returns whether the dialog went back. Pointer dismissals that went back
+    /// play the Back blip; Escape is consumed by `input::dispatch` before the modal sees it, so
+    /// it never plays a second one here.
+    pub fn modal(self, back: impl Fn(&mut S, &mut Tx) -> bool + 'static) -> El {
         let c = palette();
         let key = self.key.clone();
         let pointer_back: Rc<Back<S>> = Rc::new(move |s: &mut S, tx: &mut Tx| {
-            back(s, tx);
-            s.play_sound(Sound::Back);
+            let went = back(s, tx);
+            if went {
+                s.play_sound(Sound::Back);
+            }
+            went
         });
         // An open modal owns the presses inside it, so the root's Back handler never hears the
         // back button over the panel: the panel takes it. Outside the panel Rune drops every
@@ -161,7 +166,9 @@ impl<S: PointerHost> DialogShell<S> {
         };
         let panel = self
             .card(Some(pointer_back.clone()))
-            .modal_tx(true, move |s: &mut S, tx: &mut Tx| pointer_back(s, tx))
+            .modal_tx(true, move |s: &mut S, tx: &mut Tx| {
+                pointer_back(s, tx);
+            })
             .on_button(inside);
         el().key(key)
             .absolute(0.0, 0.0)
@@ -307,7 +314,7 @@ mod tests {
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         if s.open {
             DialogShell::new("dlg", "Title", el().size(10.0, 10.0))
-                .modal(|s: &mut S, _: &mut rune::Tx| s.open = false)
+                .modal(|s: &mut S, _: &mut rune::Tx| std::mem::take(&mut s.open))
         } else {
             el().key("root").size(100.0, 100.0)
         }

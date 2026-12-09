@@ -291,16 +291,16 @@ fn busy(s: &State) -> bool {
 
 /// Back out of the open dialog: Escape, gamepad B, the mouse's back button, a scrim press and
 /// every Cancel button. A nested step ("Protect lobby?", a PIN prompt inside an action menu)
-/// returns to the step it came from; a top-level step closes. Returns false when no dialog is
-/// open (Back then goes up a screen).
+/// returns to the step it came from; a top-level step closes. Returns whether it went back, the
+/// one case that plays the Back sound.
 ///
-/// A dialog waiting on Wolf stays put, and Back is consumed so it does not escape to the screen
-/// either.
+/// A dialog waiting on Wolf stays put and this returns false; while a dialog is open, Back
+/// belongs to it ([`crate::screens::on_back`]), so a refused Back never reaches the screen.
 pub fn back(s: &mut State, tx: &mut Tx) -> bool {
-    if s.dialogs.open.is_none() {
+    if s.dialogs.open.is_none() || busy(s) {
         return false;
     }
-    if busy(s) || app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
+    if app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
         return true;
     }
     close_state(s, tx)
@@ -392,7 +392,8 @@ pub(crate) fn lobby<'a>(s: &'a State, lobby_id: &str) -> Option<&'a Lobby> {
         })
 }
 
-/// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
+/// [`back`] as a press handler (Cancel buttons). The modal's own ways back (scrim, mouse Back)
+/// take [`back`] itself, so they can tell a refused Back from one that went back.
 pub(crate) fn back_press(s: &mut State, tx: &mut Tx) {
     back(s, tx);
 }
@@ -408,7 +409,7 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
     let footer = cancel_button("dialog-missing-cancel", false).on_press_tx(back_press);
     DialogShell::new("dialog", title, message)
         .footer(footer)
-        .modal(back_press)
+        .modal(back)
 }
 
 /// How a dialog action row is right now.
