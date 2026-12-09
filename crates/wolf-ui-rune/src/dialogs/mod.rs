@@ -168,8 +168,6 @@ pub struct DialogState {
     pub open: Option<Dialog>,
     /// Focus key that opened the dialog; restored when it closes.
     pub(crate) opener: Option<String>,
-    /// Control `open` wants focused once the dialog has laid out.
-    pub(crate) focus_pending: Option<String>,
 }
 
 #[cfg(test)]
@@ -225,12 +223,12 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
             .or_else(|| s.focus.current())
             .map(str::to_owned);
     }
-    s.dialogs.focus_pending = first_focus(s, &dialog);
-    if let Some(key) = s.dialogs.focus_pending.clone() {
-        // Post-commit focus (web `element.focus()`). The scene-only `focus_pending` above is the
-        // same intent for setups that have no live `Tx` (a scene passes `Tx::default()`).
+    if let Some(key) = first_focus(s, &dialog) {
+        // Post-commit focus (web `element.focus()`): the dialog mounts in this change's commit.
         crate::focus::request(s, tx, key);
     }
+    // The dialog owns focus now; the screen underneath owes none.
+    crate::focus::entry_placed(s);
     s.dialogs.open = Some(dialog);
 }
 
@@ -335,9 +333,8 @@ pub(crate) fn close_state(s: &mut State) -> bool {
         return false;
     }
     if let Some(opener) = s.dialogs.opener.take() {
-        s.focus.seed(opener);
+        crate::focus::returned_to(s, opener);
     }
-    s.dialogs.focus_pending = None;
     true
 }
 
@@ -356,19 +353,15 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         Dialog::PairDevice { request, pin } => pair_device::view(s, request, pin),
         Dialog::EndSession { failed } => end_session::view(s, *failed),
     };
-    Some(overlay.on_layout_tx(boot))
+    Some(overlay.on_layout_tx(laid_out))
 }
 
-/// First laid-out frame of the dialog: focus the intended control with the shared focus system.
-fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    if s.dialogs.open.is_none() {
-        return;
+/// The dialog laid out: its controls have geometry now, so the next arrow press resolves from
+/// this layout.
+fn laid_out(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.dialogs.open.is_some() {
+        crate::focus::refresh_on_layout(s, rect, tx);
     }
-    if let Some(key) = s.dialogs.focus_pending.take() {
-        crate::focus::focus_key(s, tx, key);
-    }
-    // The dialog's controls have geometry now; the next arrow press resolves from this layout.
-    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {

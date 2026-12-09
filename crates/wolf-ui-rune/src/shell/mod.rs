@@ -27,23 +27,6 @@ use rune::{Cx, El, col, el};
 
 use crate::state::{Screen, State};
 
-/// Shell-owned state that is not domain data.
-pub struct ShellState {
-    /// A screen change (or the first frame) asked for focus to be resolved once the new layout
-    /// exists. Navigation happens before the new elements have rects, so `focus::on_screen_changed`
-    /// is applied from the shell's next layout callback instead of inside the handler.
-    pub focus_pending: bool,
-}
-
-impl Default for ShellState {
-    fn default() -> Self {
-        // The first frame resolves the app's initial focus, like the Dioxus autofocus card.
-        Self {
-            focus_pending: true,
-        }
-    }
-}
-
 /// Whether this screen is a real product route with the app frame around it.
 pub fn has_chrome(screen: &Screen) -> bool {
     matches!(
@@ -62,6 +45,8 @@ pub fn can_go_back(s: &State) -> bool {
 /// matching the Dioxus z-order (dialog `z-100`, footer `z-500`). Debug scenes are returned
 /// unchanged except for the overlays (they own the whole window and have no footer).
 pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
+    // Every routed view commit is built through here.
+    s.focus.committing();
     let palette = crate::theme::palette();
     if !has_chrome(&s.screen) {
         let mut root = el()
@@ -89,22 +74,19 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
         // The header is an absolute layer, so the body reserves its height here.
         .pt(header_height)
         // A keyed node per screen: switching screens mounts a new content node, and its first
-        // layout is where focus exists to be resolved. Navigation happens before the new
-        // elements have rects, so this is the only hook that runs late enough.
-        .on_layout_tx(move |s: &mut State, _rect: [f32; 4], tx: &mut rune::Tx| {
+        // layout is where the screen's entry focus can be placed. Navigation happens before the
+        // new elements have rects, so this is the only hook that runs late enough.
+        .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx: &mut rune::Tx| {
             // A report can arrive after this route was left (the next screen's commit ran
             // first). Resolving focus for a node that is no longer the route would hand it back
             // to the screen the user just left.
             if content_key(&s.screen) != route_key {
                 return;
             }
-            if s.shell.focus_pending {
-                s.shell.focus_pending = false;
-                crate::focus::on_screen_changed(s, tx);
-            }
+            crate::focus::resolve_entry(s, tx, crate::screens::entry_focus);
             // The new screen's geometry is laid out now: keep the snapshot equal to it so the
             // next arrow press moves instead of refreshing lazily and coming back empty.
-            crate::focus::refresh_on_layout(s, _rect, tx);
+            crate::focus::refresh_on_layout(s, rect, tx);
         })
         .child(body);
 

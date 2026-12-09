@@ -29,9 +29,14 @@ fn state() -> State {
 
 /// The app as `main.rs` builds it, minus the window and services.
 fn production() -> (AppHandle<State>, Runtime<State>) {
+    production_from(state)
+}
+
+/// [`production`] booting from `init` instead of the fixtures on Profiles.
+fn production_from(init: fn() -> State) -> (AppHandle<State>, Runtime<State>) {
     let spec = AppSpec {
         poll: Some(crate::state::poll),
-        ..AppSpec::new("parity", SIZE, state, crate::root_view)
+        ..AppSpec::new("parity", SIZE, init, crate::root_view)
     };
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
@@ -471,4 +476,59 @@ fn print_confirm_hints() {
             println!("{name}\t{row}");
         }
     }
+}
+
+// --- Focus state: asks settle on commits, entry focus is placed once. ---
+
+/// Rune resolves a focus ask when the change that asked commits; after that its realized focus is
+/// the truth. That used to be judged by the animation clock moving, so with a still clock (two
+/// inputs handled before time steps, a paused clock) an ask that could not land (its control was
+/// not built) stayed "pending" and the next arrow started from a control that does not exist.
+#[test]
+fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
+    let (_, mut rt) = production();
+    let alice = format!("profiles/card/{ALICE}");
+    assert_eq!(rt.state.focus.current(), Some(alice.as_str()));
+
+    rt.update(|s, tx| crate::focus::request(s, tx, "dialog/never-built"));
+    rt.frame(0.0);
+    rt.update(|s, tx| {
+        input::dispatch(s, tx, input::Action::Right);
+    });
+    rt.frame(0.0);
+    settle(&mut rt);
+
+    let shown = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key);
+    assert_eq!(
+        shown.as_deref(),
+        Some("profiles/card/bob"),
+        "Right moves on from the card Rune still focuses"
+    );
+}
+
+/// A scene that starts with a control focused keeps it: the screen's first laid-out frame places
+/// the seed instead of the screen's own entry control (the profiles-lobby scene showed Alice
+/// focused instead of the lobby it seeds).
+#[test]
+fn a_seeded_scene_keeps_its_focus_after_the_first_layout() {
+    fn lobby_scene() -> State {
+        let mut s = State::default();
+        crate::screens::profiles::scene_profiles_lobby(&mut s);
+        s
+    }
+    let (_, rt) = production_from(lobby_scene);
+    let shown = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key);
+    assert_eq!(shown.as_deref(), Some("profiles/lobby/fixture-lobby-party"));
+    assert_eq!(
+        rt.state.focus.current(),
+        Some("profiles/lobby/fixture-lobby-party")
+    );
 }

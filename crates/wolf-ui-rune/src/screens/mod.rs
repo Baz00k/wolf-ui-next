@@ -78,8 +78,8 @@ pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
     }
 }
 
-/// The one way to change screens: starts the new screen's loads, then
-/// `focus::on_screen_changed`. Live Wolf events need nothing here: one listener runs for the whole
+/// The one way to change screens: starts the new screen's loads, then applies the screen-entry
+/// focus policy (`focus::screen_entered`). Live Wolf events need nothing here: one listener runs for the whole
 /// app (`domain::events`).
 pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     if s.screen == to {
@@ -110,7 +110,7 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     s.screen = to;
     // The snapshot still describes the screen being left. Drop it before anything can resolve an
     // arrow from those rects: the gamepad can deliver the next direction before the new screen
-    // has laid out (faster than `on_screen_changed` runs in the shell's first-layout hook).
+    // has laid out (faster than the shell's first-layout hook places its entry focus).
     crate::focus::invalidate_snapshot(s);
     // Starting a screen runs the same domain work its Dioxus route did.
     match &s.screen {
@@ -126,22 +126,26 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
         _ => {}
     }
 
-    // Focus for a routed screen is resolved here when the screen remembers the control the user
-    // came from: that needs no geometry, so the next key in a gamepad burst already continues
-    // from it and the first frame after Back shows its ring. A screen with no remembered focus
-    // (first visit) is resolved by the shell's per-screen first-layout hook: at this point the
-    // new elements exist but have no rects, and reading the previous screen's snapshot would
-    // overwrite the remembered key.
-    if crate::shell::has_chrome(&s.screen) {
-        if crate::focus::has_remembered(s) {
-            s.shell.focus_pending = false;
-            crate::focus::on_screen_changed(s, tx);
-        } else {
-            s.shell.focus_pending = true;
-        }
-    } else {
-        s.shell.focus_pending = false;
-        crate::focus::on_screen_changed(s, tx);
+    // A remembered control is restored right here: that needs no geometry, so the next key in a
+    // gamepad burst already continues from it and the first frame after Back shows its ring.
+    // Otherwise the entry focus is owed to the shell's first-layout hook: at this point the new
+    // elements exist but have no rects. Scene screens have no shell hook and place it now.
+    crate::focus::screen_entered(s, tx);
+    if !crate::shell::has_chrome(&s.screen) {
+        crate::focus::resolve_entry(s, tx, entry_focus);
+    }
+}
+
+/// The control a screen focuses when it is entered with nothing remembered, the Dioxus route's
+/// `autofocus`: the first persona card, the library's first card (or its Retry), the settings
+/// entry row. `None` while that control does not exist yet: the screen's first candidate stands
+/// in until it lands (`focus::entry_ready`).
+pub fn entry_focus(s: &State) -> Option<String> {
+    match &s.screen {
+        Screen::Profiles => profiles::entry_key(s),
+        Screen::ProfileApps { profile_id } => apps::entry_key(s, profile_id),
+        Screen::Settings => settings::entry_key(s),
+        _ => None,
     }
 }
 

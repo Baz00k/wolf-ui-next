@@ -51,11 +51,9 @@ pub struct State {
     pub domain: crate::domain::DomainState,
     pub profiles: crate::screens::profiles::ProfilesState,
     pub apps: crate::screens::apps::AppsState,
-    pub settings: crate::screens::settings::SettingsState,
     pub dialogs: crate::dialogs::DialogState,
     pub toasts: crate::ui::toast::Toasts,
     pub images: crate::images::ImagesState,
-    pub shell: crate::shell::ShellState,
     /// The UI scale's page zoom, as the root view last set it ([`crate::theme::apply`]).
     pub zoom: crate::theme::UiZoom,
 }

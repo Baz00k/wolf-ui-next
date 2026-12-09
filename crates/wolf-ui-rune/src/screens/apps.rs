@@ -85,17 +85,12 @@ const DUE_EPSILON: f64 = 1e-6;
 pub struct AppsState {
     /// The active sort: availability first, or A-Z (Dioxus `AppFilter`).
     pub filter: AppFilter,
-    /// Whether the first laid-out frame has placed focus (first card / seeded card / shell).
-    pub booted: bool,
     /// The next timed refresh, on Rune's frame clock. `Some` only while the apps screen is open,
     /// so leaving it cannot leave a timer running. While nobody can see the screen it stays set
     /// with no wake armed: coming back past it means the library is stale.
     pub poll_due: Option<f64>,
     /// A timed refresh is in flight; the next tick must not stack another request.
     pub poll_in_flight: bool,
-    /// A scene seeded `s.focus` before the first layout, so `boot` must honour it instead of the
-    /// screen's default first card. Never set by the product path.
-    seed_focus: bool,
     /// Scene-only (`apps-sort-scroll`): a library that arrives one frame after the skeleton has
     /// laid out, like the real `/apps` response. Never set by the product path.
     pub scene_late_load: Option<AppsData>,
@@ -125,20 +120,9 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     } else {
         space::S4
     };
-    // The scene's seed, captured at view-build time. A chrome-owned first-layout hook focuses the
-    // screen's first card before this screen's own layout callback runs, so reading
-    // `s.focus.current()` inside `boot` would lose a seeded card (the scrolled/pulling scenes).
-    let seed = if s.apps.booted {
-        None
-    } else {
-        s.focus.current().map(str::to_owned)
-    };
-
     // Guard against a layout report arriving after this route has been left. Rune queues the
-    // report for the node that laid out; a screen switch can commit first, and a stale boot must
-    // never move the new screen's focus (that is how an arrow press used to land on the header).
-    let boot_profile = profile_id.to_owned();
-    let mut boot_target = String::new();
+    // report for the node that laid out; a screen switch can commit first.
+    let layout_profile = profile_id.to_owned();
     // Dioxus `CardGridViewport` scroll padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
     let scroll_margin = if window_width >= 1536.0 {
         space::S10
@@ -150,19 +134,13 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     let body = match s.domain.apps(profile_id) {
         Some(Loadable::Ready(data)) => {
             let cards = cards_for(s, profile_id, data);
-            if let Some(first) = cards.first() {
-                boot_target = card_key(first);
-            }
             if cards.is_empty() {
                 empty_body()
             } else {
                 grid_body(s, profile_id, &cards, layout)
             }
         }
-        Some(Loadable::Failed(message)) => {
-            boot_target = "apps/retry".to_owned();
-            error_body(profile_id, message.clone())
-        }
+        Some(Loadable::Failed(message)) => error_body(profile_id, message.clone()),
         // `None` and `Loading`/`NotLoaded` both mean "not ready yet": the Dioxus `AppsLoading`.
         _ => loading_body(layout),
     };
@@ -176,12 +154,11 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
         .pt(pad_top)
         .fill(c.background)
         .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx: &mut Tx| {
-            if !matches!(&s.screen, Screen::ProfileApps { profile_id } if *profile_id == boot_profile) {
+            if !matches!(&s.screen, Screen::ProfileApps { profile_id } if *profile_id == layout_profile) {
                 return;
             }
             // Re-register on every layout so a resize tracks the Dioxus padding breakpoint.
             crate::focus::set_scroll_margin(s, SCROLL_KEY, scroll_margin);
-            on_layout(s, tx, seed.as_deref(), &boot_target);
             // The body's geometry changed (first layout, a new row of cards, a resize): the next
             // arrow press must resolve from this layout, not a snapshot refreshed mid-press.
             crate::focus::refresh_on_layout(s, rect, tx);
@@ -219,10 +196,8 @@ pub fn on_apps_loaded(
 /// visit's remembered card so the first card (not the last one seen) takes focus.
 pub fn prepare_entry(s: &mut State) {
     s.apps.filter = AppFilter::Available;
-    s.apps.booted = false;
     s.apps.poll_due = None;
     s.apps.poll_in_flight = false;
-    s.apps.seed_focus = false;
     s.apps.cards.borrow_mut().take();
     crate::focus::forget_screen(s);
 }
@@ -259,7 +234,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     // Scene-only: `apps-sort-scroll` simulates the real `/apps` response arriving one frame
     // after the skeleton laid out. The next views are the loaded grid; the skeleton's geometry
     // snapshot is left alone because the grid keeps the same box (see `scene_sort_scroll`).
-    if s.apps.booted
+    if crate::focus::entry_settled(s)
         && let Some(data) = s.apps.scene_late_load.take()
     {
         s.domain
@@ -915,42 +890,16 @@ fn caption(card: &AppCardData, focused: bool) -> El {
 }
 
 // ---------------------------------------------------------------------------
-// Focus boot
+// Entry focus
 // ---------------------------------------------------------------------------
 
-/// The apps screen's first laid-out frame: place initial focus. Later data changes reconcile
-/// focus from the load/refresh path ([`focus_after_load`], [`focus_after_refresh`]), because the
-/// screen root's own rect does not change when a card is added or removed.
-fn on_layout(s: &mut State, tx: &mut Tx, seed: Option<&str>, target: &str) {
-    if s.apps.booted {
-        return;
-    }
-    boot(s, tx, seed, target);
-}
-
-/// First laid-out frame: the Dioxus app autofocuses the first card (or the Retry button of the
-/// error alert). `seed` is the scene's focus key captured when the view was built; a card seed
-/// (see [`scene_scrolled`]) wins, then the autofocus target. The seed has to be captured at build
-/// time: the shell's content node lays out before this screen's own node, so by the time this
-/// callback runs `s.focus.current()` may already be the first card.
-fn boot(s: &mut State, tx: &mut Tx, seed: Option<&str>, target: &str) {
-    if s.apps.booted {
-        return;
-    }
-    s.apps.booted = true;
-    s.apps.seed_focus = false;
-    if let Some(key) = seed
-        && key
-            .strip_prefix(CARD_PREFIX)
-            .is_some_and(|seeded| !seeded.is_empty())
-    {
-        crate::focus::focus_key(s, tx, key.to_owned());
-        return;
-    }
-    if target.is_empty() {
-        crate::focus::on_screen_changed(s, tx);
-    } else {
-        crate::focus::focus_key(s, tx, target.to_owned());
+/// The control entering a profile's library focuses: its first card, or the error state's Retry.
+/// `None` while the library loads or when it is empty (the first candidate stands in).
+pub fn entry_key(s: &State, profile_id: &str) -> Option<String> {
+    match s.domain.apps(profile_id)? {
+        Loadable::Ready(data) => cards_for(s, profile_id, data).first().map(card_key),
+        Loadable::Failed(_) => Some("apps/retry".to_owned()),
+        _ => None,
     }
 }
 
@@ -974,8 +923,11 @@ pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
     };
     match target {
         // The cards mount in this change's commit, after this update: keep the ask until they do.
-        Some(Some(key)) => crate::focus::request_when_shown(s, tx, key),
-        Some(None) => crate::focus::on_screen_changed(s, tx),
+        Some(Some(key)) => {
+            crate::focus::entry_placed(s);
+            crate::focus::request_when_shown(s, tx, key);
+        }
+        Some(None) => crate::focus::refocus_screen(s, tx),
         None => {}
     }
 }
@@ -1029,7 +981,7 @@ pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
     }
     match target {
         Some(key) => crate::focus::request_when_shown(s, tx, key),
-        None => crate::focus::on_screen_changed(s, tx),
+        None => crate::focus::refocus_screen(s, tx),
     }
 }
 
@@ -1104,7 +1056,6 @@ pub fn scene_pulling(s: &mut State) {
     });
     if let Some(key) = pulling {
         s.focus.seed(key);
-        s.apps.seed_focus = true;
     }
 }
 
@@ -1119,7 +1070,6 @@ pub fn scene_scrolled(s: &mut State) {
         .map(|card| card_key(&card));
     if let Some(key) = last {
         s.focus.seed(key);
-        s.apps.seed_focus = true;
     }
 }
 

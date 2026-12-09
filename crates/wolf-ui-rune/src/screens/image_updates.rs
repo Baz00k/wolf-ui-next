@@ -209,7 +209,6 @@ mod tests {
         // No pull in flight: the Update row must start a pull.
         s.domain.pulls = crate::domain::ImagePullsState::default();
         s.screen = Screen::Settings;
-        s.settings.focus_handled();
         s
     }
 
