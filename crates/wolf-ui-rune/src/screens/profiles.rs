@@ -87,7 +87,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // (`p-2 sm:p-4 md:p-5`). The scroll viewport hides its scrollbar, so no gutter is reserved.
     let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
     let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
-    let body = match &s.domain.profiles {
+    let body = match &s.domain.profiles.data {
         Loadable::Ready(_) => ready_body(s, window_width, min_height, page_pad, grid, grid_width),
         Loadable::Failed(message) => alert_body(error_alert(
             Some("Profiles unavailable".to_owned()),
@@ -119,7 +119,7 @@ fn ready_body(
     grid: CardGrid,
     grid_width: f32,
 ) -> El {
-    let Some(data) = s.domain.profiles.ready() else {
+    let Some(data) = s.domain.profiles_ready() else {
         return loading_body(window_width, min_height, page_pad, grid, grid_width);
     };
     if !data.response.success {

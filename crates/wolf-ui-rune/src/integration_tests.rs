@@ -940,7 +940,7 @@ fn entering_apps_from_profiles_focuses_the_first_card() {
     rt.update(|s, _tx| {
         s.domain
             .profile_apps
-            .insert(ALICE.to_owned(), Loadable::Loading);
+            .insert(ALICE.to_owned(), Loadable::Loading.into());
     });
     enter(&mut rt);
     assert_eq!(
@@ -1453,7 +1453,7 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
 
     assert!(
         wait(&mut rt, &|s| !matches!(
-            s.domain.profiles,
+            s.domain.profiles.data,
             Loadable::NotLoaded | Loadable::Loading
         )),
         "profiles request settled; state is {:?}",
@@ -1594,7 +1594,7 @@ fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
     rt.update(|s, tx| {
         s.domain
             .profile_apps
-            .insert(profile.to_owned(), Loadable::Loading);
+            .insert(profile.to_owned(), Loadable::Loading.into());
         crate::screens::navigate(
             s,
             tx,

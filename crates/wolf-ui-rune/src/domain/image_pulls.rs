@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use crate::api::Update;
-use crate::domain::{Loadable, Outcome};
+use crate::domain::Outcome;
 use crate::state::State;
 
 /// Why an image is being pulled. Decides the progress label and how the result is announced.
@@ -233,12 +233,7 @@ pub fn pull_message(kind: PullKind, title: &str, outcome: PullOutcome) -> Option
 }
 
 fn mark_pulled_everywhere(s: &mut State, image: &str) {
-    for data in s
-        .domain
-        .profile_apps
-        .values_mut()
-        .filter_map(Loadable::ready_mut)
-    {
+    for data in s.domain.loaded_apps_mut() {
         if let Some(exists) = data.images.get_mut(image) {
             *exists = true;
         }

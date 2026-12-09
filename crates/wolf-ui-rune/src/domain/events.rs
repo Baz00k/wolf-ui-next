@@ -65,8 +65,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, event: &WolfEvent) -> Update {
 
     let mut changed = profiles::apply_profiles_lobby_event(&mut s.domain.lobbies, event);
     let mut apps_changed = false;
-    for (profile_id, loadable) in &mut s.domain.profile_apps {
-        if let Some(data) = loadable.ready_mut() {
+    for (profile_id, remote) in &mut s.domain.profile_apps {
+        if let Some(data) = remote.data.ready_mut() {
             apps_changed |= apps::apply_profile_lobby_event(profile_id, &mut data.lobbies, event);
         }
     }

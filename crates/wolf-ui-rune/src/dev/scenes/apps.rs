@@ -30,16 +30,17 @@ pub fn covers(s: &mut State) {
 
 pub fn loading(s: &mut State) {
     common(s, fixtures::STRESS_PROFILE_ID);
-    s.domain
-        .profile_apps
-        .insert(fixtures::STRESS_PROFILE_ID.to_owned(), Loadable::Loading);
+    s.domain.profile_apps.insert(
+        fixtures::STRESS_PROFILE_ID.to_owned(),
+        Loadable::Loading.into(),
+    );
 }
 
 pub fn error(s: &mut State) {
     common(s, fixtures::STRESS_PROFILE_ID);
     s.domain.profile_apps.insert(
         fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Failed(crate::domain::apps::APPS_LOAD_ERROR.to_owned()),
+        Loadable::Failed(crate::domain::apps::APPS_LOAD_ERROR.to_owned()).into(),
     );
 }
 
@@ -47,7 +48,7 @@ pub fn empty(s: &mut State) {
     common(s, fixtures::EMPTY_PROFILE_ID);
     s.domain.profile_apps.insert(
         fixtures::EMPTY_PROFILE_ID.to_owned(),
-        Loadable::Ready(fixtures::apps_data(fixtures::EMPTY_PROFILE_ID)),
+        Loadable::Ready(fixtures::apps_data(fixtures::EMPTY_PROFILE_ID)).into(),
     );
 }
 
@@ -99,9 +100,10 @@ pub fn sort_scroll(s: &mut State) {
     data.apps.truncate(8);
     data.apps.reverse();
     decorate_icons(&mut data);
-    s.domain
-        .profile_apps
-        .insert(fixtures::STRESS_PROFILE_ID.to_owned(), Loadable::Loading);
+    s.domain.profile_apps.insert(
+        fixtures::STRESS_PROFILE_ID.to_owned(),
+        Loadable::Loading.into(),
+    );
     s.dev.late_apps = Some(data);
 }
 
@@ -120,7 +122,7 @@ fn decorate_covers(s: &mut State, profile_id: &str) {
         .domain
         .profile_apps
         .get_mut(profile_id)
-        .and_then(Loadable::ready_mut)
+        .and_then(|remote| remote.data.ready_mut())
     else {
         return;
     };

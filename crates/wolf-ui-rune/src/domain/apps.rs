@@ -161,71 +161,67 @@ pub fn checked_apps(response: wolf_api::profiles::AppListResponse) -> Result<Vec
     }
 }
 
-/// First load or retry for one profile's apps.
-pub fn load_apps(s: &mut State, profile_id: &str) {
-    let profile_id = profile_id.to_string();
-    if s.domain
-        .profile_apps
-        .get(&profile_id)
-        .is_some_and(|loadable| loadable.is_loading())
-    {
-        return;
-    }
+/// Entering a profile's library, or Retry: the first visit (or a retry from the error) shows the
+/// loading skeleton; a library already loaded stays on screen while it refreshes. Returns whether
+/// a request was started: one per profile at a time, shared with [`refresh_apps`].
+pub fn load_apps(s: &mut State, profile_id: &str) -> bool {
     let Some(api) = s.api.clone() else {
-        return;
+        return false;
     };
-
-    s.domain
+    let remote = s
+        .domain
         .profile_apps
-        .insert(profile_id.clone(), crate::domain::Loadable::Loading);
-    api.run(
-        move |client| {
-            let profile_id = profile_id.clone();
-            async move {
-                let result = fetch_apps(&client, &profile_id).await;
-                (profile_id, result)
-            }
-        },
-        |s, _tx, (profile_id, result)| {
-            let changed = store_apps_result(s, &profile_id, result);
-            Update::Done(Outcome::AppsLoaded {
-                profile_id,
-                first: true,
-                changed,
-            })
-        },
-    );
+        .entry(profile_id.to_owned())
+        .or_default();
+    // The skeleton (or the error) was up: when this lands, its first card or Retry takes focus.
+    let first = !matches!(remote.data, Loadable::Ready(_));
+    if !remote.start() {
+        return false;
+    }
+    fetch_into_state(&api, profile_id, first);
+    true
 }
 
 /// Refresh after an action or on the apps screen's timer, without showing the loading state
-/// again (keeps the screen stable). Returns whether a request was started.
+/// again (keeps the screen stable). Returns whether a request was started: none while one for this
+/// profile is already out.
 ///
 /// A failed refresh becomes the error state: the user sees "Apps unavailable" with Retry rather
 /// than a stale library pretending Wolf is healthy. An identical result does not touch state, so a
 /// quiet library never redraws on the timer.
 pub fn refresh_apps(s: &mut State, profile_id: &str) -> bool {
-    let profile_id = profile_id.to_string();
     let Some(api) = s.api.clone() else {
         return false;
     };
+    if !s
+        .domain
+        .profile_apps
+        .entry(profile_id.to_owned())
+        .or_default()
+        .refresh()
+    {
+        return false;
+    }
+    fetch_into_state(&api, profile_id, false);
+    true
+}
+
+fn fetch_into_state(api: &crate::api::Api, profile_id: &str, first: bool) {
+    let profile_id = profile_id.to_owned();
     api.run(
-        move |client| {
-            let profile_id = profile_id.clone();
-            async move {
-                let result = fetch_apps(&client, &profile_id).await;
-                (profile_id, result)
-            }
+        move |client| async move {
+            let result = fetch_apps(&client, &profile_id).await;
+            (profile_id, result)
         },
-        |s, _tx, (profile_id, result)| {
+        move |s, _tx, (profile_id, result)| {
             let changed = store_apps_result(s, &profile_id, result);
             Update::Done(Outcome::AppsLoaded {
                 profile_id,
-                first: false,
+                first,
                 changed,
             })
         },
     );
-    true
 }
 
 /// Land one apps fetch/refresh result, but only when it differs from what the screen already
@@ -238,19 +234,19 @@ pub fn store_apps_result(
     profile_id: &str,
     result: Result<AppsData, String>,
 ) -> bool {
-    let next = match result {
-        Ok(data) => Loadable::Ready(data),
-        Err(message) => {
-            tracing::warn!(profile_id, %message, "apps request failed");
-            Loadable::Failed(message)
-        }
-    };
-    if s.domain.profile_apps.get(profile_id) == Some(&next) {
-        return false;
+    if let Err(message) = &result {
+        tracing::warn!(profile_id, %message, "apps request failed");
     }
-    s.domain.profile_apps.insert(profile_id.to_owned(), next);
-    s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
-    true
+    let changed = s
+        .domain
+        .profile_apps
+        .entry(profile_id.to_owned())
+        .or_default()
+        .replace(result);
+    if changed {
+        s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
+    }
+    changed
 }
 
 /// One app's card with its status, without building (or sorting) the rest of the library.

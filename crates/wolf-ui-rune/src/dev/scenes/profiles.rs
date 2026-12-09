@@ -22,14 +22,14 @@ pub fn profiles(s: &mut State) {
 pub fn loading(s: &mut State) {
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    s.domain.profiles.set_loading();
+    s.domain.profiles.data.set_loading();
 }
 
 /// `profiles-error`: a failed load with the retry action focused.
 pub fn error(s: &mut State) {
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    s.domain.profiles.set_failed(PROFILES_LOAD_ERROR);
+    s.domain.profiles.data.set_failed(PROFILES_LOAD_ERROR);
     s.focus.seed(RETRY_KEY);
     rune::scene_focus(RETRY_KEY, true);
 }
@@ -38,7 +38,7 @@ pub fn error(s: &mut State) {
 pub fn empty(s: &mut State) {
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    s.domain.profiles.set_ready(ProfilesData::default());
+    s.domain.profiles.data.set_ready(ProfilesData::default());
     s.domain.lobbies.clear();
 }
 
@@ -48,7 +48,7 @@ pub fn lobby(s: &mut State) {
     fixtures::fill(s);
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    if let Some(data) = s.domain.profiles.ready_mut() {
+    if let Some(data) = s.domain.profiles.data.ready_mut() {
         data.response.profiles.truncate(2);
     }
     let mut party = fixtures::lobbies()

@@ -278,12 +278,7 @@ pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
 /// Removes a lobby from every place it is listed after it stopped.
 fn remove_lobby(s: &mut State, lobby_id: &str) {
     s.domain.lobbies.retain(|lobby| lobby.id != lobby_id);
-    for data in s
-        .domain
-        .profile_apps
-        .values_mut()
-        .filter_map(crate::domain::Loadable::ready_mut)
-    {
+    for data in s.domain.loaded_apps_mut() {
         data.lobbies.retain(|lobby| lobby.id != lobby_id);
     }
 }
@@ -793,12 +788,7 @@ mod tests {
         remove_lobby(&mut s, "fixture-lobby-arcade");
 
         assert!(s.domain.lobbies.is_empty());
-        for data in s
-            .domain
-            .profile_apps
-            .values()
-            .filter_map(crate::domain::Loadable::ready)
-        {
+        for data in s.domain.loaded_apps() {
             assert!(data.lobbies.is_empty());
         }
     }

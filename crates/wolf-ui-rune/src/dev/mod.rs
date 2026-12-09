@@ -91,7 +91,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         let profile_id = profile_id.clone();
         s.domain
             .profile_apps
-            .insert(profile_id.clone(), Loadable::Ready(data));
+            .insert(profile_id.clone(), Loadable::Ready(data).into());
         crate::screens::apps::focus_after_load(s, tx, &profile_id);
         return true;
     }

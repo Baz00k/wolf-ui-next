@@ -54,6 +54,7 @@ impl<T> Loadable<T> {
         *self = Self::Ready(value);
     }
 
+    #[cfg(any(test, feature = "dev-scenes"))]
     pub fn set_failed(&mut self, message: impl Into<String>) {
         *self = Self::Failed(message.into());
     }
@@ -74,8 +75,9 @@ impl<T> Loadable<T> {
 }
 
 /// A [`Loadable`] that can be refreshed: what the screen shows, plus whether a request for it is
-/// out. "Ready while refreshing" is modelled here once, so a refresh never stacks a second request
-/// and never swaps data that is on screen for a placeholder.
+/// out. "Ready while refreshing" is modelled here once, for every screen's data, so a refresh
+/// never stacks a second request and never swaps data that is on screen for a placeholder: going
+/// back to a screen shows what it showed before, at once, while it refreshes quietly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Remote<T> {
     /// What the screen renders. Seeding it directly (fixtures, tests) is fine.
@@ -85,8 +87,15 @@ pub struct Remote<T> {
 
 impl<T> Default for Remote<T> {
     fn default() -> Self {
+        Loadable::NotLoaded.into()
+    }
+}
+
+/// Seed data with no request out (fixtures, scenes, tests).
+impl<T> From<Loadable<T>> for Remote<T> {
+    fn from(data: Loadable<T>) -> Self {
         Self {
-            data: Loadable::NotLoaded,
+            data,
             in_flight: false,
         }
     }
@@ -106,22 +115,48 @@ impl<T> Remote<T> {
         true
     }
 
-    /// Land the request's result. A failed refresh keeps the last good data (only an empty section
-    /// shows the error), so a hiccup never takes rows, and the focus on them, off the screen.
-    pub fn land(&mut self, result: Result<T, String>) {
-        self.in_flight = false;
-        match result {
-            Ok(value) => self.data.set_ready(value),
-            Err(message) => {
-                if !matches!(self.data, Loadable::Ready(_)) {
-                    self.data.set_failed(message);
-                }
-            }
+    /// Start a request in the background: nothing on screen changes (an error stays up with its
+    /// Retry, ready data stays as it is) until it lands. For refreshes nobody asked for, a timer's
+    /// or an event's. Returns false, changing nothing, while a request is already out.
+    pub fn refresh(&mut self) -> bool {
+        if self.in_flight {
+            return false;
         }
+        self.in_flight = true;
+        true
     }
 
     pub fn in_flight(&self) -> bool {
         self.in_flight
+    }
+}
+
+impl<T: PartialEq> Remote<T> {
+    /// Land the request's result. A failed refresh keeps the last good data (only an empty section
+    /// shows the error), so a hiccup never takes rows, and the focus on them, off the screen.
+    /// Returns whether what the screen shows changed: an identical refresh redraws nothing.
+    pub fn land(&mut self, result: Result<T, String>) -> bool {
+        if result.is_err() && matches!(self.data, Loadable::Ready(_)) {
+            self.in_flight = false;
+            return false;
+        }
+        self.replace(result)
+    }
+
+    /// Land a result that replaces whatever is on screen, a failed refresh included: for data
+    /// that must not pretend Wolf is healthy once it is not (the apps library, whose actions
+    /// would all fail). Returns whether what the screen shows changed.
+    pub fn replace(&mut self, result: Result<T, String>) -> bool {
+        self.in_flight = false;
+        let next = match result {
+            Ok(value) => Loadable::Ready(value),
+            Err(message) => Loadable::Failed(message),
+        };
+        if self.data == next {
+            return false;
+        }
+        self.data = next;
+        true
     }
 }
 
@@ -156,6 +191,50 @@ mod tests {
             Some("offline"),
             "nothing to keep: the error shows"
         );
+    }
+
+    #[test]
+    fn landing_reports_whether_the_screen_changed() {
+        let mut remote = Remote::from(Loadable::Ready(1u8));
+        assert!(remote.start());
+        assert!(!remote.land(Ok(1)), "an identical refresh changes nothing");
+        assert!(!remote.in_flight());
+        assert!(remote.start());
+        assert!(!remote.land(Err("offline".into())), "the data stays");
+        assert!(remote.start());
+        assert!(remote.land(Ok(2)));
+        assert_eq!(remote.data.ready(), Some(&2));
+    }
+
+    #[test]
+    fn replace_shows_a_failed_refresh() {
+        let mut remote = Remote::from(Loadable::Ready(1u8));
+        assert!(remote.start());
+        assert!(remote.replace(Err("offline".into())));
+        assert_eq!(remote.data.error(), Some("offline"));
+        assert!(!remote.in_flight());
+        assert!(remote.start());
+        assert!(
+            remote.data.is_loading(),
+            "a retry from the error shows loading"
+        );
+        assert!(remote.replace(Ok(1)));
+        assert!(remote.start());
+        assert!(
+            !remote.replace(Ok(1)),
+            "an identical library changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_background_refresh_changes_nothing_on_screen_until_it_lands() {
+        let mut remote = Remote::<u8>::from(Loadable::Failed("offline".into()));
+        assert!(remote.refresh());
+        assert_eq!(remote.data.error(), Some("offline"), "the error stays up");
+        assert!(!remote.refresh(), "one request at a time");
+        assert!(!remote.start(), "shared with visible loads");
+        assert!(remote.replace(Ok(1)));
+        assert!(!remote.in_flight());
     }
 
     #[test]

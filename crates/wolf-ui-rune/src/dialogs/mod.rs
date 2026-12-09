@@ -382,9 +382,7 @@ pub(crate) fn lobby<'a>(s: &'a State, lobby_id: &str) -> Option<&'a Lobby> {
         .find(|lobby| lobby.id == lobby_id)
         .or_else(|| {
             s.domain
-                .profile_apps
-                .values()
-                .filter_map(crate::domain::Loadable::ready)
+                .loaded_apps()
                 .flat_map(|data| data.lobbies.iter())
                 .find(|lobby| lobby.id == lobby_id)
         })

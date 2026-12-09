@@ -75,27 +75,30 @@ pub async fn fetch_profiles(api: &wolf_api::WolfApi) -> Result<(ProfilesData, Ve
     ))
 }
 
-/// First load or retry. Safe to call twice: a load already in flight is not duplicated.
+/// Load the profile list: the first load shows the skeleton, a list already loaded stays on
+/// screen while it refreshes (Back to Profiles). Safe to call twice: a load already in flight is
+/// not duplicated.
 pub fn load_profiles(s: &mut State) {
-    if s.domain.profiles.is_loading() {
-        return;
-    }
     let Some(api) = s.api.clone() else {
         return;
     };
-
-    s.domain.profiles.set_loading();
+    if !s.domain.profiles.start() {
+        return;
+    }
     api.run(
         |client| async move { fetch_profiles(&client).await },
         |s, _tx, result| {
-            match result {
+            let changed = match result {
                 Ok((data, lobbies)) => {
-                    s.domain.profiles.set_ready(data);
-                    s.domain.lobbies = lobbies;
+                    let listed = s.domain.lobbies != lobbies;
+                    if listed {
+                        s.domain.lobbies = lobbies;
+                    }
+                    s.domain.profiles.land(Ok(data)) | listed
                 }
-                Err(message) => s.domain.profiles.set_failed(message),
-            }
-            crate::api::Update::Changed
+                Err(message) => s.domain.profiles.land(Err(message)),
+            };
+            changed.into()
         },
     );
 }

@@ -85,12 +85,14 @@ pub enum Outcome {
 
 /// All domain data for one app run, outliving the screen that loaded it.
 pub struct DomainState {
-    /// Profile list plus whether it is loading or failed.
-    pub profiles: Loadable<ProfilesData>,
+    /// Profile list plus whether it is loading or failed. Going back to Profiles shows the loaded
+    /// list at once and refreshes it behind the scenes.
+    pub profiles: Remote<ProfilesData>,
     /// Multi-user lobbies shown on the profiles screen. Kept live by [`events`].
     pub lobbies: Vec<Lobby>,
-    /// Per-profile apps, keyed by profile id so going back and forth does not refetch.
-    pub profile_apps: HashMap<String, Loadable<AppsData>>,
+    /// Per-profile apps, keyed by profile id. Coming back to a library shows it at once and
+    /// refreshes it behind the scenes, one request per profile at a time.
+    pub profile_apps: HashMap<String, Remote<AppsData>>,
     /// `WOLF_SESSION_ID` captured at startup: the Moonlight session this UI belongs to.
     pub session_id: Result<String, String>,
     /// What the admin lets players change (`WOLF_UI_SETTINGS`). Nothing by default.
@@ -122,7 +124,7 @@ pub struct DomainState {
 impl Default for DomainState {
     fn default() -> Self {
         Self {
-            profiles: Loadable::NotLoaded,
+            profiles: Remote::default(),
             lobbies: Vec::new(),
             profile_apps: HashMap::new(),
             session_id: session::current_session_id(),
@@ -144,12 +146,33 @@ impl Default for DomainState {
 impl DomainState {
     /// The ready profile list, if loaded.
     pub fn profiles_ready(&self) -> Option<&ProfilesData> {
-        self.profiles.ready()
+        self.profiles.data.ready()
     }
 
     /// The loadable for one profile's apps.
     pub fn apps(&self, profile_id: &str) -> Option<&Loadable<AppsData>> {
-        self.profile_apps.get(profile_id)
+        self.profile_apps.get(profile_id).map(|remote| &remote.data)
+    }
+
+    /// Whether a load or refresh of `profile_id`'s apps is out.
+    #[cfg(test)]
+    pub fn apps_in_flight(&self, profile_id: &str) -> bool {
+        self.profile_apps
+            .get(profile_id)
+            .is_some_and(Remote::in_flight)
+    }
+
+    /// Every library that has loaded, whichever profile it belongs to.
+    pub fn loaded_apps(&self) -> impl Iterator<Item = &AppsData> {
+        self.profile_apps
+            .values()
+            .filter_map(|remote| remote.data.ready())
+    }
+
+    pub fn loaded_apps_mut(&mut self) -> impl Iterator<Item = &mut AppsData> {
+        self.profile_apps
+            .values_mut()
+            .filter_map(|remote| remote.data.ready_mut())
     }
 
     /// Whether this session is streaming a game (a lobby) rather than Wolf UI.
@@ -206,7 +229,7 @@ mod tests {
     fn new_domain_state_is_empty_until_loaded() {
         let s = State::default();
 
-        assert!(s.domain.profiles.is_not_loaded());
+        assert!(s.domain.profiles.data.is_not_loaded());
         assert!(s.domain.lobbies.is_empty());
         assert!(s.domain.profile_apps.is_empty());
         assert!(!s.domain.stopping_session);
@@ -234,7 +257,8 @@ mod tests {
         );
         events::start_listener(&s);
 
-        assert!(s.domain.profiles.is_not_loaded());
+        assert!(s.domain.profiles.data.is_not_loaded());
+        assert!(!s.domain.profiles.in_flight());
         assert!(s.domain.profile_apps.is_empty());
         assert!(s.domain.wolf_ui_image.data.is_not_loaded());
         assert!(!s.domain.stopping_session);
