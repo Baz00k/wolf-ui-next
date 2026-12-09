@@ -116,6 +116,44 @@ fn pressing_a_pin_profile_opens_the_pin_dialog() {
     );
 }
 
+/// Wolf sends `"pin": []` for a profile whose PIN was cleared. That is no PIN: no badge, no gate,
+/// and nothing to match when stopping its lobbies.
+#[test]
+fn an_empty_pin_is_no_pin() {
+    let mut s = fixture_state();
+    let pin_badges = |rt: &Runtime<State>| {
+        rt.elements()
+            .iter()
+            .filter(|e| e.key.as_deref() == Some("pin-badge"))
+            .count()
+    };
+    let with_pin = {
+        let mut rt = Runtime::new(fixture_state(), view, (1280.0, 720.0), Env::new(true, 1.0));
+        settle(&mut rt);
+        pin_badges(&rt)
+    };
+    s.domain
+        .profiles
+        .ready_mut()
+        .and_then(|data| data.response.profiles.iter_mut().find(|p| p.id == "bob"))
+        .expect("bob is a fixture profile")
+        .pin = Some(Vec::new());
+    assert_eq!(s.domain.profile_pin("bob"), None);
+    let mut rt = Runtime::new(s, view, (1280.0, 720.0), Env::new(true, 1.0));
+    settle(&mut rt);
+    assert_eq!(pin_badges(&rt), with_pin - 1, "bob has no PIN badge");
+
+    rt.click("profiles/card/bob");
+
+    assert_eq!(rt.state.dialogs.open, None, "no PIN gate");
+    assert_eq!(
+        rt.state.screen,
+        Screen::ProfileApps {
+            profile_id: "bob".to_string()
+        }
+    );
+}
+
 #[test]
 fn the_connected_players_badge_leads_with_the_group_icon() {
     let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);

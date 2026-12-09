@@ -47,8 +47,15 @@ impl ProfilesData {
     /// The PIN that protects stopping this profile's lobbies, when it has one.
     pub fn pin(&self, profile_id: &str) -> Option<Vec<i64>> {
         self.find(profile_id)
-            .and_then(|profile| profile.pin.clone())
+            .and_then(profile_pin)
+            .map(<[i64]>::to_vec)
     }
+}
+
+/// The PIN protecting `profile`, the one way a profile's PIN is read. Wolf sends `"pin": []` for
+/// a profile whose PIN was cleared: that is no PIN, not a PIN nobody can enter.
+pub fn profile_pin(profile: &Profile) -> Option<&[i64]> {
+    profile.pin.as_deref().filter(|pin| !pin.is_empty())
 }
 
 /// Fetch the profile list and the multi-user lobbies in one round trip pair.
@@ -247,6 +254,8 @@ mod tests {
         assert_eq!(data.pin("bob"), Some(vec![1, 2, 3, 4]));
         assert_eq!(data.pin("alice"), None);
         assert_eq!(data.pin("missing"), None);
+        data.response.profiles[0].pin = Some(Vec::new());
+        assert_eq!(data.pin("bob"), None, "an empty PIN is no PIN");
         assert!(data.find("bob").is_some());
         assert!(!data.is_empty());
     }

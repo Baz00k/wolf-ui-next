@@ -290,7 +290,7 @@ fn retry_button() -> El {
 fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
     let c = palette();
     let key = profile_key(&profile.id);
-    let pin = profile.pin.is_some();
+    let pin = crate::domain::profiles::profile_pin(profile).is_some();
     let label = if pin {
         format!("Unlock {}", profile.name)
     } else {
