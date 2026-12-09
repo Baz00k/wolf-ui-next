@@ -435,9 +435,9 @@ pub mod type_ {
 /// The durations/easings below are the Dioxus CSS values the springs stand in for. Keep the
 /// spring constants retargetable; use [`duration`] only for a real Rune timing curve.
 pub mod motion {
-    use rune::Spring;
     #[allow(unused_imports)]
     pub use rune::tok::motion::{POP, SETTLE, SNAP};
+    use rune::{Curve, Easing, Spring};
 
     /// Colour/border changes on focus and hover (Dioxus: `duration-200 ease-out`).
     pub const STATE: Spring = Spring::new(0.2, 0.0);
@@ -445,8 +445,15 @@ pub mod motion {
     pub const LIFT: Spring = Spring::new(0.2, 0.0);
     /// Focus reveal scrolling (Dioxus `scroll-animation.js`: 220 ms `easeOutCubic`).
     pub const SCROLL: Spring = Spring::new(0.22, 0.0);
-    /// Enter for toasts (Dioxus: 160 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`).
-    pub const TOAST_IN: Spring = Spring::new(0.22, 0.06);
+    /// Enter for toasts: 200 ms on the Dioxus `toast-enter` curve `cubic-bezier(0.2, 0.8, 0.2, 1)`
+    /// (Dioxus's 160 ms is too tight to read the 12 pt rise). A timed curve ends exactly on time,
+    /// so the entrance costs nothing after 200 ms; a spring would keep a long invisible tail.
+    pub const TOAST_IN: Curve = Curve::tween(0.2, Easing::ENTER);
+    /// Exit for toasts: 160 ms `cubic-bezier(0.4, 0, 1, 1)` (Kit's CSS exit), finishing at 160 ms.
+    pub const TOAST_OUT: Curve = Curve::tween(0.16, Easing::EXIT);
+    /// The stack settling into the slot a departing toast freed: 200 ms, no bounce. A spring so
+    /// a second dismissal mid-reflow retargets instead of restarting.
+    pub const TOAST_REFLOW: Spring = Spring::new(0.2, 0.0);
     /// App-card opacity/fade (Dioxus `duration-300 ease-out`).
     #[allow(dead_code)]
     pub const FADE: Spring = Spring::new(0.26, 0.1);

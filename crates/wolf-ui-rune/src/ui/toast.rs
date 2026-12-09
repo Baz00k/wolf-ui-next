@@ -11,6 +11,11 @@
 //! Dioxus tones (plain card 95 %, destructive 30 %). Dioxus has no success tone, so
 //! [`ToastKind::Success`] renders exactly like [`ToastKind::Info`]. The optional description is
 //! a Rune-only second line (Dioxus toasts are one line).
+//!
+//! Motion: a toast rises 12 pt and fades in over 200 ms; a dismissal fades it back down over
+//! 160 ms while the stack glides into the freed slot over 200 ms. [`Toasts::poll`] marks the
+//! expiry commit animated because a deadline wake is not an input, and Rune would otherwise
+//! unmount the toast at once.
 
 use std::time::Duration;
 
@@ -113,6 +118,14 @@ impl Toasts {
     /// only run when something asked for them.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let changed = self.expire(clock);
+        if changed {
+            // A toast's deadline arrives as a wake, not as a key or a click, so Rune would call
+            // this commit unprompted and unmount the toast in the frame it expires. Dismissal is
+            // authored UI, so ask for the exit transition (and the stack's reflow) explicitly.
+            // A commit an input already caused animates anyway, and an input handler's
+            // `tx.instant()` still wins.
+            tx.animated();
+        }
         if let Some(next) = self
             .items
             .iter()
@@ -142,22 +155,27 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     toasts || apps
 }
 
-/// Bottom-center stack for the newest toast. A keyed absolute layer: zero cost when empty and
-/// no hit target (the layer has no handlers), so it never blocks hover or presses.
+/// Bottom-center stack for the newest toast. A keyed absolute layer that is always mounted: it
+/// paints nothing and has no handlers, so it never blocks hover or presses, but it must outlive
+/// its last toast. A layer that unmounted with its last child would unmount that toast in the
+/// same commit, cutting the exit fade Rune plays for it.
 ///
 /// Dioxus renders `flex-col-reverse`, so the oldest toast sits closest to the bottom edge and
 /// newer ones stack above it. A plain column draws the newest at the top when the list is
 /// iterated newest-first, which is the same arrangement.
 pub fn view_bottom(s: &State) -> El {
     let messages = s.toasts.messages();
-    if messages.is_empty() {
-        return el();
-    }
     let c = palette();
     let mut stack = col()
         .key("toast-stack")
         .w_full()
         .max_w(448.0)
+        // Fill the layer and pack the toasts at its bottom edge. A content-sized, bottom-aligned
+        // stack would move its own top as it shrinks, carrying a departing toast down the screen
+        // while it fades; a fixed-height stack keeps every exit where it was drawn while the
+        // survivors reflow inside it.
+        .h_full()
+        .justify_end()
         .items_center()
         .gap(space::S3);
     for toast in messages.iter().rev() {
@@ -224,8 +242,17 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
         .fill(fill)
         .px(space::S4)
         .py(space::S3)
-        .transition(rune::Transition::scale(0.98).combined(rune::Transition::offset(0.0, 12.0)))
-        .motion(motion::TOAST_IN)
+        .transition(
+            // Enter from 12 pt below and 98 % scale, fading in. The same effect reversed on the
+            // way out (fade while moving back down), not an instant cut.
+            rune::Transition::scale(0.98).combined(rune::Transition::offset(0.0, 12.0)),
+        )
+        // 200 ms in on the Dioxus curve, 160 ms out; timed, so each ends exactly on time and
+        // leaves no invisible spring tail animating.
+        .transition_motion(motion::TOAST_IN, motion::TOAST_OUT)
+        // A toast leaving frees its slot at once, so the rest of the stack moves. Land those
+        // moves on the same calm 200 ms spring instead of the commit's default.
+        .motion(motion::TOAST_REFLOW)
         .on_mount(move |s: &mut State, tx: &mut Tx| {
             s.toasts.arm(id, tx.clock(), tx);
         })
@@ -265,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_viewport_has_no_layer() {
+    fn an_empty_stack_leaves_an_inert_layer_for_the_next_exit() {
         fn view(_: &State, _: &mut rune::Cx<State>) -> El {
             viewport(&State::default())
         }
@@ -276,10 +303,26 @@ mod tests {
             rune::Env::new(true, 1.0),
         );
         rt.frame(0.0);
+        let elements = rt.elements();
         assert!(
-            !rt.elements()
+            elements
                 .iter()
-                .any(|e| e.key.as_deref() == Some("toast-layer"))
+                .any(|e| e.key.as_deref() == Some("toast-layer")),
+            "the layer stays mounted so a last toast's exit can play"
+        );
+        assert!(
+            !elements.iter().any(|e| e
+                .key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("wolf-toast-"))),
+            "no toasts when the list is empty"
+        );
+        assert!(
+            elements
+                .iter()
+                .filter(|e| e.key.as_deref() == Some("toast-stack"))
+                .all(|e| e.fill.a == 0.0 && e.border_color.is_none()),
+            "the empty layer paints nothing"
         );
     }
 
@@ -351,6 +394,170 @@ mod tests {
             toast.fill,
             crate::theme::palette().toast_card,
             "Dioxus has no success tone; success messages use bg-card/95"
+        );
+    }
+
+    fn toasts_view(s: &State, _: &mut rune::Cx<State>) -> El {
+        viewport(s)
+    }
+
+    /// A toast runtime whose empty first frame has already been drawn, so anything mounted
+    /// after it plays its entrance instead of landing as an initial mount.
+    fn toasts_runtime() -> rune::Runtime<State> {
+        let mut rt = rune::Runtime::new(
+            State::default(),
+            toasts_view,
+            (800.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt
+    }
+
+    fn toast_info(rt: &rune::Runtime<State>, key: &str) -> Option<rune::ElementInfo> {
+        rt.elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+    }
+
+    fn step(rt: &mut rune::Runtime<State>, frames: usize) {
+        for _ in 0..frames {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn toast_motion_stays_quick_and_never_overshoots() {
+        assert!(
+            motion::TOAST_IN.logical_duration() <= 0.25,
+            "toast entrance is 250 ms or less"
+        );
+        assert!(
+            motion::TOAST_OUT.logical_duration() <= 0.2,
+            "toast exit is 200 ms or less"
+        );
+        // Timed curves cannot overshoot; the only spring left is the stack reflow, with no bounce.
+        assert_eq!(motion::TOAST_REFLOW.bounce, 0.0, "no overshoot in reflow");
+    }
+
+    #[test]
+    fn a_toast_rises_and_fades_in() {
+        let mut rt = toasts_runtime();
+        rt.update(|s, tx| {
+            s.toasts.push(ToastKind::Info, "Saved", None);
+            // What a key or click handler's commit asks for. A toast pushed by a data wake
+            // lands at once, which is Rune's rule for unprompted commits.
+            tx.animated();
+        });
+        rt.frame(1.0 / 60.0);
+
+        let first = toast_info(&rt, "wolf-toast-0").expect("mounted");
+        assert!(!first.exiting);
+        assert!(
+            first.opacity > 0.0 && first.opacity < 1.0,
+            "the first frame is already fading in: {}",
+            first.opacity
+        );
+        let start_y = first.rect[1];
+
+        step(&mut rt, 60);
+        let rested = toast_info(&rt, "wolf-toast-0").expect("still present");
+        assert!(
+            (rested.opacity - 1.0).abs() < 0.01,
+            "arrived: {}",
+            rested.opacity
+        );
+        assert!(
+            rested.rect[1] < start_y,
+            "it rises 12 pt into place: {} -> {}",
+            start_y,
+            rested.rect[1]
+        );
+        assert!(
+            !rested.moving,
+            "nothing keeps animating once it has arrived"
+        );
+    }
+
+    #[test]
+    fn an_expired_toast_fades_out_and_unmounts_after_its_exit() {
+        let mut rt = toasts_runtime();
+        rt.update(|s, _| {
+            s.toasts.push(ToastKind::Info, "Saved", None);
+        });
+        step(&mut rt, 2);
+        assert!(
+            toast_info(&rt, "wolf-toast-0").is_some(),
+            "mounted before the deadline"
+        );
+        let deadline = rt.state.toasts.items[0]
+            .deadline
+            .expect("the mount armed the 5 s deadline");
+
+        // The app-wide poll path: a deadline wake, not an input.
+        let mut expired = false;
+        rt.update(|s, tx| expired = s.toasts.poll(deadline + 0.001, tx));
+        assert!(expired);
+        rt.frame(1.0 / 60.0);
+
+        let leaving = toast_info(&rt, "wolf-toast-0").expect("drawn while it leaves");
+        assert!(leaving.exiting, "the exit transition is playing");
+        assert!(
+            leaving.opacity < 1.0,
+            "it fades out instead of cutting: {}",
+            leaving.opacity
+        );
+
+        step(&mut rt, 12);
+        assert!(
+            toast_info(&rt, "wolf-toast-0").is_none(),
+            "gone within the 200 ms exit budget"
+        );
+    }
+
+    #[test]
+    fn the_stack_glides_into_the_slot_a_departing_toast_freed() {
+        let mut rt = toasts_runtime();
+        rt.update(|s, _| {
+            s.toasts
+                .push_with(ToastKind::Info, "Old", None, Some(Duration::from_secs(1)));
+            s.toasts
+                .push_with(ToastKind::Info, "New", None, Some(Duration::from_secs(60)));
+        });
+        step(&mut rt, 20);
+        let before = toast_info(&rt, "wolf-toast-1").expect("newer toast").rect;
+        let deadline = rt.state.toasts.items[0]
+            .deadline
+            .expect("the mount armed the deadline");
+
+        rt.update(|s, tx| {
+            assert!(s.toasts.poll(deadline + 0.001, tx));
+        });
+        rt.frame(1.0 / 60.0);
+        let first = toast_info(&rt, "wolf-toast-1")
+            .expect("the survivor stays")
+            .rect;
+        step(&mut rt, 20);
+        let rested = toast_info(&rt, "wolf-toast-1")
+            .expect("the survivor stays")
+            .rect;
+
+        assert!(
+            rested[1] > before[1],
+            "the survivor moves down into the freed slot"
+        );
+        assert!(
+            first[1] > before[1],
+            "it starts moving on the first frame: {} -> {}",
+            before[1],
+            first[1]
+        );
+        assert!(
+            first[1] < rested[1],
+            "and glides there instead of jumping: {} -> {} -> {}",
+            before[1],
+            first[1],
+            rested[1]
         );
     }
 }
