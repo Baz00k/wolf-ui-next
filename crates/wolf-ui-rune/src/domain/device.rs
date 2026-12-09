@@ -13,7 +13,7 @@
 use wolf_api::clients::{ClientSettings, ControllerType as WireController, PartialClientSettings};
 use wolf_api::types::ClientSettingsControllersOverrideItem as SessionController;
 
-use crate::domain::Loadable;
+use crate::domain::Remote;
 use crate::permissions::DeviceGrant;
 use crate::state::State;
 use crate::ui::toast::ToastKind;
@@ -371,24 +371,18 @@ pub enum Device {
     NotStreaming,
 }
 
-/// Device section data plus whether a refresh is in flight. A refresh keeps the rows on screen
-/// so a re-entered page never loses the focused row to placeholders.
-#[derive(Debug, Default)]
-pub struct DeviceData {
-    pub state: Loadable<Device>,
-    pub requesting: bool,
-}
-
-impl DeviceData {
+/// The device section's data. A refresh keeps the rows on screen ([`Remote`]), so a re-entered
+/// page never loses the focused row to placeholders.
+impl Remote<Device> {
     pub fn streaming(&self) -> Option<&DeviceState> {
-        match self.state.ready() {
+        match self.data.ready() {
             Some(Device::Streaming(state)) => Some(state),
             _ => None,
         }
     }
 
     fn streaming_mut(&mut self) -> Option<&mut DeviceState> {
-        match self.state.ready_mut() {
+        match self.data.ready_mut() {
             Some(Device::Streaming(state)) => Some(state),
             _ => None,
         }
@@ -399,47 +393,35 @@ pub const LOAD_ERROR: &str = "Couldn't load this device's settings from Wolf.";
 
 /// Load (or refresh) this device's settings. Never stacks requests.
 pub fn load_device(s: &mut State, _grant: DeviceGrant) {
-    if s.domain.device.requesting {
+    if s.domain.device.in_flight() {
         return;
     }
     let Ok(session_id) = crate::domain::session::session_id(s).map(str::to_string) else {
-        s.domain.device.state.set_ready(Device::NotStreaming);
+        s.domain.device.data.set_ready(Device::NotStreaming);
         return;
     };
     let Some(api) = s.api.clone() else {
         return;
     };
-    if !matches!(s.domain.device.state, Loadable::Ready(_)) {
-        s.domain.device.state.set_loading();
-    }
-    s.domain.device.requesting = true;
+    s.domain.device.start();
     api.run(
         move |client| async move { fetch_device(&client, &session_id).await },
         |s, tx, result| {
-            s.domain.device.requesting = false;
-            match result {
-                Ok(device) => {
-                    // A save that started while this was in flight wins over the fetched value.
-                    let saving = s
-                        .domain
-                        .device
-                        .streaming()
-                        .and_then(|state| state.saving.map(|setting| (setting, state.saved)));
-                    s.domain.device.state.set_ready(device);
-                    if let (Some((setting, saved)), Some(state)) =
-                        (saving, s.domain.device.streaming_mut())
-                    {
-                        state.saving = Some(setting);
-                        state.saved = saved;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "failed to load device settings");
-                    // Keep rows that are already on screen; only an empty section shows the error.
-                    if !matches!(s.domain.device.state, Loadable::Ready(_)) {
-                        s.domain.device.state.set_failed(LOAD_ERROR);
-                    }
-                }
+            // A save that started while this was in flight wins over the fetched value.
+            let saving = s
+                .domain
+                .device
+                .streaming()
+                .and_then(|state| state.saving.map(|setting| (setting, state.saved)));
+            let result = result.map_err(|error| {
+                tracing::warn!(%error, "failed to load device settings");
+                LOAD_ERROR.to_string()
+            });
+            s.domain.device.land(result);
+            if let (Some((setting, saved)), Some(state)) = (saving, s.domain.device.streaming_mut())
+            {
+                state.saving = Some(setting);
+                state.saved = saved;
             }
             tx.instant();
         },
@@ -644,7 +626,10 @@ mod tests {
             &mut s,
             crate::permissions::Permissions::all().device.unwrap(),
         );
-        assert_eq!(s.domain.device.state, Loadable::Ready(Device::NotStreaming));
-        assert!(!s.domain.device.requesting);
+        assert_eq!(
+            s.domain.device.data,
+            crate::domain::Loadable::Ready(Device::NotStreaming)
+        );
+        assert!(!s.domain.device.in_flight());
     }
 }

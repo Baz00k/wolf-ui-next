@@ -15,7 +15,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use crate::domain::Loadable;
+use crate::domain::Remote;
 use crate::permissions::PairingGrant;
 use crate::state::{Screen, State};
 use crate::ui::toast::ToastKind;
@@ -49,8 +49,7 @@ pub enum PairOutcome {
 
 #[derive(Debug, Default)]
 pub struct PairingData {
-    pub requests: Loadable<Vec<PairRequest>>,
-    requesting: bool,
+    pub requests: Remote<Vec<PairRequest>>,
     /// The request whose PIN is being checked (its secret).
     pub submitting: Option<String>,
 }
@@ -65,22 +64,18 @@ pub const LOAD_ERROR: &str = "Couldn't check for devices waiting to pair.";
 
 /// Load (or refresh) the pending requests. A refresh keeps the rows on screen; never stacks.
 pub fn load_requests(s: &mut State, _grant: PairingGrant) {
-    if s.domain.pairing.requesting {
+    if s.domain.pairing.requests.in_flight() {
         return;
     }
     let Some(api) = s.api.clone() else {
         return;
     };
-    if !matches!(s.domain.pairing.requests, Loadable::Ready(_)) {
-        s.domain.pairing.requests.set_loading();
-    }
-    s.domain.pairing.requesting = true;
+    s.domain.pairing.requests.start();
     api.run(
         |client| async move { client.pairing().pending().await },
         |s, tx, result| {
-            s.domain.pairing.requesting = false;
-            match result {
-                Ok(response) => s.domain.pairing.requests.set_ready(
+            let result = result
+                .map(|response| {
                     response
                         .requests
                         .into_iter()
@@ -88,15 +83,13 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
                             secret: request.pair_secret,
                             client_ip: request.client_ip,
                         })
-                        .collect(),
-                ),
-                Err(error) => {
+                        .collect()
+                })
+                .map_err(|error| {
                     tracing::warn!(%error, "failed to load pending pair requests");
-                    if !matches!(s.domain.pairing.requests, Loadable::Ready(_)) {
-                        s.domain.pairing.requests.set_failed(LOAD_ERROR);
-                    }
-                }
-            }
+                    LOAD_ERROR.to_string()
+                });
+            s.domain.pairing.requests.land(result);
             tx.instant();
         },
     );
@@ -219,7 +212,7 @@ mod tests {
         let mut s = State::default();
         let grant = Permissions::all().pairing.unwrap();
         load_requests(&mut s, grant);
-        assert!(s.domain.pairing.requests.is_not_loaded());
+        assert!(s.domain.pairing.requests.data.is_not_loaded());
         let request = PairRequest {
             secret: "s".into(),
             client_ip: "1.2.3.4".into(),

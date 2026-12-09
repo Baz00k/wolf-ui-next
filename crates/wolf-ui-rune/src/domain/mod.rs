@@ -44,7 +44,7 @@ pub use apps::{
 pub use apps::{load_apps, refresh_apps};
 #[allow(unused_imports)]
 pub use image_pulls::{ImagePullsState, PullKind, PullOutcome};
-pub use loadable::Loadable;
+pub use loadable::{Loadable, Remote};
 #[allow(unused_imports)]
 pub use profiles::{ProfilesData, load_profiles};
 #[allow(unused_imports)]
@@ -80,11 +80,9 @@ pub struct DomainState {
     /// it, so focus moves never rebuild the list and real changes always do.
     pub apps_revision: u64,
     /// The Wolf UI image shown on the settings page.
-    pub wolf_ui_image: Loadable<WolfUiImageState>,
-    /// A Wolf UI image load is in flight (a refresh keeps the ready data on screen).
-    pub wolf_ui_image_requesting: bool,
+    pub wolf_ui_image: Remote<WolfUiImageState>,
     /// This device's Wolf client settings and stream summary (settings page).
-    pub device: device::DeviceData,
+    pub device: Remote<device::Device>,
     /// Moonlight clients waiting to pair, and the attempt in flight (settings page).
     pub pairing: pairing::PairingData,
     /// Bumped whenever the lobby listener is replaced, so stale tasks never write state.
@@ -107,9 +105,8 @@ impl Default for DomainState {
             pending_lobby_action: None,
             pulls: ImagePullsState::default(),
             apps_revision: 0,
-            wolf_ui_image: Loadable::NotLoaded,
-            wolf_ui_image_requesting: false,
-            device: device::DeviceData::default(),
+            wolf_ui_image: Remote::default(),
+            device: Remote::default(),
             pairing: pairing::PairingData::default(),
             lobby_generation: 0,
             lobby_task: None,
@@ -286,7 +283,7 @@ mod tests {
         assert!(!s.domain.stopping_session);
         assert!(s.domain.pending_app_action.is_none());
         assert!(!s.domain.pulls.is_active());
-        assert!(s.domain.wolf_ui_image.is_not_loaded());
+        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
         assert_eq!(s.domain.pull_progress("ghcr.io/x/y:latest"), 0);
         assert_eq!(s.domain.pull_outcome("ghcr.io/x/y:latest"), None);
         assert_eq!(lobby_generation(&s), 0);
@@ -307,7 +304,7 @@ mod tests {
 
         assert!(s.domain.profiles.is_not_loaded());
         assert!(s.domain.profile_apps.is_empty());
-        assert!(s.domain.wolf_ui_image.is_not_loaded());
+        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
         assert!(!s.domain.stopping_session);
         assert_eq!(lobby_generation(&s), 0);
     }

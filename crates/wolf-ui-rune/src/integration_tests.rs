@@ -646,7 +646,7 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                 ),
                 Step::ImageUpdates => {
                     assert!(
-                        !rt.state.domain.wolf_ui_image.is_loading(),
+                        !rt.state.domain.wolf_ui_image.data.is_loading(),
                         "no API in tests: the update press returns without a request"
                     );
                     assert_eq!(

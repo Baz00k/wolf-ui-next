@@ -4,7 +4,6 @@
 use wolf_api::apps::App;
 use wolf_api::types::{AppDocker, Runner};
 
-use crate::domain::Loadable;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
@@ -66,30 +65,21 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
 /// Refreshing data that is already ready keeps it on screen (no placeholder flash, the focused
 /// row stays focusable); a failed refresh keeps the last good data. Never stacks requests.
 pub fn load_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
-    if s.domain.wolf_ui_image_requesting {
+    if s.domain.wolf_ui_image.in_flight() {
         return;
     }
     let Some(api) = s.api.clone() else {
         return;
     };
 
-    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
-        s.domain.wolf_ui_image.set_loading();
-    }
-    s.domain.wolf_ui_image_requesting = true;
+    s.domain.wolf_ui_image.start();
     api.run(
         |client| async move { load_wolf_ui_image_state(&client).await },
         |s, tx, result| {
-            s.domain.wolf_ui_image_requesting = false;
-            match result {
-                Ok(image) => s.domain.wolf_ui_image.set_ready(image),
-                Err(message) => {
-                    tracing::warn!(%message, "Wolf UI image lookup failed");
-                    if !matches!(s.domain.wolf_ui_image, Loadable::Ready(_)) {
-                        s.domain.wolf_ui_image.set_failed(message);
-                    }
-                }
+            if let Err(message) = &result {
+                tracing::warn!(%message, "Wolf UI image lookup failed");
             }
+            s.domain.wolf_ui_image.land(result);
             tx.instant();
         },
     );
@@ -100,6 +90,7 @@ pub fn update_wolf_ui_image(s: &mut State, _grant: UpdateGrant) {
     let Some(image) = s
         .domain
         .wolf_ui_image
+        .data
         .ready()
         .map(|state| state.source.clone())
     else {

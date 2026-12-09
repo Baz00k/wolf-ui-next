@@ -83,7 +83,7 @@ pub fn entry_key(s: &State) -> Option<String> {
         return Some(SOUNDS_KEY.to_string());
     }
     if permissions.pairing.is_some() {
-        match &s.domain.pairing.requests {
+        match &s.domain.pairing.requests.data {
             Loadable::Ready(requests) => {
                 return Some(
                     requests
@@ -96,7 +96,7 @@ pub fn entry_key(s: &State) -> Option<String> {
         }
     }
     if permissions.update.is_some() {
-        match &s.domain.wolf_ui_image {
+        match &s.domain.wolf_ui_image.data {
             Loadable::Ready(_) => return Some(super::image_updates::UPDATE_KEY.to_string()),
             Loadable::Failed(_) => return Some(super::image_updates::RETRY_KEY.to_string()),
             Loadable::NotLoaded | Loadable::Loading => {}
@@ -206,7 +206,7 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 }
 
 fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
-    let rows = match &s.domain.device.state {
+    let rows = match &s.domain.device.data {
         Loadable::NotLoaded | Loadable::Loading => DeviceSetting::ALL
             .into_iter()
             .map(|setting| {
@@ -305,7 +305,7 @@ fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
         crate::domain::pairing::load_requests(s, grant);
         tx.instant();
     };
-    let rows = match &s.domain.pairing.requests {
+    let rows = match &s.domain.pairing.requests.data {
         Loadable::NotLoaded | Loadable::Loading => {
             vec![
                 ListRow::new("settings/pairing/loading", "Devices waiting to pair", width)
@@ -402,7 +402,7 @@ pub fn scene_pairing_only(s: &mut State) {
 /// `--scene settings-pairing-empty`: pairing allowed, nobody waiting.
 pub fn scene_pairing_empty(s: &mut State) {
     scene_page(s);
-    s.domain.pairing.requests.set_ready(Vec::new());
+    s.domain.pairing.requests.data.set_ready(Vec::new());
     scene_focus(s, PAIRING_REFRESH_KEY);
 }
 
@@ -434,9 +434,9 @@ fn open_pair_dialog(s: &mut State, digits: &[i64]) {
 /// `--scene settings-loading`: every lookup in flight; the sounds row is the entry focus.
 pub fn scene_loading(s: &mut State) {
     scene_page(s);
-    s.domain.device.state.set_loading();
-    s.domain.pairing.requests.set_loading();
-    s.domain.wolf_ui_image.set_loading();
+    s.domain.device.data.set_loading();
+    s.domain.pairing.requests.data.set_loading();
+    s.domain.wolf_ui_image.data.set_loading();
     if let Some(key) = entry_key(s) {
         scene_focus(s, key);
     }
@@ -447,7 +447,7 @@ pub fn scene_device_error(s: &mut State) {
     scene_page(s);
     s.domain
         .device
-        .state
+        .data
         .set_failed(crate::domain::device::LOAD_ERROR);
     scene_focus(s, DEVICE_RETRY_KEY);
 }
@@ -455,7 +455,7 @@ pub fn scene_device_error(s: &mut State) {
 /// `--scene settings-not-streaming`: no Moonlight session (a dev run): the device rows explain.
 pub fn scene_not_streaming(s: &mut State) {
     scene_page(s);
-    s.domain.device.state.set_ready(Device::NotStreaming);
+    s.domain.device.data.set_ready(Device::NotStreaming);
     s.preferences.values.ui_sounds = false;
     if let Some(key) = entry_key(s) {
         scene_focus(s, key);
@@ -482,7 +482,7 @@ pub fn scene_picker(s: &mut State) {
 pub fn scene_changed(s: &mut State) {
     use crate::domain::device::{ControllerSetting, ControllerType, Speed, SpeedPreset};
     scene_page(s);
-    if let Some(Device::Streaming(state)) = s.domain.device.state.ready_mut() {
+    if let Some(Device::Streaming(state)) = s.domain.device.data.ready_mut() {
         state.saved.controller = ControllerSetting::Uniform(ControllerType::PlayStation);
         state.saved.mouse = Speed::Preset(SpeedPreset::Faster);
         state.saving = Some(DeviceSetting::Mouse);
@@ -598,7 +598,7 @@ mod tests {
         });
         open_settings(&mut rt);
         assert_eq!(
-            rt.state.domain.device.state,
+            rt.state.domain.device.data,
             Loadable::Ready(Device::NotStreaming),
             "no session id: the page knows at once, no request"
         );
@@ -885,8 +885,8 @@ mod tests {
     fn loading_rows_are_placeholders_and_a_late_load_keeps_focus() {
         let mut rt = app_runtime((1920.0, 1080.0), || {
             let mut s = profiles_state();
-            s.domain.device.state.set_loading();
-            s.domain.wolf_ui_image.set_loading();
+            s.domain.device.data.set_loading();
+            s.domain.wolf_ui_image.data.set_loading();
             s
         });
         open_settings(&mut rt);
@@ -903,7 +903,7 @@ mod tests {
         rt.update(|s, _| {
             s.domain
                 .device
-                .state
+                .data
                 .set_ready(Device::Streaming(crate::fixtures::device()));
         });
         settle(&mut rt);
@@ -925,7 +925,7 @@ mod tests {
             let mut s = profiles_state();
             s.domain
                 .device
-                .state
+                .data
                 .set_failed(crate::domain::device::LOAD_ERROR);
             s
         });

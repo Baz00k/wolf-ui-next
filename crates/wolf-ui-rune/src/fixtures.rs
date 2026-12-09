@@ -176,13 +176,13 @@ pub fn fill(s: &mut State) {
         fill_apps(s, profile_id);
     }
     fill_pull(s);
-    s.domain.wolf_ui_image.set_ready(wolf_ui_image());
+    s.domain.wolf_ui_image.data.set_ready(wolf_ui_image());
     s.domain
         .device
-        .state
+        .data
         .set_ready(crate::domain::device::Device::Streaming(device()));
     s.domain.session_id = Ok("fixture-session-1".to_string());
-    s.domain.pairing.requests.set_ready(pair_requests());
+    s.domain.pairing.requests.data.set_ready(pair_requests());
     s.domain.permissions = crate::permissions::Permissions::all();
     s.domain.auto_update_enabled = false;
 }
@@ -214,13 +214,9 @@ pub fn fill_apps(s: &mut State, profile_id: &str) {
 /// Image pulls: one download in progress, one finished update.
 pub fn fill_pull(s: &mut State) {
     let mut pulls = ImagePullsState::default();
-    pulls
-        .active
-        .insert(STEAM_IMAGE.to_string(), PullKind::Download);
-    pulls.progress.insert(STEAM_IMAGE.to_string(), 42);
-    pulls
-        .outcomes
-        .insert(WOLF_UI_IMAGE.to_string(), PullOutcome::UpToDate);
+    pulls.start(STEAM_IMAGE, PullKind::Download);
+    pulls.set_progress(STEAM_IMAGE, 42);
+    pulls.finish(WOLF_UI_IMAGE, PullOutcome::UpToDate);
     s.domain.pulls = pulls;
 }
 
@@ -342,23 +338,23 @@ pub fn dump_lines(s: &State) -> Vec<String> {
         }
     }
 
+    let mut active = s.domain.pulls.active().collect::<Vec<_>>();
+    let mut outcomes = s.domain.pulls.outcomes().collect::<Vec<_>>();
     lines.push(format!(
         "image pulls: {} active, {} outcomes",
-        s.domain.pulls.active.len(),
-        s.domain.pulls.outcomes.len()
+        active.len(),
+        outcomes.len()
     ));
-    let mut active = s.domain.pulls.active.iter().collect::<Vec<_>>();
-    active.sort_by_key(|(image, _)| image.as_str());
-    for (image, kind) in active {
+    active.sort_by_key(|(image, _, _)| *image);
+    for (image, kind, progress) in active {
         lines.push(format!(
             "  {} {} {}%",
             image,
             kind.progress_label(),
-            s.domain.pulls.progress(image)
+            progress
         ));
     }
-    let mut outcomes = s.domain.pulls.outcomes.iter().collect::<Vec<_>>();
-    outcomes.sort_by_key(|(image, _)| image.as_str());
+    outcomes.sort_by_key(|(image, _)| *image);
     for (image, outcome) in outcomes {
         lines.push(format!("  {} outcome={outcome:?}", image));
     }
@@ -370,7 +366,7 @@ pub fn dump_lines(s: &State) -> Vec<String> {
             Err(error) => error.clone(),
         }
     ));
-    if let Some(image) = s.domain.wolf_ui_image.ready() {
+    if let Some(image) = s.domain.wolf_ui_image.data.ready() {
         lines.push(format!(
             "wolf ui image: {} (version {}) installed={}",
             image.source, image.version, image.installed
@@ -496,7 +492,7 @@ mod tests {
             s.domain.pull_outcome(WOLF_UI_IMAGE),
             Some(PullOutcome::UpToDate)
         );
-        assert!(s.domain.wolf_ui_image.is_ready());
+        assert!(s.domain.wolf_ui_image.data.is_ready());
         assert_eq!(s.domain.profile_pin(PIN_PROFILE_ID), Some(vec![1, 2, 3, 4]));
     }
 

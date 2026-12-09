@@ -45,39 +45,101 @@ impl PullOutcome {
     }
 }
 
-/// Active pulls, their whole-percent progress, and the latest result per image.
+/// Where one image's pull stands: running with its whole-percent progress, or finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pull {
+    Active { kind: PullKind, progress: u8 },
+    Finished(PullOutcome),
+}
+
+/// Every image pull this run started, keyed by image reference: one entry per image, so an image
+/// can't be active without progress or keep a stale entry in a second map.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImagePullsState {
-    pub active: HashMap<String, PullKind>,
-    pub progress: HashMap<String, u8>,
-    pub outcomes: HashMap<String, PullOutcome>,
+    pulls: HashMap<String, Pull>,
 }
 
 impl ImagePullsState {
+    /// Mark `image` as pulling from 0%. False when it already is.
+    pub fn start(&mut self, image: &str, kind: PullKind) -> bool {
+        if self.is_pulling(image) {
+            return false;
+        }
+        self.pulls
+            .insert(image.to_owned(), Pull::Active { kind, progress: 0 });
+        true
+    }
+
+    /// Record an active pull's progress. Returns whether the whole percent changed.
+    pub fn set_progress(&mut self, image: &str, percent: u8) -> bool {
+        match self.pulls.get_mut(image) {
+            Some(Pull::Active { progress, .. }) if *progress != percent => {
+                *progress = percent;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The pull ended: keep its outcome.
+    pub fn finish(&mut self, image: &str, outcome: PullOutcome) {
+        self.pulls.insert(image.to_owned(), Pull::Finished(outcome));
+    }
+
     pub fn kind(&self, image: &str) -> Option<PullKind> {
-        self.active.get(image).copied()
+        match self.pulls.get(image) {
+            Some(Pull::Active { kind, .. }) => Some(*kind),
+            _ => None,
+        }
     }
 
     pub fn is_pulling(&self, image: &str) -> bool {
-        self.active.contains_key(image)
+        self.kind(image).is_some()
     }
 
     pub fn progress(&self, image: &str) -> u8 {
-        self.progress.get(image).copied().unwrap_or(0)
+        match self.pulls.get(image) {
+            Some(Pull::Active { progress, .. }) => *progress,
+            _ => 0,
+        }
     }
 
+    /// The latest finished pull's outcome. A pull that is running again has none until it ends.
     pub fn outcome(&self, image: &str) -> Option<PullOutcome> {
-        self.outcomes.get(image).copied()
+        match self.pulls.get(image) {
+            Some(Pull::Finished(outcome)) => Some(*outcome),
+            _ => None,
+        }
     }
 
     #[cfg(test)]
     pub fn is_active(&self) -> bool {
-        !self.active.is_empty()
+        self.active().next().is_some()
+    }
+
+    /// Running pulls: image, kind, progress (any order).
+    pub fn active(&self) -> impl Iterator<Item = (&str, PullKind, u8)> {
+        self.pulls.iter().filter_map(|(image, pull)| match pull {
+            Pull::Active { kind, progress } => Some((image.as_str(), *kind, *progress)),
+            Pull::Finished(_) => None,
+        })
+    }
+
+    /// Finished pulls: image and outcome (any order).
+    pub fn outcomes(&self) -> impl Iterator<Item = (&str, PullOutcome)> {
+        self.pulls.iter().filter_map(|(image, pull)| match pull {
+            Pull::Finished(outcome) => Some((image.as_str(), *outcome)),
+            Pull::Active { .. } => None,
+        })
     }
 
     /// Marks `images` present for every image whose latest pull succeeded.
     pub fn mark_pulled(&self, images: &mut HashMap<String, bool>) {
-        mark_pulled(images, &self.outcomes);
+        for (image, exists) in images.iter_mut() {
+            if self.outcome(image).is_some_and(PullOutcome::is_success) {
+                *exists = true;
+            }
+        }
     }
 }
 
@@ -91,8 +153,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
         return;
     };
 
-    s.domain.pulls.active.insert(image.clone(), kind);
-    s.domain.pulls.progress.insert(image.clone(), 0);
+    s.domain.pulls.start(&image, kind);
 
     let task_image = image.clone();
     api.spawn(move |client, handle| async move {
@@ -101,13 +162,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
         let result = pull_image(&client, &progress_image, |value| {
             let percent = value.round() as u8;
             let image = progress_image.clone();
-            progress_handle.update_if(move |s, _tx| {
-                if s.domain.pulls.progress.get(&image) == Some(&percent) {
-                    return false;
-                }
-                s.domain.pulls.progress.insert(image, percent);
-                true
-            });
+            progress_handle.update_if(move |s, _tx| s.domain.pulls.set_progress(&image, percent));
         })
         .await;
 
@@ -121,9 +176,7 @@ pub fn start_image_pull(s: &mut State, image: String, kind: PullKind, title: Str
         };
 
         handle.update(move |s, tx| {
-            s.domain.pulls.active.remove(&task_image);
-            s.domain.pulls.progress.remove(&task_image);
-            s.domain.pulls.outcomes.insert(task_image.clone(), outcome);
+            s.domain.pulls.finish(&task_image, outcome);
             if outcome.is_success() {
                 mark_pulled_everywhere(s, &task_image);
             }
@@ -209,17 +262,6 @@ fn mark_pulled_everywhere(s: &mut State, image: &str) {
     }
 }
 
-fn mark_pulled(images: &mut HashMap<String, bool>, outcomes: &HashMap<String, PullOutcome>) {
-    for (image, exists) in images.iter_mut() {
-        if matches!(
-            outcomes.get(image),
-            Some(PullOutcome::Downloaded | PullOutcome::UpToDate)
-        ) {
-            *exists = true;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,20 +272,22 @@ mod tests {
             ("downloaded".to_string(), false),
             ("up-to-date".to_string(), false),
             ("failed".to_string(), false),
+            ("pulling".to_string(), false),
             ("untouched".to_string(), false),
         ]);
-        let outcomes = HashMap::from([
-            ("downloaded".to_string(), PullOutcome::Downloaded),
-            ("up-to-date".to_string(), PullOutcome::UpToDate),
-            ("failed".to_string(), PullOutcome::Failed),
-            ("not-listed".to_string(), PullOutcome::Downloaded),
-        ]);
+        let mut pulls = ImagePullsState::default();
+        pulls.finish("downloaded", PullOutcome::Downloaded);
+        pulls.finish("up-to-date", PullOutcome::UpToDate);
+        pulls.finish("failed", PullOutcome::Failed);
+        pulls.finish("not-listed", PullOutcome::Downloaded);
+        pulls.start("pulling", PullKind::Download);
 
-        mark_pulled(&mut images, &outcomes);
+        pulls.mark_pulled(&mut images);
 
         assert!(images["downloaded"]);
         assert!(images["up-to-date"]);
         assert!(!images["failed"]);
+        assert!(!images["pulling"]);
         assert!(!images["untouched"]);
         assert!(!images.contains_key("not-listed"));
     }
@@ -251,8 +295,11 @@ mod tests {
     #[test]
     fn pulls_state_reports_progress_and_outcomes() {
         let mut pulls = ImagePullsState::default();
-        pulls.active.insert("image".to_string(), PullKind::Download);
-        pulls.progress.insert("image".to_string(), 42);
+        assert!(pulls.start("image", PullKind::Download));
+        assert!(!pulls.start("image", PullKind::Update), "already pulling");
+        assert!(pulls.set_progress("image", 42));
+        assert!(!pulls.set_progress("image", 42), "same percent: no change");
+        assert!(!pulls.set_progress("other", 10), "not pulling: ignored");
 
         assert!(pulls.is_active());
         assert!(pulls.is_pulling("image"));
@@ -261,13 +308,17 @@ mod tests {
         assert_eq!(pulls.progress("other"), 0);
         assert_eq!(pulls.outcome("image"), None);
 
-        pulls.active.clear();
-        pulls
-            .outcomes
-            .insert("image".to_string(), PullOutcome::Failed);
+        pulls.finish("image", PullOutcome::Failed);
         assert!(!pulls.is_active());
         assert!(!pulls.is_pulling("image"));
+        assert_eq!(pulls.progress("image"), 0);
         assert_eq!(pulls.outcome("image"), Some(PullOutcome::Failed));
+
+        assert!(
+            pulls.start("image", PullKind::Download),
+            "a failed image can be pulled again"
+        );
+        assert_eq!(pulls.outcome("image"), None);
     }
 
     #[test]
