@@ -14,6 +14,7 @@
 use rune::{El, Tx, text};
 
 use super::interactive::{Look, Ring, interactive};
+use crate::audio::Sound;
 use crate::theme::{palette, radius, space, type_};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,6 +74,7 @@ pub struct Button {
     content: Option<El>,
     font: Option<rune::TextStyle>,
     grow: bool,
+    sound: Sound,
 }
 
 impl Button {
@@ -90,6 +92,7 @@ impl Button {
             content: None,
             font: None,
             grow: false,
+            sound: Sound::Select,
         }
     }
 
@@ -101,6 +104,14 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// The blip a pointer/touch activation plays. Defaults to [`Sound::Select`]; a control whose
+    /// meaning is "go back / close" asks for [`Sound::Back`] instead. Keyboard and gamepad
+    /// activation keep their sounds from `input::dispatch`, so this never doubles them.
+    pub fn sound(mut self, sound: Sound) -> Self {
+        self.sound = sound;
         self
     }
 
@@ -179,7 +190,7 @@ impl Button {
             .unwrap_or_else(|| self.label.clone());
 
         // Dioxus `focus-visible:outline-3 focus-visible:outline-offset-2`.
-        let mut b = interactive(key, label, look, Ring::Control, self.disabled)
+        let mut b = interactive(key, label, look, Ring::Control, self.disabled, self.sound)
             .h(height)
             .center()
             .gap(space::S3)
@@ -220,12 +231,13 @@ impl Button {
 
     /// Finish with a plain handler (`&mut State`).
     pub fn on_press<S: 'static>(self, f: impl Fn(&mut S) + 'static) -> El {
-        self.base().on_press(f)
+        self.base()
+            .chain_on_press_tx(move |s: &mut S, _tx: &mut Tx| f(s))
     }
 
     /// Finish with a handler that also gets [`Tx`] (toasts, focus moves, instant commits).
     pub fn on_press_tx<S: 'static>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        self.base().on_press_tx(f)
+        self.base().chain_on_press_tx(f)
     }
 
     /// Finish a disabled or purely decorative button: no handler, not a Tab stop.

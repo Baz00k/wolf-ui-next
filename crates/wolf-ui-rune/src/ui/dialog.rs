@@ -30,6 +30,7 @@
 
 use rune::{El, col, el, row, text};
 
+use crate::audio::Sound;
 use crate::theme::{border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
@@ -60,6 +61,10 @@ pub trait PointerHost: 'static {
         _tx: &mut rune::Tx,
     ) {
     }
+
+    /// A pointer action the dialog performs itself (a scrim dismissal) requests a UI sound here.
+    /// The app's state plays it; test and scene states ignore it.
+    fn play_sound(&mut self, _sound: Sound) {}
 }
 
 /// [`dialog`] with a pinned footer row (actions).
@@ -76,12 +81,20 @@ pub fn dialog_with_footer<S: PointerHost>(
     // The mouse's back side button means Back here too: an open modal owns the presses inside
     // it, so the dialog carries the handler on its panel and Back dismisses like Escape.
     let back_dismiss = dismiss.clone();
+    let sound_dismiss = dismiss.clone();
     let back = move |s: &mut S, button: rune::PointerButton, _tx: &mut rune::Tx| {
         if button != rune::PointerButton::Back {
             return false;
         }
         back_dismiss(s);
+        s.play_sound(Sound::Back);
         true
+    };
+    // A pointer/touch dismissal (a scrim press) is a "back" action; Escape is consumed by
+    // `input::dispatch` before the modal sees it, so it never plays a second Back here.
+    let dismiss_with_sound = move |s: &mut S| {
+        sound_dismiss(s);
+        s.play_sound(Sound::Back);
     };
     let panel = dialog_panel_sized(
         key.clone(),
@@ -93,7 +106,7 @@ pub fn dialog_with_footer<S: PointerHost>(
         body,
         footer,
     )
-    .modal(true, dismiss)
+    .modal(true, dismiss_with_sound)
     .on_button(back.clone());
     dialog_scrim(key, panel, c, back)
 }
@@ -167,12 +180,18 @@ fn dialog_with_footer_sized_opts<S: PointerHost>(
     let c = palette();
     let key = key.into();
     let back_dismiss = dismiss.clone();
+    let sound_dismiss = dismiss.clone();
     let back = move |s: &mut S, button: rune::PointerButton, tx: &mut rune::Tx| {
         if button != rune::PointerButton::Back {
             return false;
         }
         back_dismiss(s, tx);
+        s.play_sound(Sound::Back);
         true
+    };
+    let dismiss_with_sound = move |s: &mut S, tx: &mut rune::Tx| {
+        sound_dismiss(s, tx);
+        s.play_sound(Sound::Back);
     };
     let panel = dialog_panel_sized_with(
         key.clone(),
@@ -185,7 +204,7 @@ fn dialog_with_footer_sized_opts<S: PointerHost>(
         body,
         footer,
     )
-    .modal_tx(true, dismiss)
+    .modal_tx(true, dismiss_with_sound)
     .on_button(back.clone());
     dialog_scrim(key, panel, c, back)
 }
@@ -367,6 +386,8 @@ pub fn cancel_button<S: 'static>(
         .size(ButtonSize::Xl)
         .grow()
         .disabled(disabled)
+        // A Cancel is a pointer "back": the Back blip, not Select.
+        .sound(crate::audio::Sound::Back)
         .content(cancel_content())
         .on_press(on_press)
 }

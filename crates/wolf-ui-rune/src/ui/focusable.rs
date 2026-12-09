@@ -8,6 +8,7 @@
 use rune::{El, Tx};
 
 use super::interactive::{Look, Ring, interactive};
+use crate::audio::Sound;
 use crate::theme::radius;
 
 /// A focusable wrapper around `content` (custom rows, tiles, list items). Callers size and fill
@@ -18,11 +19,18 @@ pub fn focusable_tx<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
     content: El,
 ) -> El {
-    interactive(key, action_label, Look::Bare, Ring::Control, false)
-        .radius(radius::LG)
-        .press_scale(0.985)
-        .on_press_tx(on_press)
-        .child(content)
+    interactive(
+        key,
+        action_label,
+        Look::Bare,
+        Ring::Control,
+        false,
+        Sound::Select,
+    )
+    .radius(radius::LG)
+    .press_scale(0.985)
+    .chain_on_press_tx(on_press)
+    .child(content)
 }
 
 #[cfg(test)]

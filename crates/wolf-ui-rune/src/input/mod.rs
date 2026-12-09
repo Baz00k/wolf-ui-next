@@ -252,6 +252,10 @@ impl crate::ui::dialog::PointerHost for State {
     fn pointer_pressed(&mut self, button: rune::PointerButton, p: rune::PointerEvent, tx: &mut Tx) {
         pointer_pressed(self, button, p, tx);
     }
+
+    fn play_sound(&mut self, sound: Sound) {
+        crate::audio::play(self, sound);
+    }
 }
 
 /// Route an action: directions → focus::move_focus, Confirm → focus::activate_focused,
@@ -709,6 +713,51 @@ mod tests {
             shows_focus(&rt, "one"),
             "a click on the hovered control keeps the look hover gave it"
         );
+    }
+
+    /// Moving the mouse focuses (and repaints) a control but is not an activation: the launcher
+    /// must stay silent until the user actually presses something.
+    #[test]
+    fn hovering_requests_no_ui_sound() {
+        let mut rt = buttons_runtime();
+        let (x, y) = rt.find("one").expect("button");
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(shows_focus(&rt, "one"), "hover moved the focus");
+        assert_eq!(
+            rt.state.audio.take_requested(),
+            Vec::<Sound>::new(),
+            "hover is silent"
+        );
+    }
+
+    /// A pointer press is a Select, exactly like Confirm on a gamepad.
+    #[test]
+    fn a_mouse_click_requests_one_select() {
+        let mut rt = buttons_runtime();
+        let (x, y) = rt.find("one").expect("button");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.audio.take_requested(), vec![Sound::Select]);
+    }
+
+    /// Keyboard Confirm still sounds through `dispatch` only; the press handler must not add a
+    /// second blip on top of it.
+    #[test]
+    fn keyboard_confirm_requests_exactly_one_select() {
+        let mut rt = buttons_runtime();
+        rt.update(|_, tx| tx.focus("one", true));
+        rt.frame(1.0 / 60.0);
+
+        press(&mut rt, Key::Enter);
+        // `dispatch` sends the control a synthetic Space; let it land.
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.audio.take_requested(), vec![Sound::Select]);
     }
 
     fn targets_runtime() -> Runtime<State> {

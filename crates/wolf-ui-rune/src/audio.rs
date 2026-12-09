@@ -111,6 +111,9 @@ impl Sound {
 #[derive(Default)]
 pub struct AudioState {
     service: Option<AudioService>,
+    /// Test seam: every sound `play` was asked for, in order, even when no device/service exists.
+    #[cfg(test)]
+    requested: std::cell::RefCell<Vec<Sound>>,
 }
 
 /// Cheap, clone-free handle to the audio thread. Sending a `Sound` is just an `mpsc` send.
@@ -150,8 +153,19 @@ pub fn play(s: &State, sound: Sound) {
     if !s.preferences.values.ui_sounds {
         return;
     }
+    #[cfg(test)]
+    s.audio.requested.borrow_mut().push(sound);
     if let Some(service) = &s.audio.service {
         service.play(sound);
+    }
+}
+
+#[cfg(test)]
+impl AudioState {
+    /// The sounds requested since the last call, for tests that prove input wiring asks for the
+    /// right blip (a real run has no audio device in the harness).
+    pub fn take_requested(&self) -> Vec<Sound> {
+        std::mem::take(&mut *self.requested.borrow_mut())
     }
 }
 
