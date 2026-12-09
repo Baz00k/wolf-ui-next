@@ -295,8 +295,7 @@ fn schedule_poll(s: &mut State, clock: f64, tx: &mut Tx) {
     tx.wake_at_key(POLL_WAKE, due);
 }
 
-/// Move a page of the grid, PageUp (-1) / PageDown (+1). The one-line hook lives in
-/// `input::dispatch` (see the module report): `Action::PageDown => apps::page(s, tx, 1)`.
+/// Move a page of the grid, PageUp (-1) / PageDown (+1), for [`super::on_page`].
 pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
     if dir == 0 {
         return false;
@@ -309,8 +308,7 @@ pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
 /// Focus the sort filter, as the Dioxus `Menu` action does: its handler runs
 /// `__wolfUiFocusSelector('#apps-filter button')`, which is the *first* button (Available), not
 /// the one that is currently active. Pressing Confirm there re-sorts the grid to availability
-/// order, exactly like the browser. Hook in `input::dispatch`:
-/// `Action::Menu => apps::focus_filter(s, tx)`.
+/// order, exactly like the browser. Reached through [`super::on_menu`].
 pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
     if !matches!(s.screen, Screen::ProfileApps { .. }) {
         return false;

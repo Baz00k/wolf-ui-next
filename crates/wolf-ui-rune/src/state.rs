@@ -12,7 +12,7 @@ use crate::domain::Outcome;
 use crate::ui::toast::ToastKind;
 
 /// Which full screen is showing. Mirrors the Dioxus app's routes.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
     #[default]
     Profiles,

@@ -61,6 +61,24 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
     true
 }
 
+/// Menu / gamepad Y / F: the apps screen focuses its sort filter (Dioxus `Menu`); nothing else
+/// owns a menu action.
+pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
+    match s.screen {
+        Screen::ProfileApps { .. } => apps::focus_filter(s, tx),
+        _ => false,
+    }
+}
+
+/// PageUp (-1) / PageDown (+1): the apps screen pages its grid viewport; every other screen pages
+/// the viewport nearest the focused element, like `scrollPage` in the browser app.
+pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
+    match s.screen {
+        Screen::ProfileApps { .. } => apps::page(s, tx, pages),
+        _ => crate::focus::page(s, tx, pages),
+    }
+}
+
 /// The one way to change screens: starts the new screen's loads, then
 /// `focus::on_screen_changed`. Live Wolf events need nothing here: one listener runs for the whole
 /// app (`domain::events`).

@@ -121,8 +121,8 @@ pub struct FocusState {
     /// when the screen's first laid-out frame only offers a placeholder (the loading header).
     /// A screen-change fallback must not replace it with its first candidate.
     pending_when_shown: bool,
-    /// Last focused key per screen (`format!("{:?}", State::screen)`), so Back restores focus.
-    remembered: HashMap<String, String>,
+    /// Last focused key per screen (each profile's library has its own), so Back restores focus.
+    remembered: HashMap<Screen, String>,
     /// Focusable rects from the last snapshot, in tree order.
     items: Vec<FocusItem>,
     /// Scroll padding per viewport key, declared by the screen (`Dioxus scroll-py-*`).
@@ -561,7 +561,7 @@ fn hit(items: &[FocusItem], x: f32, y: f32, allow_inert: bool) -> Option<&str> {
 /// screen's card (or the header chrome) instead of the control the user came from.
 pub fn on_screen_changed(s: &mut State, tx: &mut Tx) {
     s.focus.invalidate();
-    let remembered = s.focus.remembered.get(&screen_id(&s.screen)).cloned();
+    let remembered = s.focus.remembered.get(&s.screen).cloned();
     match remembered {
         Some(key) => {
             // Product focus is the truth and has to be right now, not a frame later: the next
@@ -608,7 +608,7 @@ pub fn invalidate_snapshot(s: &mut State) {
 /// resolves that without reading any geometry, so `navigate` can do it in the change that switches
 /// screens; a screen with no remembered focus needs its first laid-out frame to pick a candidate.
 pub fn has_remembered(s: &State) -> bool {
-    s.focus.remembered.contains_key(&screen_id(&s.screen))
+    s.focus.remembered.contains_key(&s.screen)
 }
 
 /// Remember `key` as the focus to restore when the current screen is shown again, without moving
@@ -619,7 +619,7 @@ pub fn has_remembered(s: &State) -> bool {
 /// matters — a snapshot read is deferred, and by the time that read runs the screen has already
 /// changed, so the outgoing card would be remembered under the *new* screen's slot.
 pub fn remember(s: &mut State, key: impl Into<String>) {
-    s.focus.remembered.insert(screen_id(&s.screen), key.into());
+    s.focus.remembered.insert(s.screen.clone(), key.into());
 }
 
 /// Forget the remembered focus for the current screen.
@@ -628,7 +628,7 @@ pub fn remember(s: &mut State, key: impl Into<String>) {
 /// Dioxus, because the card's `autofocus` prop runs on the new mount. Without this the focus
 /// restore in [`on_screen_changed`] would put focus back on the last card of the previous visit.
 pub fn forget_screen(s: &mut State) {
-    s.focus.remembered.remove(&screen_id(&s.screen));
+    s.focus.remembered.remove(&s.screen);
 }
 
 /// Focus `key` explicitly (autofocus, a dialog opener, a list restoring its own row).
@@ -771,9 +771,8 @@ fn land(s: &mut State, tx: &mut Tx, key: String) {
 /// [`land`] with the reveal step optional: hover focus moves the same focus state without
 /// scrolling (`focus-navigation.js` focuses on hover with `preventScroll`).
 fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
-    let screen = screen_id(&s.screen);
-    if s.focus.remembered.get(&screen) != Some(&key) {
-        s.focus.remembered.insert(screen, key.clone());
+    if s.focus.remembered.get(&s.screen) != Some(&key) {
+        s.focus.remembered.insert(s.screen.clone(), key.clone());
     }
     s.focus.set_pending(key.clone(), false, tx.t());
     tx.focus(key.clone(), true);
@@ -897,9 +896,9 @@ fn read_elements_on_screen(
     tx: &mut Tx,
     f: impl FnOnce(&mut State, &[ElementInfo], &mut Tx) + 'static,
 ) {
-    let screen = screen_id(&s.screen);
+    let screen = s.screen.clone();
     tx.read_elements(move |s: &mut State, elements, tx| {
-        if screen_id(&s.screen) == screen {
+        if s.screen == screen {
             f(s, elements, tx);
         }
     });
@@ -910,12 +909,6 @@ fn read_elements_on_screen(
 /// closes, even if the next commit has not rebuilt them without the inert flag yet.
 fn modal_open(s: &State) -> bool {
     s.dialogs.open.is_some() || s.focus.demo.dialog
-}
-
-fn screen_id(screen: &Screen) -> String {
-    // `Screen` derives Debug; going through it keeps this module independent of the enum's
-    // variant list while still giving each profile/settings page its own slot.
-    format!("{screen:?}")
 }
 
 /// The element path of `screen`'s content wrapper (`shell/content/...`) in this element listing.
