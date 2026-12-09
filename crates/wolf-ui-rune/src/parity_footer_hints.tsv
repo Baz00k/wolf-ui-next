@@ -1,0 +1,426 @@
+empty	shell/session	End session
+shell-profiles	profiles/card/alice	Select
+shell-profiles	profiles/card/bob	Select
+shell-profiles	profiles/card/empty	Select
+shell-profiles	profiles/card/stress	Select
+shell-profiles	profiles/lobby/fixture-lobby-coop	Select
+shell-profiles	shell/settings	Open settings
+shell-profiles	shell/session	End session
+shell-apps-keyboard	apps/card/2038674282	Actions
+shell-apps-keyboard	apps/card/2038674283	Actions
+shell-apps-keyboard	apps/card/2038674284	Actions
+shell-apps-keyboard	apps/card/2038674285	Actions
+shell-apps-keyboard	apps/card/2038674286	Actions
+shell-apps-keyboard	apps/card/2038674287	Actions
+shell-apps-keyboard	apps/card/2038674288	Actions
+shell-apps-keyboard	apps/card/2038674289	Actions
+shell-apps-keyboard	apps/card/2038674314	Actions
+shell-apps-keyboard	apps/card/2038674315	Actions
+shell-apps-keyboard	apps/card/2038674316	Actions
+shell-apps-keyboard	apps/card/2038674290	Actions
+shell-apps-keyboard	shell/back	Back
+shell-apps-keyboard	apps/filter/available	Available
+shell-apps-keyboard	apps/filter/alphabetical	A-Z
+shell-apps-keyboard	shell/session	End session
+shell-touch	apps/card/2038674282	Actions
+shell-touch	apps/card/2038674283	Actions
+shell-touch	apps/card/2038674284	Actions
+shell-touch	apps/card/2038674285	Actions
+shell-touch	apps/card/2038674286	Actions
+shell-touch	apps/card/2038674287	Actions
+shell-touch	apps/card/2038674288	Actions
+shell-touch	apps/card/2038674289	Actions
+shell-touch	apps/card/2038674314	Actions
+shell-touch	apps/card/2038674315	Actions
+shell-touch	apps/card/2038674316	Actions
+shell-touch	apps/card/2038674290	Actions
+shell-touch	shell/back	Back
+shell-touch	apps/filter/available	Available
+shell-touch	apps/filter/alphabetical	A-Z
+shell-touch	shell/session	End session
+footer-keyboard	apps/card/2038674282	Actions
+footer-keyboard	apps/card/2038674283	Actions
+footer-keyboard	apps/card/2038674284	Actions
+footer-keyboard	apps/card/2038674285	Actions
+footer-keyboard	apps/card/2038674286	Actions
+footer-keyboard	apps/card/2038674287	Actions
+footer-keyboard	apps/card/2038674288	Actions
+footer-keyboard	apps/card/2038674289	Actions
+footer-keyboard	apps/card/2038674314	Actions
+footer-keyboard	apps/card/2038674315	Actions
+footer-keyboard	apps/card/2038674316	Actions
+footer-keyboard	apps/card/2038674290	Actions
+footer-keyboard	shell/back	Back
+footer-keyboard	apps/filter/available	Available
+footer-keyboard	apps/filter/alphabetical	A-Z
+footer-keyboard	shell/session	End session
+footer-xbox	apps/card/2038674282	Actions
+footer-xbox	apps/card/2038674283	Actions
+footer-xbox	apps/card/2038674284	Actions
+footer-xbox	apps/card/2038674285	Actions
+footer-xbox	apps/card/2038674286	Actions
+footer-xbox	apps/card/2038674287	Actions
+footer-xbox	apps/card/2038674288	Actions
+footer-xbox	apps/card/2038674289	Actions
+footer-xbox	apps/card/2038674314	Actions
+footer-xbox	apps/card/2038674315	Actions
+footer-xbox	apps/card/2038674316	Actions
+footer-xbox	apps/card/2038674290	Actions
+footer-xbox	shell/back	Back
+footer-xbox	apps/filter/available	Available
+footer-xbox	apps/filter/alphabetical	A-Z
+footer-xbox	shell/session	End session
+footer-playstation	apps/card/2038674282	Actions
+footer-playstation	apps/card/2038674283	Actions
+footer-playstation	apps/card/2038674284	Actions
+footer-playstation	apps/card/2038674285	Actions
+footer-playstation	apps/card/2038674286	Actions
+footer-playstation	apps/card/2038674287	Actions
+footer-playstation	apps/card/2038674288	Actions
+footer-playstation	apps/card/2038674289	Actions
+footer-playstation	apps/card/2038674314	Actions
+footer-playstation	apps/card/2038674315	Actions
+footer-playstation	apps/card/2038674316	Actions
+footer-playstation	apps/card/2038674290	Actions
+footer-playstation	shell/back	Back
+footer-playstation	apps/filter/available	Available
+footer-playstation	apps/filter/alphabetical	A-Z
+footer-playstation	shell/session	End session
+footer-nintendo	apps/card/2038674282	Actions
+footer-nintendo	apps/card/2038674283	Actions
+footer-nintendo	apps/card/2038674284	Actions
+footer-nintendo	apps/card/2038674285	Actions
+footer-nintendo	apps/card/2038674286	Actions
+footer-nintendo	apps/card/2038674287	Actions
+footer-nintendo	apps/card/2038674288	Actions
+footer-nintendo	apps/card/2038674289	Actions
+footer-nintendo	apps/card/2038674314	Actions
+footer-nintendo	apps/card/2038674315	Actions
+footer-nintendo	apps/card/2038674316	Actions
+footer-nintendo	apps/card/2038674290	Actions
+footer-nintendo	shell/back	Back
+footer-nintendo	apps/filter/available	Available
+footer-nintendo	apps/filter/alphabetical	A-Z
+footer-nintendo	shell/session	End session
+shell-session-dialog	shell/session/cancel	Cancel
+shell-session-dialog	shell/session/confirm	End session
+shell-session-failed	shell/session/cancel	Cancel
+shell-session-failed	shell/session/confirm	Select
+interaction-session-pending	(no focusable control)
+interaction-header	apps/card/378473508	Actions
+interaction-header	apps/card/254488297	Actions
+interaction-header	apps/card/1001756093	Actions
+interaction-header	shell/back	Back
+interaction-header	apps/filter/available	Available
+interaction-header	apps/filter/alphabetical	A-Z
+interaction-header	shell/session	End session
+fixtures-profiles	profiles/card/alice	Select
+fixtures-profiles	profiles/card/bob	Select
+fixtures-profiles	profiles/card/empty	Select
+fixtures-profiles	profiles/card/stress	Select
+fixtures-profiles	profiles/lobby/fixture-lobby-coop	Select
+fixtures-profiles	shell/settings	Open settings
+fixtures-profiles	shell/session	End session
+fixtures-apps	apps/card/2038674282	Actions
+fixtures-apps	apps/card/2038674283	Actions
+fixtures-apps	apps/card/2038674284	Actions
+fixtures-apps	apps/card/2038674285	Actions
+fixtures-apps	apps/card/2038674286	Actions
+fixtures-apps	apps/card/2038674287	Actions
+fixtures-apps	apps/card/2038674288	Actions
+fixtures-apps	apps/card/2038674289	Actions
+fixtures-apps	apps/card/2038674314	Actions
+fixtures-apps	apps/card/2038674315	Actions
+fixtures-apps	apps/card/2038674316	Actions
+fixtures-apps	apps/card/2038674290	Actions
+fixtures-apps	shell/back	Back
+fixtures-apps	apps/filter/available	Available
+fixtures-apps	apps/filter/alphabetical	A-Z
+fixtures-apps	shell/session	End session
+profiles	profiles/card/alice	Select
+profiles	profiles/card/bob	Select
+profiles	profiles/card/empty	Select
+profiles	profiles/card/stress	Select
+profiles	profiles/lobby/fixture-lobby-coop	Select
+profiles	shell/settings	Open settings
+profiles	shell/session	End session
+profiles-loading	shell/session	End session
+profiles-error	profiles/retry	Select
+profiles-error	shell/session	End session
+profiles-empty	shell/session	End session
+profiles-lobby	profiles/card/alice	Select
+profiles-lobby	profiles/card/bob	Select
+profiles-lobby	profiles/lobby/fixture-lobby-coop	Select
+profiles-lobby	profiles/lobby/fixture-lobby-party	Select
+profiles-lobby	shell/settings	Open settings
+profiles-lobby	shell/session	End session
+settings	settings/device/controller	Change
+settings	settings/device/mouse	Change
+settings	settings/device/scroll	Change
+settings	settings/sound/ui-sounds	Turn off
+settings	settings/pairing/fixture-pair-secret	Enter PIN
+settings	settings/updates/update	Check for updates
+settings	shell/back	Back
+settings-off	profiles/card/alice	Select
+settings-off	profiles/card/bob	Select
+settings-off	profiles/card/empty	Select
+settings-off	profiles/card/stress	Select
+settings-off	profiles/lobby/fixture-lobby-coop	Select
+settings-off	shell/session	End session
+settings-pairing-only	settings/pairing/fixture-pair-secret	Enter PIN
+settings-pairing-only	shell/back	Back
+settings-pairing-empty	settings/device/controller	Change
+settings-pairing-empty	settings/device/mouse	Change
+settings-pairing-empty	settings/device/scroll	Change
+settings-pairing-empty	settings/sound/ui-sounds	Turn off
+settings-pairing-empty	settings/pairing/refresh	Check again
+settings-pairing-empty	settings/updates/update	Check for updates
+settings-pairing-empty	shell/back	Back
+settings-pair-dialog	dialog-pin-1	Enter 1
+settings-pair-dialog	dialog-pin-2	Enter 2
+settings-pair-dialog	dialog-pin-3	Enter 3
+settings-pair-dialog	dialog-pin-4	Enter 4
+settings-pair-dialog	dialog-pin-5	Enter 5
+settings-pair-dialog	dialog-pin-6	Enter 6
+settings-pair-dialog	dialog-pin-7	Enter 7
+settings-pair-dialog	dialog-pin-8	Enter 8
+settings-pair-dialog	dialog-pin-9	Enter 9
+settings-pair-dialog	dialog-pin-backspace	Delete digit
+settings-pair-dialog	dialog-pin-0	Enter 0
+settings-pair-dialog	dialog-pin-clear	Clear input
+settings-pair-dialog	dialog-pin-cancel	Cancel
+settings-pair-dialog-busy	dialog-pin-1	Enter 1
+settings-pair-dialog-busy	dialog-pin-2	Enter 2
+settings-pair-dialog-busy	dialog-pin-3	Enter 3
+settings-pair-dialog-busy	dialog-pin-4	Enter 4
+settings-pair-dialog-busy	dialog-pin-5	Enter 5
+settings-pair-dialog-busy	dialog-pin-6	Enter 6
+settings-pair-dialog-busy	dialog-pin-7	Enter 7
+settings-pair-dialog-busy	dialog-pin-8	Enter 8
+settings-pair-dialog-busy	dialog-pin-9	Enter 9
+settings-pair-dialog-busy	dialog-pin-backspace	Delete digit
+settings-pair-dialog-busy	dialog-pin-0	Enter 0
+settings-pair-dialog-busy	dialog-pin-clear	Clear input
+settings-pair-dialog-busy	dialog-pin-submit	Pairing…
+settings-loading	settings/sound/ui-sounds	Turn off
+settings-loading	shell/back	Back
+settings-device-error	settings/device/retry	Try again
+settings-device-error	settings/sound/ui-sounds	Turn off
+settings-device-error	settings/pairing/fixture-pair-secret	Enter PIN
+settings-device-error	settings/updates/update	Check for updates
+settings-device-error	shell/back	Back
+settings-not-streaming	settings/sound/ui-sounds	Turn on
+settings-not-streaming	settings/pairing/fixture-pair-secret	Enter PIN
+settings-not-streaming	settings/updates/update	Check for updates
+settings-not-streaming	shell/back	Back
+settings-picker	dialog/device/controller/automatic	Select
+settings-picker	dialog/device/controller/xbox	Select
+settings-picker	dialog/device/controller/playstation	Select
+settings-picker	dialog/device/controller/nintendo	Select
+settings-picker	dialog/device/cancel	Cancel
+settings-changed	settings/device/controller	Change
+settings-changed	settings/device/mouse	Change
+settings-changed	settings/device/scroll	Change
+settings-changed	settings/sound/ui-sounds	Turn off
+settings-changed	settings/pairing/fixture-pair-secret	Enter PIN
+settings-changed	settings/updates/update	Check for updates
+settings-changed	shell/back	Back
+settings-update	settings/device/controller	Change
+settings-update	settings/device/mouse	Change
+settings-update	settings/device/scroll	Change
+settings-update	settings/sound/ui-sounds	Turn off
+settings-update	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update	settings/updates/update	Check for updates
+settings-update	shell/back	Back
+settings-update-current	settings/device/controller	Change
+settings-update-current	settings/device/mouse	Change
+settings-update-current	settings/device/scroll	Change
+settings-update-current	settings/sound/ui-sounds	Turn off
+settings-update-current	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update-current	settings/updates/update	Check again
+settings-update-current	shell/back	Back
+settings-update-pull-failed	settings/device/controller	Change
+settings-update-pull-failed	settings/device/mouse	Change
+settings-update-pull-failed	settings/device/scroll	Change
+settings-update-pull-failed	settings/sound/ui-sounds	Turn off
+settings-update-pull-failed	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update-pull-failed	settings/updates/update	Try again
+settings-update-pull-failed	shell/back	Back
+settings-update-pulling	settings/device/controller	Change
+settings-update-pulling	settings/device/mouse	Change
+settings-update-pulling	settings/device/scroll	Change
+settings-update-pulling	settings/sound/ui-sounds	Turn off
+settings-update-pulling	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update-pulling	settings/updates/update	-
+settings-update-pulling	shell/back	Back
+settings-update-downloaded	settings/device/controller	Change
+settings-update-downloaded	settings/device/mouse	Change
+settings-update-downloaded	settings/device/scroll	Change
+settings-update-downloaded	settings/sound/ui-sounds	Turn off
+settings-update-downloaded	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update-downloaded	settings/updates/update	Check again
+settings-update-downloaded	shell/back	Back
+settings-update-failed	settings/device/controller	Change
+settings-update-failed	settings/device/mouse	Change
+settings-update-failed	settings/device/scroll	Change
+settings-update-failed	settings/sound/ui-sounds	Turn off
+settings-update-failed	settings/pairing/fixture-pair-secret	Enter PIN
+settings-update-failed	settings/updates/retry	Try again
+settings-update-failed	shell/back	Back
+apps	apps/card/2038674282	Actions
+apps	apps/card/2038674283	Actions
+apps	apps/card/2038674284	Actions
+apps	apps/card/2038674285	Actions
+apps	apps/card/2038674286	Actions
+apps	apps/card/2038674287	Actions
+apps	apps/card/2038674288	Actions
+apps	apps/card/2038674289	Actions
+apps	apps/card/2038674314	Actions
+apps	apps/card/2038674315	Actions
+apps	apps/card/2038674316	Actions
+apps	apps/card/2038674290	Actions
+apps	shell/back	Back
+apps	apps/filter/available	Available
+apps	apps/filter/alphabetical	A-Z
+apps	shell/session	End session
+apps-loading	shell/back	Back
+apps-loading	apps/filter/available	Available
+apps-loading	apps/filter/alphabetical	A-Z
+apps-loading	shell/session	End session
+apps-error	apps/retry	Select
+apps-error	shell/back	Back
+apps-error	apps/filter/available	Available
+apps-error	apps/filter/alphabetical	A-Z
+apps-error	shell/session	End session
+apps-empty	shell/back	Back
+apps-empty	apps/filter/available	Available
+apps-empty	apps/filter/alphabetical	A-Z
+apps-empty	shell/session	End session
+apps-pulling	apps/card/2038674282	Actions
+apps-pulling	apps/card/2038674283	Actions
+apps-pulling	apps/card/2038674284	Actions
+apps-pulling	apps/card/2038674285	Actions
+apps-pulling	apps/card/2038674286	Actions
+apps-pulling	apps/card/2038674287	Actions
+apps-pulling	apps/card/2038674288	Actions
+apps-pulling	apps/card/2038674289	Actions
+apps-pulling	apps/card/2038674314	Actions
+apps-pulling	apps/card/2038674315	Actions
+apps-pulling	apps/card/2038674316	Actions
+apps-pulling	apps/card/2038674290	Actions
+apps-pulling	shell/back	Back
+apps-pulling	apps/filter/available	Available
+apps-pulling	apps/filter/alphabetical	A-Z
+apps-pulling	shell/session	End session
+apps-scrolled	apps/card/2038674282	Actions
+apps-scrolled	apps/card/2038674283	Actions
+apps-scrolled	apps/card/2038674284	Actions
+apps-scrolled	apps/card/2038674285	Actions
+apps-scrolled	apps/card/2038674286	Actions
+apps-scrolled	apps/card/2038674287	Actions
+apps-scrolled	apps/card/2038674288	Actions
+apps-scrolled	apps/card/2038674289	Actions
+apps-scrolled	apps/card/2038674314	Actions
+apps-scrolled	apps/card/2038674315	Actions
+apps-scrolled	apps/card/2038674316	Actions
+apps-scrolled	apps/card/2038674290	Actions
+apps-scrolled	shell/back	Back
+apps-scrolled	apps/filter/available	Available
+apps-scrolled	apps/filter/alphabetical	A-Z
+apps-scrolled	shell/session	End session
+apps-covers	apps/card/378473508	Actions
+apps-covers	apps/card/254488297	Actions
+apps-covers	apps/card/1001756093	Actions
+apps-covers	shell/back	Back
+apps-covers	apps/filter/available	Available
+apps-covers	apps/filter/alphabetical	A-Z
+apps-covers	shell/session	End session
+apps-sort-scroll	apps/card/2038674289	Actions
+apps-sort-scroll	apps/card/2038674288	Actions
+apps-sort-scroll	apps/card/2038674287	Actions
+apps-sort-scroll	apps/card/2038674286	Actions
+apps-sort-scroll	apps/card/2038674285	Actions
+apps-sort-scroll	apps/card/2038674284	Actions
+apps-sort-scroll	apps/card/2038674283	Actions
+apps-sort-scroll	apps/card/2038674282	Actions
+apps-sort-scroll	shell/back	Back
+apps-sort-scroll	apps/filter/available	Available
+apps-sort-scroll	apps/filter/alphabetical	A-Z
+apps-sort-scroll	shell/session	End session
+apps-sort-action	apps/card/2038674282	Actions
+apps-sort-action	apps/card/2038674283	Actions
+apps-sort-action	apps/card/2038674284	Actions
+apps-sort-action	apps/card/2038674285	Actions
+apps-sort-action	apps/card/2038674286	Actions
+apps-sort-action	apps/card/2038674287	Actions
+apps-sort-action	apps/card/2038674288	Actions
+apps-sort-action	apps/card/2038674289	Actions
+apps-sort-action	shell/back	Back
+apps-sort-action	apps/filter/available	Available
+apps-sort-action	apps/filter/alphabetical	A-Z
+apps-sort-action	shell/session	End session
+dialog-app	dialog/app/start	Start
+dialog-app	dialog/app/coop	Start Co-op
+dialog-app	dialog/app/update	Check for Update
+dialog-app	dialog/app/cancel	Cancel
+dialog-app-playing	dialog/app/connect	Connect
+dialog-app-playing	dialog/app/stop	Stop
+dialog-app-playing	dialog/app/cancel	Cancel
+dialog-app-missing	dialog/app/download	Download
+dialog-app-missing	dialog/app/cancel	Cancel
+dialog-app-busy	(no focusable control)
+dialog-app-protect	dialog/protect/no	No PIN
+dialog-app-protect	dialog/protect/add	Add PIN
+dialog-app-coop-pin	dialog-pin-1	Enter 1
+dialog-app-coop-pin	dialog-pin-2	Enter 2
+dialog-app-coop-pin	dialog-pin-3	Enter 3
+dialog-app-coop-pin	dialog-pin-4	Enter 4
+dialog-app-coop-pin	dialog-pin-5	Enter 5
+dialog-app-coop-pin	dialog-pin-6	Enter 6
+dialog-app-coop-pin	dialog-pin-7	Enter 7
+dialog-app-coop-pin	dialog-pin-8	Enter 8
+dialog-app-coop-pin	dialog-pin-9	Enter 9
+dialog-app-coop-pin	dialog-pin-backspace	Delete digit
+dialog-app-coop-pin	dialog-pin-0	Enter 0
+dialog-app-coop-pin	dialog-pin-clear	Clear input
+dialog-app-coop-pin	dialog-pin-cancel	Cancel
+dialog-app-coop-pin	dialog-pin-submit	Create
+dialog-lobby	dialog/lobby/join	Join
+dialog-lobby	dialog/lobby/stop	Stop
+dialog-lobby	dialog/lobby/cancel	Cancel
+dialog-lobby-busy	(no focusable control)
+dialog-lobby-pin	dialog-pin-1	Enter 1
+dialog-lobby-pin	dialog-pin-2	Enter 2
+dialog-lobby-pin	dialog-pin-3	Enter 3
+dialog-lobby-pin	dialog-pin-4	Enter 4
+dialog-lobby-pin	dialog-pin-5	Enter 5
+dialog-lobby-pin	dialog-pin-6	Enter 6
+dialog-lobby-pin	dialog-pin-7	Enter 7
+dialog-lobby-pin	dialog-pin-8	Enter 8
+dialog-lobby-pin	dialog-pin-9	Enter 9
+dialog-lobby-pin	dialog-pin-backspace	Delete digit
+dialog-lobby-pin	dialog-pin-0	Enter 0
+dialog-lobby-pin	dialog-pin-clear	Clear input
+dialog-lobby-pin	dialog-pin-cancel	Cancel
+dialog-lobby-pin	dialog-pin-submit	Join
+dialog-profile-pin	dialog-pin-1	Enter 1
+dialog-profile-pin	dialog-pin-2	Enter 2
+dialog-profile-pin	dialog-pin-3	Enter 3
+dialog-profile-pin	dialog-pin-4	Enter 4
+dialog-profile-pin	dialog-pin-5	Enter 5
+dialog-profile-pin	dialog-pin-6	Enter 6
+dialog-profile-pin	dialog-pin-7	Enter 7
+dialog-profile-pin	dialog-pin-8	Enter 8
+dialog-profile-pin	dialog-pin-9	Enter 9
+dialog-profile-pin	dialog-pin-backspace	Delete digit
+dialog-profile-pin	dialog-pin-0	Enter 0
+dialog-profile-pin	dialog-pin-clear	Clear input
+dialog-profile-pin	dialog-pin-cancel	Cancel
+dialog-profile-pin	dialog-pin-submit	Unlock
+dialog-profile-pin-wrong	profiles/card/alice	Select
+dialog-profile-pin-wrong	profiles/card/bob	Select
+dialog-profile-pin-wrong	profiles/card/empty	Select
+dialog-profile-pin-wrong	profiles/card/stress	Select
+dialog-profile-pin-wrong	profiles/lobby/fixture-lobby-coop	Select
+dialog-profile-pin-wrong	shell/settings	Open settings
+dialog-profile-pin-wrong	shell/session	End session
