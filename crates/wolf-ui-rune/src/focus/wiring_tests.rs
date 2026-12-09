@@ -550,3 +550,137 @@ fn a_lobby_stopped_event_moves_focus_off_the_removed_card() {
     assert_ne!(now, card);
     assert_eq!(rt.state.focus.current(), Some(now.as_str()), "one focus");
 }
+
+// --- #7: async results and dialogs that open with nothing to act on ---
+
+#[test]
+fn a_library_landing_behind_a_dialog_keeps_focus_in_the_dialog() {
+    let mut rt = runtime(|| {
+        let mut s = fixture_state();
+        s.domain.profile_apps.clear();
+        s.domain.session_id = Ok("4242".to_string());
+        s
+    });
+    navigate(
+        &mut rt,
+        Screen::ProfileApps {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+        },
+    );
+    rt.update(|s, tx| crate::dialogs::open(s, tx, Dialog::EndSession { failed: false }));
+    settle(&mut rt);
+    assert_focus(
+        &rt,
+        crate::dialogs::end_session::CANCEL_KEY,
+        "End session opens on Cancel",
+    );
+
+    land(&mut rt, |s| {
+        fixtures::fill_apps(s, fixtures::ALICE_PROFILE_ID);
+        Update::Done(crate::domain::Outcome::AppsLoaded {
+            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+            first: true,
+            changed: true,
+        })
+    });
+    assert_focus(
+        &rt,
+        crate::dialogs::end_session::CANCEL_KEY,
+        "the library behind the dialog does not take focus",
+    );
+}
+
+#[test]
+fn a_failed_end_session_leaves_a_focused_control() {
+    let wolf = MockWolf::start();
+    let mut rt = runtime_with(
+        || {
+            let mut s = fixture_state();
+            s.domain.session_id = Ok("4242".to_string());
+            s
+        },
+        &wolf,
+    );
+    rt.update(|s, tx| crate::dialogs::open(s, tx, Dialog::EndSession { failed: false }));
+    settle(&mut rt);
+    pad(&mut rt, Action::Right);
+    assert_focus(
+        &rt,
+        crate::dialogs::end_session::CONFIRM_KEY,
+        "Right to End session",
+    );
+    pad(&mut rt, Action::Confirm);
+    // The mock Wolf has no session stop: the request fails.
+    assert!(
+        pump(&mut rt, |s| matches!(
+            s.dialogs.open,
+            Some(Dialog::EndSession { failed: true })
+        )),
+        "{:?}",
+        wolf.log()
+    );
+    assert_focus(
+        &rt,
+        crate::dialogs::end_session::CONFIRM_KEY,
+        "focus is back on the button the player pressed, now Retry",
+    );
+}
+
+#[test]
+fn an_app_menu_with_nothing_to_run_opens_on_cancel() {
+    let mut rt = runtime(fixture_state);
+    let stress = fixtures::STRESS_PROFILE_ID;
+    navigate(
+        &mut rt,
+        Screen::ProfileApps {
+            profile_id: stress.to_string(),
+        },
+    );
+    // The missing-image app is downloading: its only action (Download) is busy.
+    let app = rt
+        .state
+        .domain
+        .apps_ready(stress)
+        .unwrap()
+        .apps
+        .iter()
+        .find(|app| crate::domain::apps::docker_image(app) == Some(fixtures::MISSING_IMAGE))
+        .map(|app| app.id.clone())
+        .expect("the stress library has a missing-image app");
+    let card = format!("apps/card/{app}");
+    rt.update({
+        let card = card.clone();
+        move |s, tx| {
+            s.domain
+                .pulls
+                .start(fixtures::MISSING_IMAGE, crate::domain::PullKind::Download);
+            crate::focus::focus_key(s, tx, card);
+            tx.instant();
+        }
+    });
+    settle(&mut rt);
+    assert_focus(&rt, &card, "the downloading card is focused");
+    pad(&mut rt, Action::Confirm);
+    assert!(rt.state.dialogs.open.is_some());
+    assert_focus(&rt, "dialog/app/cancel", "the menu opens on Cancel");
+}
+
+#[test]
+fn an_unavailable_dialog_opens_on_cancel() {
+    let mut rt = runtime(fixture_state);
+    let card = crate::screens::profiles::lobby_key(COOP_LOBBY);
+    rt.update({
+        let card = card.clone();
+        move |s, tx| crate::focus::focus_key(s, tx, card)
+    });
+    settle(&mut rt);
+    rt.update(|s, tx| {
+        crate::dialogs::open(s, tx, Dialog::lobby_actions("no-such-lobby"));
+    });
+    settle(&mut rt);
+    assert_focus(
+        &rt,
+        "dialog-missing-cancel",
+        "the unavailable dialog opens on Cancel",
+    );
+}

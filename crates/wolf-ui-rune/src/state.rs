@@ -147,7 +147,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
         }
         Outcome::SessionStopped(result) => {
             // A failure keeps the confirmation open with its inline alert and Retry.
-            crate::dialogs::end_session::stop_settled(s, result.is_ok());
+            crate::dialogs::end_session::stop_settled(s, tx, result.is_ok());
             match result {
                 Ok(()) => tracing::info!("stream session stopped"),
                 Err(error) => {
