@@ -9,7 +9,7 @@ use crate::domain::LobbyAction;
 use crate::fixtures;
 use crate::state::{Screen, State};
 
-use super::{Dialog, DialogStep, PinStep, pin};
+use super::{AppStep, Dialog, LobbyStep, pin};
 
 const ALICE_STEAM: &str = "254488297";
 const ARCADE_02: &str = "2038674283";
@@ -21,10 +21,10 @@ pub fn app(s: &mut State) {
     apps_base(s, fixtures::ALICE_PROFILE_ID);
     open(
         s,
-        Dialog::AppActions {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-            app_id: ALICE_STEAM.to_string(),
-        },
+        Dialog::app_actions(
+            fixtures::ALICE_PROFILE_ID.to_string(),
+            ALICE_STEAM.to_string(),
+        ),
     );
     rune::scene_focus("dialog/app/start", true);
 }
@@ -34,12 +34,12 @@ pub fn app_protect(s: &mut State) {
     apps_base(s, fixtures::ALICE_PROFILE_ID);
     open(
         s,
-        Dialog::AppActions {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-            app_id: ALICE_STEAM.to_string(),
-        },
+        Dialog::app_actions(
+            fixtures::ALICE_PROFILE_ID.to_string(),
+            ALICE_STEAM.to_string(),
+        ),
     );
-    s.dialogs.step = DialogStep::ProtectCoop;
+    set_app_step(s, AppStep::ProtectCoop);
     s.dialogs.focus_pending = Some("dialog/protect/no".to_string());
     rune::scene_focus("dialog/protect/no", true);
 }
@@ -49,13 +49,12 @@ pub fn app_coop_pin(s: &mut State) {
     apps_base(s, fixtures::ALICE_PROFILE_ID);
     open(
         s,
-        Dialog::AppActions {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-            app_id: ALICE_STEAM.to_string(),
-        },
+        Dialog::app_actions(
+            fixtures::ALICE_PROFILE_ID.to_string(),
+            ALICE_STEAM.to_string(),
+        ),
     );
-    s.dialogs.step = DialogStep::Pin(PinStep::Coop);
-    s.dialogs.pin = vec![1, 2];
+    set_app_step(s, AppStep::CoopPin(vec![1, 2]));
     s.dialogs.focus_pending = Some(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
@@ -64,10 +63,10 @@ pub fn app_playing(s: &mut State) {
     apps_base(s, fixtures::STRESS_PROFILE_ID);
     open(
         s,
-        Dialog::AppActions {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-            app_id: ARCADE_02.to_string(),
-        },
+        Dialog::app_actions(
+            fixtures::STRESS_PROFILE_ID.to_string(),
+            ARCADE_02.to_string(),
+        ),
     );
     rune::scene_focus("dialog/app/connect", true);
 }
@@ -77,10 +76,10 @@ pub fn app_missing(s: &mut State) {
     apps_base(s, fixtures::ALICE_PROFILE_ID);
     open(
         s,
-        Dialog::AppActions {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-            app_id: BROKEN_PULL.to_string(),
-        },
+        Dialog::app_actions(
+            fixtures::ALICE_PROFILE_ID.to_string(),
+            BROKEN_PULL.to_string(),
+        ),
     );
     rune::scene_focus("dialog/app/download", true);
 }
@@ -93,37 +92,21 @@ pub fn app_busy(s: &mut State) {
         app_id: ALICE_STEAM.to_string(),
         action: crate::domain::AppAction::Start,
     });
-    open(
-        s,
-        Dialog::AppActions {
-            profile_id,
-            app_id: ALICE_STEAM.to_string(),
-        },
-    );
+    open(s, Dialog::app_actions(profile_id, ALICE_STEAM.to_string()));
     rune::scene_focus("dialog/app/coop", true);
 }
 
 /// The lobby action menu (Join / Stop) over the profiles screen.
 pub fn lobby(s: &mut State) {
     profiles_base(s);
-    open(
-        s,
-        Dialog::LobbyActions {
-            lobby_id: COOP_LOBBY.to_string(),
-        },
-    );
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
     rune::scene_focus("dialog/lobby/join", true);
 }
 
 /// A lobby action in flight: Join's row spins and every row is disabled.
 pub fn lobby_busy(s: &mut State) {
     profiles_base(s);
-    open(
-        s,
-        Dialog::LobbyActions {
-            lobby_id: COOP_LOBBY.to_string(),
-        },
-    );
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
     s.domain.pending_lobby_action = Some(crate::domain::PendingLobbyAction {
         lobby_id: COOP_LOBBY.to_string(),
         action: LobbyAction::Join,
@@ -135,14 +118,13 @@ pub fn lobby_busy(s: &mut State) {
 /// A PIN-protected lobby in its join-PIN step with two digits entered.
 pub fn lobby_pin(s: &mut State) {
     profiles_base(s);
-    open(
-        s,
-        Dialog::LobbyActions {
-            lobby_id: COOP_LOBBY.to_string(),
-        },
-    );
-    s.dialogs.step = DialogStep::Pin(PinStep::Lobby(LobbyAction::Join));
-    s.dialogs.pin = vec![1, 2];
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
+    if let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open {
+        *step = LobbyStep::LobbyPin {
+            action: LobbyAction::Join,
+            pin: vec![1, 2],
+        };
+    }
     // The dialog's first layout focuses this control (a scene names the one it wants in proof).
     s.dialogs.focus_pending = Some(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
@@ -151,13 +133,10 @@ pub fn lobby_pin(s: &mut State) {
 /// The profile PIN gate over the profiles screen with two digits entered.
 pub fn profile_pin(s: &mut State) {
     profiles_base(s);
-    open(
-        s,
-        Dialog::ProfilePin {
-            profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-        },
-    );
-    s.dialogs.pin = vec![1, 2];
+    open(s, Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()));
+    if let Some(Dialog::ProfilePin { pin, .. }) = &mut s.dialogs.open {
+        *pin = vec![1, 2];
+    }
     s.dialogs.focus_pending = Some(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
@@ -198,4 +177,10 @@ fn apps_base(s: &mut State, profile_id: &str) {
 
 fn open(s: &mut State, dialog: Dialog) {
     super::open(s, &mut rune::Tx::default(), dialog);
+}
+
+fn set_app_step(s: &mut State, next: AppStep) {
+    if let Some(Dialog::AppActions { step, .. }) = &mut s.dialogs.open {
+        *step = next;
+    }
 }

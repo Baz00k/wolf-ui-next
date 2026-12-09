@@ -182,13 +182,13 @@ fn keyboard_journey_opens_the_app_dialog_and_returns_to_alice() {
     enter(&mut rt);
     assert_eq!(
         rt.state.dialogs.open,
-        Some(Dialog::AppActions {
-            profile_id: ALICE.to_string(),
-            app_id: target
+        Some(Dialog::app_actions(
+            ALICE.to_string(),
+            target
                 .strip_prefix("apps/card/")
                 .expect("card key")
-                .to_string(),
-        }),
+                .to_string()
+        )),
         "Enter opens the app-actions dialog for the focused card"
     );
     settle(&mut rt);
@@ -408,9 +408,7 @@ fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
     enter(&mut rt);
     assert_eq!(
         rt.state.dialogs.open,
-        Some(Dialog::ProfilePin {
-            profile_id: BOB.to_string()
-        })
+        Some(Dialog::profile_pin(BOB.to_string()))
     );
     settle(&mut rt);
     assert_eq!(
@@ -427,7 +425,7 @@ fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
         );
     }
     assert_eq!(
-        rt.state.dialogs.pin,
+        rt.state.dialogs.pin(),
         vec![9, 9, 9, 9],
         "digits are recorded"
     );
@@ -512,10 +510,10 @@ fn touch_journey_taps_a_profile_a_card_an_action_and_the_header_back() {
     tap(&mut rt, "apps/card/254488297");
     assert_eq!(
         rt.state.dialogs.open,
-        Some(Dialog::AppActions {
-            profile_id: ALICE.to_string(),
-            app_id: "254488297".to_string(),
-        }),
+        Some(Dialog::app_actions(
+            ALICE.to_string(),
+            "254488297".to_string()
+        )),
         "tapping Steam opens its action dialog"
     );
 
@@ -656,7 +654,7 @@ fn confirm_presses_once_on_every_screen_and_in_dialogs() {
                     );
                 }
                 Step::AppDialog => assert!(
-                    rt.state.dialogs.step == dialogs::DialogStep::ProtectCoop,
+                    rt.state.dialogs.app_step() == Some(&dialogs::AppStep::ProtectCoop),
                     "{device} on Start Co-op asks the protect question"
                 ),
                 Step::SessionDialog => {
@@ -868,7 +866,7 @@ fn pin_dialog_registers_a_second_enter_after_an_arrow() {
     // Two presses with no rendered frame between them (a gamepad can deliver both before the
     // next frame): the first enters 1, the arrow moves, the second enters 2.
     action_now(&mut rt, Action::Confirm);
-    assert_eq!(rt.state.dialogs.pin, vec![1], "the first Enter enters 1");
+    assert_eq!(rt.state.dialogs.pin(), vec![1], "the first Enter enters 1");
     assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
 
     action_now(&mut rt, Action::Right);
@@ -876,7 +874,7 @@ fn pin_dialog_registers_a_second_enter_after_an_arrow() {
 
     action_now(&mut rt, Action::Confirm);
     assert_eq!(
-        rt.state.dialogs.pin,
+        rt.state.dialogs.pin(),
         vec![1, 2],
         "the second Enter enters the focused 2"
     );
@@ -895,11 +893,11 @@ fn gamepad_double_a_on_the_same_pin_key_registers_two_digits() {
     assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
 
     action_now(&mut rt, Action::Confirm);
-    assert_eq!(rt.state.dialogs.pin, vec![1], "the first A enters 1");
+    assert_eq!(rt.state.dialogs.pin(), vec![1], "the first A enters 1");
 
     action_now(&mut rt, Action::Confirm);
     assert_eq!(
-        rt.state.dialogs.pin,
+        rt.state.dialogs.pin(),
         vec![1, 1],
         "a second A on the same digit is a second press, not a held-key repeat"
     );
@@ -998,16 +996,16 @@ fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
     // not eat that press.
     action_now(&mut rt, Action::Confirm);
     assert_eq!(
-        rt.state.dialogs.step,
-        dialogs::DialogStep::ProtectCoop,
+        rt.state.dialogs.app_step(),
+        Some(&dialogs::AppStep::ProtectCoop),
         "Start Co-op asks the protect question"
     );
     assert_eq!(focused(&rt).as_deref(), Some("dialog/protect/no"));
 
     action_now(&mut rt, Action::Confirm);
     assert_eq!(
-        rt.state.dialogs.step,
-        dialogs::DialogStep::Actions,
+        rt.state.dialogs.app_step(),
+        Some(&dialogs::AppStep::Actions),
         "the first press after the step change runs No PIN instead of being dropped"
     );
 }
@@ -1771,7 +1769,10 @@ fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
     let mut rt = tracked_runtime_at(SIZE);
     enter(&mut rt);
     enter(&mut rt);
-    let Some(Dialog::AppActions { profile_id, app_id }) = rt.state.dialogs.open.clone() else {
+    let Some(Dialog::AppActions {
+        profile_id, app_id, ..
+    }) = rt.state.dialogs.open.clone()
+    else {
         panic!("the app dialog is open");
     };
     let rows: Vec<String> = rt

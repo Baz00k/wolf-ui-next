@@ -287,10 +287,7 @@ mod tests {
             crate::dialogs::open(
                 s,
                 tx,
-                crate::dialogs::Dialog::AppActions {
-                    profile_id: "alice".to_string(),
-                    app_id: "steam".to_string(),
-                },
+                crate::dialogs::Dialog::app_actions("alice".to_string(), "steam".to_string()),
             )
         });
         settle(&mut rt);

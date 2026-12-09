@@ -12,6 +12,8 @@
 use rune::{Color, El, Key, KeyEvent, Tx, col, row, text, tok::TextStyle};
 
 use crate::state::State;
+
+use super::Dialog;
 use crate::theme::{palette, radius, space};
 use crate::ui::dialog::{DialogShell, WIDTH_MD, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
@@ -28,32 +30,37 @@ pub(super) fn digit_key(digit: i64) -> String {
     format!("{PREFIX}-{digit}")
 }
 
-/// How many digits the open prompt takes: Moonlight's pairing PIN is always four.
-pub(super) fn max_digits(s: &State) -> usize {
-    match s.dialogs.open {
-        Some(super::Dialog::PairDevice { .. }) => crate::domain::pairing::PIN_DIGITS,
-        _ => MAX_PIN_DIGITS,
+/// The keypad on screen, unless its dialog is waiting on Wolf (the digits are already sent).
+fn editable(s: &mut State) -> Option<&mut Vec<i64>> {
+    if super::busy(s) {
+        return None;
     }
+    s.dialogs.open.as_mut().and_then(Dialog::pin_mut)
 }
 
 pub(super) fn push_digit(s: &mut State, digit: i64) {
-    if !(0..=9).contains(&digit) || super::busy(s) {
+    // Moonlight's pairing PIN is always four digits.
+    let max = match s.dialogs.open {
+        Some(Dialog::PairDevice { .. }) => crate::domain::pairing::PIN_DIGITS,
+        _ => MAX_PIN_DIGITS,
+    };
+    if !(0..=9).contains(&digit) {
         return;
     }
-    if s.dialogs.pin.len() < max_digits(s) {
-        s.dialogs.pin.push(digit);
+    if let Some(pin) = editable(s).filter(|pin| pin.len() < max) {
+        pin.push(digit);
     }
 }
 
 pub(super) fn backspace(s: &mut State) {
-    if !super::busy(s) {
-        s.dialogs.pin.pop();
+    if let Some(pin) = editable(s) {
+        pin.pop();
     }
 }
 
 pub(super) fn clear(s: &mut State) {
-    if !super::busy(s) {
-        s.dialogs.pin.clear();
+    if let Some(pin) = editable(s) {
+        pin.clear();
     }
 }
 
@@ -80,9 +87,9 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
 }
 
-/// Masked dots and the digit count (Dioxus `PinDisplay`).
-pub(super) fn body(s: &State) -> El {
-    body_with(display(s.dialogs.pin.len()))
+/// Masked dots for `len` digits and the digit count (Dioxus `PinDisplay`).
+pub(super) fn body(len: usize) -> El {
+    body_with(display(len))
 }
 
 /// The keypad under `display`.
@@ -170,14 +177,14 @@ pub(super) fn pin_dialog(
 /// Cancel / submit pair. Cancel is the muted Ghost button with its X glyph; submit is primary
 /// with the check glyph and stays disabled until a digit is entered, as in Dioxus.
 pub(super) fn buttons(
-    s: &State,
+    digits: &[i64],
     submit_label: &str,
     on_cancel: impl Fn(&mut State, &mut Tx) + 'static,
     on_submit: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     buttons_for(
         submit_label,
-        Submit::from(!s.dialogs.pin.is_empty()),
+        Submit::from(!digits.is_empty()),
         on_cancel,
         on_submit,
     )

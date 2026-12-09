@@ -6,7 +6,7 @@
 //! picker, returning focus to the settings row that opened it. Cancel / B / Escape / mouse Back /
 //! a scrim press close it without saving.
 
-use rune::{Cx, El, Tx, col};
+use rune::{El, Tx, col};
 
 use crate::domain::device::{DeviceChoice, DeviceSetting};
 use crate::state::State;
@@ -31,7 +31,7 @@ pub fn first_focus_key(s: &State, setting: DeviceSetting) -> String {
     choice_key(current.unwrap_or(choices[0]))
 }
 
-pub(super) fn view(s: &State, _cx: &mut Cx<State>, setting: DeviceSetting) -> El {
+pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
     let Some(state) = s.domain.device.streaming() else {
         return super::unavailable(
             setting.title(),

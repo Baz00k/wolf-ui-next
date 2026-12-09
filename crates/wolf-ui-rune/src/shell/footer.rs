@@ -452,10 +452,7 @@ mod tests {
             crate::dialogs::open(
                 s,
                 tx,
-                crate::dialogs::Dialog::AppActions {
-                    profile_id: crate::fixtures::STRESS_PROFILE_ID.to_owned(),
-                    app_id,
-                },
+                crate::dialogs::Dialog::app_actions(crate::fixtures::STRESS_PROFILE_ID, app_id),
             )
         });
         settle(&mut rt);

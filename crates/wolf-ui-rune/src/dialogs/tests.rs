@@ -95,10 +95,10 @@ fn key(rt: &mut Runtime<State>, key: Key) {
 }
 
 fn app_dialog() -> Dialog {
-    Dialog::AppActions {
-        profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-        app_id: "254488297".to_string(),
-    }
+    Dialog::app_actions(
+        fixtures::ALICE_PROFILE_ID.to_string(),
+        "254488297".to_string(),
+    )
 }
 
 fn focused(rt: &Runtime<State>, key_name: &str) -> bool {
@@ -149,9 +149,7 @@ fn escape_closes_and_restores_the_opener() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -239,9 +237,7 @@ fn profile_pin_accepts_keyboard_digits_and_navigates() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -249,7 +245,7 @@ fn profile_pin_accepts_keyboard_digits_and_navigates() {
     for digit in ["1", "2", "3", "4"] {
         key(&mut rt, Key::Text(digit.to_string()));
     }
-    assert_eq!(rt.state.dialogs.pin, vec![1, 2, 3, 4]);
+    assert_eq!(rt.state.dialogs.pin(), vec![1, 2, 3, 4]);
 
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
     rt.frame(1.0 / 60.0);
@@ -277,9 +273,7 @@ fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -393,7 +387,7 @@ fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
     assert!(focused(&rt, "dialog/app/coop"));
     key(&mut rt, Key::Text(" ".to_string()));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.dialogs.step, DialogStep::ProtectCoop);
+    assert_eq!(rt.state.dialogs.app_step(), Some(&AppStep::ProtectCoop));
     assert!(
         focused(&rt, "dialog/protect/no"),
         "the question focuses No PIN"
@@ -404,8 +398,8 @@ fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Pin(PinStep::Coop),
+        rt.state.dialogs.app_step(),
+        Some(&AppStep::CoopPin(Vec::new())),
         "Add PIN opens the keypad"
     );
     for digit in ["1", "2", "3", "4"] {
@@ -425,7 +419,7 @@ fn coop_pin_question_runs_start_coop_with_the_entered_pin() {
         "Create runs Start Co-op with the PIN, which the domain marks pending"
     );
     assert!(
-        rt.state.dialogs.pin.is_empty(),
+        rt.state.dialogs.pin().is_empty(),
         "the PIN is not kept after submit"
     );
 }
@@ -446,15 +440,7 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     state.domain.lobbies.push(lobby);
     let mut rt = runtime(state);
 
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: "bob-lobby".to_string(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions("bob-lobby".to_string())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/stop"));
@@ -462,8 +448,8 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     assert!(focused(&rt, "dialog/lobby/stop"));
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Pin(PinStep::Owner),
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::OwnerPin(Vec::new())),
         "the owner's PIN is asked locally before stopping"
     );
 
@@ -476,8 +462,8 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     key(&mut rt, Key::Text(" ".to_string()));
     assert!(rt.state.dialogs.open.is_some(), "the lobby menu stays open");
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "a wrong owner PIN backs out to the action list"
     );
     assert!(
@@ -494,7 +480,10 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/stop"));
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
-    assert_eq!(rt.state.dialogs.step, DialogStep::Pin(PinStep::Owner));
+    assert_eq!(
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::OwnerPin(Vec::new()))
+    );
     for digit in ["1", "2", "3", "4"] {
         key(&mut rt, Key::Text(digit.to_string()));
     }
@@ -502,11 +491,11 @@ fn stopping_a_lobby_that_belongs_to_a_pin_profile_asks_for_the_owner_pin() {
     rt.frame(1.0 / 60.0);
     key(&mut rt, Key::Text(" ".to_string()));
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "the right owner PIN returns to the busy action list"
     );
-    assert!(rt.state.dialogs.pin.is_empty());
+    assert!(rt.state.dialogs.pin().is_empty());
 
     rt.update(|s, tx| crate::dialogs::lobby_action_complete(s, tx, "bob-lobby"));
     rt.frame(1.0 / 60.0);
@@ -527,15 +516,7 @@ fn lobby_busy_keeps_the_menu_open_until_the_request_completes() {
     let mut rt = runtime(state);
     rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
     rt.frame(1.0 / 60.0);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
 
@@ -585,17 +566,14 @@ fn cancelling_the_coop_pin_returns_to_the_protect_question() {
     let mut rt = runtime(fixture_state());
     rt.update(|s, tx| open(s, tx, app_dialog()));
     rt.frame(1.0 / 60.0);
-    rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Coop);
-        s.dialogs.pin = vec![1, 2];
-    });
+    rt.update(|s, _tx| s.dialogs.set_app_step(AppStep::CoopPin(vec![1, 2])));
     rt.frame(1.0 / 60.0);
     rt.click("dialog-pin-cancel");
     rt.frame(1.0 / 60.0);
 
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::ProtectCoop,
+        rt.state.dialogs.app_step(),
+        Some(&AppStep::ProtectCoop),
         "Dioxus returns the co-op PIN prompt to 'Protect lobby?'"
     );
     assert!(focused(&rt, "dialog/protect/no"));
@@ -606,27 +584,21 @@ fn cancelling_the_lobby_pin_returns_to_the_action_list() {
     let state = fixture_state();
     let lobby_id = state.domain.lobbies[0].id.clone();
     let mut rt = runtime(state);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.update(|s, _tx| {
-        s.dialogs.step = DialogStep::Pin(PinStep::Lobby(crate::domain::LobbyAction::Join));
-        s.dialogs.pin = vec![1];
+        s.dialogs.set_lobby_step(LobbyStep::LobbyPin {
+            action: crate::domain::LobbyAction::Join,
+            pin: vec![1],
+        })
     });
     rt.frame(1.0 / 60.0);
     rt.click("dialog-pin-cancel");
     rt.frame(1.0 / 60.0);
 
     assert_eq!(
-        rt.state.dialogs.step,
-        DialogStep::Actions,
+        rt.state.dialogs.lobby_step(),
+        Some(&LobbyStep::Actions),
         "Dioxus dismisses the PIN prompt back to the lobby action list"
     );
     assert!(focused(&rt, "dialog/lobby/join"));
@@ -666,9 +638,7 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -677,17 +647,21 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
         key(&mut rt, Key::Text(digit.to_string()));
     }
     assert_eq!(
-        rt.state.dialogs.pin,
+        rt.state.dialogs.pin(),
         vec![1, 2, 3, 4, 5, 6, 7, 8],
         "MAX_PIN_DIGITS is 8"
     );
 
     key(&mut rt, Key::Backspace);
-    assert_eq!(rt.state.dialogs.pin.len(), 7, "Backspace removes one digit");
+    assert_eq!(
+        rt.state.dialogs.pin().len(),
+        7,
+        "Backspace removes one digit"
+    );
 
     rt.click("dialog-pin-clear");
     rt.frame(1.0 / 60.0);
-    assert!(rt.state.dialogs.pin.is_empty(), "Clear empties the PIN");
+    assert!(rt.state.dialogs.pin().is_empty(), "Clear empties the PIN");
 }
 
 #[test]
@@ -712,9 +686,7 @@ fn dialog_widths_match_the_dioxus_max_widths() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     rt.frame(1.0 / 60.0);
@@ -761,7 +733,7 @@ fn open_lobby(rt: &mut Runtime<State>, lobby_id: &str) {
     let lobby_id = lobby_id.to_string();
     rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
     settle(rt);
-    rt.update(move |s, tx| open(s, tx, Dialog::LobbyActions { lobby_id }));
+    rt.update(move |s, tx| open(s, tx, Dialog::lobby_actions(lobby_id)));
     settle(rt);
 }
 
@@ -774,9 +746,7 @@ fn the_mouse_back_button_closes_the_profile_pin_gate() {
         open(
             s,
             tx,
-            Dialog::ProfilePin {
-                profile_id: fixtures::PIN_PROFILE_ID.to_string(),
-            },
+            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
         )
     });
     settle(&mut rt);
@@ -825,15 +795,7 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
     let lobby_id = lobby.id.clone();
     state.domain.lobbies[0] = lobby;
     let mut rt = runtime(state);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::LobbyActions {
-                lobby_id: lobby_id.clone(),
-            },
-        )
-    });
+    rt.update(|s, tx| open(s, tx, Dialog::lobby_actions(lobby_id.clone())));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog/lobby/join"));
@@ -844,5 +806,5 @@ fn choosing_a_lobby_action_keeps_the_menu_open_for_its_busy_row() {
         rt.state.dialogs.open.is_some(),
         "Dioxus does not close the lobby menu when the request starts"
     );
-    assert_eq!(rt.state.dialogs.step, DialogStep::Actions);
+    assert_eq!(rt.state.dialogs.lobby_step(), Some(&LobbyStep::Actions));
 }

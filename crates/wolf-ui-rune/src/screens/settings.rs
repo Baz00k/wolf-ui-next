@@ -350,7 +350,7 @@ fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
                 return;
             }
             let request = opened.clone();
-            crate::dialogs::open(s, tx, Dialog::PairDevice { request });
+            crate::dialogs::open(s, tx, Dialog::pair_device(request));
         })
 }
 
@@ -427,8 +427,8 @@ fn open_pair_dialog(s: &mut State, digits: &[i64]) {
     scene_page(s);
     let request = crate::fixtures::pair_requests().remove(0);
     scene_focus(s, pair_key(&request));
-    crate::dialogs::open(s, &mut Tx::default(), Dialog::PairDevice { request });
-    s.dialogs.pin = digits.to_vec();
+    let pin = digits.to_vec();
+    crate::dialogs::open(s, &mut Tx::default(), Dialog::PairDevice { request, pin });
 }
 
 /// `--scene settings-loading`: every lookup in flight; the sounds row is the entry focus.
@@ -1125,7 +1125,7 @@ mod tests {
             assert_eq!(focused(rt), Some(digit(n)));
             gamepad(rt, Action::Confirm);
         }
-        assert_eq!(rt.state.dialogs.pin, vec![2, 5, 8, 0]);
+        assert_eq!(rt.state.dialogs.pin(), vec![2, 5, 8, 0]);
         gamepad(rt, Action::Down);
         if focused(rt).as_deref() != Some("dialog-pin-submit") {
             gamepad(rt, Action::Right);
@@ -1138,9 +1138,7 @@ mod tests {
         let request = crate::fixtures::pair_requests().remove(0);
         assert_eq!(
             rt.state.dialogs.open,
-            Some(Dialog::PairDevice {
-                request: request.clone()
-            })
+            Some(Dialog::pair_device(request.clone()))
         );
         request
     }
@@ -1150,7 +1148,7 @@ mod tests {
         let mut rt = pairing_runtime();
         open_pin_pad(&mut rt);
         gamepad(&mut rt, Action::Confirm);
-        assert_eq!(rt.state.dialogs.pin, vec![1]);
+        assert_eq!(rt.state.dialogs.pin(), vec![1]);
         gamepad(&mut rt, Action::Back);
         assert!(rt.state.dialogs.open.is_none(), "B closes the pad");
         assert_eq!(rt.state.screen, Screen::Settings, "and only the pad");
@@ -1173,7 +1171,7 @@ mod tests {
         gamepad(&mut rt, Action::Confirm);
         gamepad(&mut rt, Action::Confirm);
         assert_eq!(
-            rt.state.dialogs.pin,
+            rt.state.dialogs.pin(),
             vec![1, 1, 1, 1],
             "Moonlight PINs are 4"
         );
@@ -1210,7 +1208,7 @@ mod tests {
         );
         gamepad(&mut rt, Action::Confirm);
         assert_eq!(
-            rt.state.dialogs.pin,
+            rt.state.dialogs.pin(),
             vec![2, 5, 8, 0],
             "presses change nothing"
         );

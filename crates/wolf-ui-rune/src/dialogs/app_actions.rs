@@ -7,7 +7,7 @@
 //! no cover, badge or runner line (the Dioxus `AppActionDialog` has none). A running action shows
 //! its row's spinner, disables every other row and holds the menu open until Wolf answers.
 
-use rune::{Cx, El, Tx, col, row, text, tok::TextStyle};
+use rune::{El, Tx, col, row, text, tok::TextStyle};
 
 use crate::domain::apps::{app_actions, docker_image};
 use crate::domain::{AppAction, AppCardData};
@@ -18,24 +18,24 @@ use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::{
-    DialogStep, PinStep, action_row, app_card, close, icon_coop, icon_ready, icon_stop,
-    icon_update, pin,
+    AppStep, Dialog, action_row, app_card, close, icon_coop, icon_ready, icon_stop, icon_update,
+    pin,
 };
 
 /// Dioxus `text-base font-medium leading-7` on the "Protect lobby?" copy.
 const PROTECT_BODY: TextStyle = TextStyle::new(16.0, 500.0).lh(28.0);
 
-pub(super) fn view(s: &State, _cx: &mut Cx<State>, profile_id: &str, app_id: &str) -> El {
+pub(super) fn view(s: &State, profile_id: &str, app_id: &str, step: &AppStep) -> El {
     let Some(card) = app_card(s, profile_id, app_id) else {
         return super::unavailable(
             "App unavailable",
             "This app is no longer in the library. Close this dialog and refresh.",
         );
     };
-    match s.dialogs.step {
-        DialogStep::ProtectCoop => protect(s, profile_id, &card),
-        DialogStep::Pin(PinStep::Coop) => coop_pin(s),
-        _ => action_list(s, profile_id, &card),
+    match step {
+        AppStep::Actions => action_list(s, profile_id, &card),
+        AppStep::ProtectCoop => protect(),
+        AppStep::CoopPin(digits) => coop_pin(digits),
     }
 }
 
@@ -50,13 +50,14 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
 
     let mut body = col().key("dialog-app-actions").w_full().gap(space::S3);
     for action in actions {
-        body = body.child(action_button(
-            profile_id,
-            card,
-            action,
+        body = body.child(action_row(
+            focus_key(action),
+            action.label(),
+            action_icon(action),
             loading(action),
             disabled(action),
             first == Some(action),
+            move |s: &mut State, tx: &mut Tx| press(s, tx, action),
         ));
     }
 
@@ -69,51 +70,43 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
         .modal(|s: &mut State, _tx: &mut Tx| super::dismiss(s))
 }
 
-fn action_button(
-    profile_id: &str,
-    card: &AppCardData,
-    action: AppAction,
-    loading: bool,
-    disabled: bool,
-    autofocus: bool,
-) -> El {
-    let profile_id = profile_id.to_string();
-    let card = card.clone();
-    action_row(
-        focus_key(action),
-        action.label(),
-        action_icon(action),
-        loading,
-        disabled,
-        autofocus,
-        move |s: &mut State, tx: &mut Tx| start(s, tx, &profile_id, &card, action),
-    )
+/// The open menu's profile and app card, looked up when a control is pressed.
+fn open_card(s: &State) -> Option<(String, AppCardData)> {
+    let Some(Dialog::AppActions {
+        profile_id, app_id, ..
+    }) = &s.dialogs.open
+    else {
+        return None;
+    };
+    Some((profile_id.clone(), app_card(s, profile_id, app_id)?))
+}
+
+fn set_step(s: &mut State, next: AppStep) {
+    if let Some(Dialog::AppActions { step, .. }) = &mut s.dialogs.open {
+        *step = next;
+    }
 }
 
 /// Press an action. Co-op branches to the PIN question first; everything else runs now.
-fn start(s: &mut State, tx: &mut Tx, profile_id: &str, card: &AppCardData, action: AppAction) {
+fn press(s: &mut State, tx: &mut Tx, action: AppAction) {
     if s.domain.pending_app_action.is_some() {
         return;
     }
     if action == AppAction::StartCoop {
-        s.dialogs.step = DialogStep::ProtectCoop;
-        pin::clear(s);
+        set_step(s, AppStep::ProtectCoop);
         crate::focus::request(s, tx, "dialog/protect/no");
         return;
     }
-    run(s, tx, profile_id, card, action, None);
+    run(s, tx, action, None);
 }
 
-fn run(
-    s: &mut State,
-    tx: &mut Tx,
-    profile_id: &str,
-    card: &AppCardData,
-    action: AppAction,
-    pin: Option<Vec<i64>>,
-) {
-    s.dialogs.step = DialogStep::Actions;
-    crate::domain::run_app_action(s, profile_id.to_string(), card.clone(), action, pin);
+fn run(s: &mut State, tx: &mut Tx, action: AppAction, pin: Option<Vec<i64>>) {
+    let Some((profile_id, card)) = open_card(s) else {
+        close(s, tx);
+        return;
+    };
+    set_step(s, AppStep::Actions);
+    crate::domain::run_app_action(s, profile_id, card, action, pin);
     // A pull runs in the background and dismisses the menu at once (Dioxus does the same); a
     // lobby request keeps the dialog open with its busy row until Wolf answers.
     if action.is_pull() {
@@ -121,22 +114,32 @@ fn run(
     }
 }
 
-/// "Protect lobby?" before creating a co-op lobby.
-fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
-    let c = palette();
-    let no_pin = {
-        let profile_id = profile_id.to_string();
-        let card = card.clone();
-        Button::new("No PIN")
-            .key("dialog/protect/no")
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Xl)
-            .grow()
-            .autofocus(true)
-            .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                run(s, tx, &profile_id, &card, AppAction::StartCoop, None);
-            })
+/// Create: start the co-op lobby with the entered PIN.
+fn submit_coop_pin(s: &mut State, tx: &mut Tx) {
+    let Some(Dialog::AppActions {
+        step: AppStep::CoopPin(digits),
+        ..
+    }) = &s.dialogs.open
+    else {
+        return;
     };
+    if digits.is_empty() {
+        return;
+    }
+    let digits = digits.clone();
+    run(s, tx, AppAction::StartCoop, Some(digits));
+}
+
+/// "Protect lobby?" before creating a co-op lobby.
+fn protect() -> El {
+    let c = palette();
+    let no_pin = Button::new("No PIN")
+        .key("dialog/protect/no")
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Xl)
+        .grow()
+        .autofocus(true)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| run(s, tx, AppAction::StartCoop, None));
     let add_pin = Button::new("Add PIN")
         .key("dialog/protect/add")
         .size(ButtonSize::Xl)
@@ -147,8 +150,7 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
             c.primary_foreground,
         ))
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
-            s.dialogs.step = DialogStep::Pin(PinStep::Coop);
-            pin::clear(s);
+            set_step(s, AppStep::CoopPin(Vec::new()));
             crate::focus::request(s, tx, pin::digit_key(1));
         });
     let footer = row()
@@ -170,21 +172,20 @@ fn protect(_s: &State, profile_id: &str, card: &AppCardData) -> El {
 }
 
 /// The co-op lobby PIN keypad ("Choose lobby PIN").
-fn coop_pin(s: &State) -> El {
-    let footer = pin::buttons(s, "Create", back_to_protect_tx, super::submit_pin);
+fn coop_pin(digits: &[i64]) -> El {
+    let footer = pin::buttons(digits, "Create", back_to_protect_tx, submit_coop_pin);
     pin::pin_dialog(
         "Choose lobby PIN",
         "Players need this PIN to join",
         back_to_protect_tx,
-        pin::body(s),
+        pin::body(digits.len()),
         footer,
     )
 }
 
 /// Leave the "Protect lobby?" question and show the action list again.
 fn back_to_actions(s: &mut State) {
-    s.dialogs.step = DialogStep::Actions;
-    pin::clear(s);
+    set_step(s, AppStep::Actions);
 }
 
 fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
@@ -195,8 +196,7 @@ fn back_to_actions_tx(s: &mut State, tx: &mut Tx) {
 /// Cancelling the keypad returns to the "Protect lobby?" question, as Dioxus does for a
 /// `StartCoop` prompt (`PinPrompt::ProtectCoop`).
 fn back_to_protect_tx(s: &mut State, tx: &mut Tx) {
-    s.dialogs.step = DialogStep::ProtectCoop;
-    pin::clear(s);
+    set_step(s, AppStep::ProtectCoop);
     crate::focus::request(s, tx, "dialog/protect/no");
 }
 

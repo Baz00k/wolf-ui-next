@@ -673,10 +673,10 @@ mod tests {
         crate::dialogs::open(
             &mut s,
             &mut tx,
-            Dialog::AppActions {
-                profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
-                app_id: "254488297".to_owned(),
-            },
+            Dialog::app_actions(
+                crate::fixtures::ALICE_PROFILE_ID.to_owned(),
+                "254488297".to_owned(),
+            ),
         );
         s.domain.pending_app_action = Some(PendingAppAction {
             profile_id: crate::fixtures::ALICE_PROFILE_ID.to_owned(),
