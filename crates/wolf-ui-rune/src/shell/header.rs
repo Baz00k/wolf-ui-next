@@ -18,6 +18,7 @@
 
 use rune::{Cx, El, el, row, text};
 
+use crate::audio::Sound;
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, type_};
 use crate::ui::icon::{Icon, icon};
@@ -141,6 +142,7 @@ pub(super) fn icon_button(
     key: &'static str,
     label: &'static str,
     disabled: bool,
+    sound: Sound,
     content: El,
     on_press: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
@@ -149,6 +151,7 @@ pub(super) fn icon_button(
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::IconLg)
         .disabled(disabled)
+        .sound(sound)
         .content(content)
         .on_press_tx(on_press)
 }
@@ -162,11 +165,10 @@ fn back_button(width: f32) -> El {
         "shell/back",
         "Back",
         false,
+        Sound::Back,
         icon(Icon::ArrowLeft, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
-            if crate::screens::on_back(s, tx) {
-                crate::audio::play(s, crate::audio::Sound::Back);
-            }
+            crate::screens::on_back(s, tx);
         },
     )
 }
@@ -180,9 +182,45 @@ fn settings_button(width: f32) -> El {
         "shell/settings",
         "Open settings",
         false,
+        Sound::Select,
         icon(Icon::Cog, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::Settings);
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, El, Env, Runtime};
+
+    use super::*;
+
+    fn view(s: &State, cx: &mut Cx<State>) -> El {
+        super::view(s, cx)
+    }
+
+    #[test]
+    fn clicking_the_header_back_button_requests_one_back() {
+        let state = State {
+            screen: Screen::ProfileApps {
+                profile_id: "profile".to_owned(),
+            },
+            ..State::default()
+        };
+        let mut rt = Runtime::new(state, view, (1000.0, 300.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+
+        let (x, y) = rt.find("shell/back").expect("back button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(
+            rt.state.audio.take_requested(),
+            vec![Sound::Back],
+            "a pointer back is a Back blip"
+        );
+        assert_eq!(rt.state.screen, Screen::Profiles);
+    }
 }

@@ -17,8 +17,9 @@
 //!   focus-visible ancestor lights the focus styles of every non-focusable descendant: a pending
 //!   dialog used to show both of its disabled buttons as focused.
 
-use rune::{Color, El, el};
+use rune::{Color, El, TxHandler, el};
 
+use crate::audio::Sound;
 use crate::theme::{border, focus, motion, opacity, palette, radius};
 
 /// A control's surface at rest and when focused. Dioxus classes in the variant docs.
@@ -57,16 +58,37 @@ pub struct FocusTarget {
     pub enabled: bool,
 }
 
+/// The shared pointer-activation blip: a real click/tap asks for `sound`, keyboard, gamepad and
+/// assistive-technology activation do not (their sound belongs to `input::dispatch`, so playing
+/// one here would double it). The handler is state-erased so [`interactive`] stays usable by the
+/// primitives' own test states; only the app's [`crate::state::State`] has audio.
+fn pointer_press_sound(sound: Sound) -> TxHandler {
+    TxHandler::from_erased(move |state, tx| {
+        if tx.press_point().is_none() {
+            return;
+        }
+        if let Some(s) = state.cast::<crate::state::State>() {
+            crate::audio::play(s, sound);
+        }
+    })
+}
+
 /// The shared interactive element: a stable `key`, a `button` role with `label`, focusable
 /// (unless `disabled`), focused by a pointer press, pressed by Space/Enter, with the one focus
 /// look for its [`Look`] and [`Ring`]. Callers add size, layout, content, press feedback and the
 /// press handler.
+///
+/// `sound` is the blip a real pointer/touch activation plays (the keyboard/gamepad path already
+/// plays its sound in `input::dispatch`). The handler is installed here so every control built on
+/// this surface sounds the same without its owner remembering to ask; callers must attach their
+/// own press handler with `chain_on_press_tx` to keep it.
 pub fn interactive(
     key: impl Into<String>,
     label: impl Into<String>,
     look: Look,
     ring: Ring,
     disabled: bool,
+    sound: Sound,
 ) -> El {
     let c = palette();
     let key = key.into();
@@ -81,7 +103,8 @@ pub fn interactive(
         .focusable(!disabled)
         .focus_on_press()
         .press_on_return()
-        .motion(motion::STATE);
+        .motion(motion::STATE)
+        .chain_on_press_handler(pointer_press_sound(sound));
 
     // Rest. Every button-like look carries a 1 pt border (transparent when filled) so the
     // content box is the same width in every variant, as the Dioxus `border` class does.
@@ -134,8 +157,21 @@ mod tests {
         fn view(_: &(), _: &mut rune::Cx<()>) -> El {
             rune::row()
                 .size(300.0, 80.0)
-                .child(interactive("on", "On", Look::Ghost, Ring::Control, false).size(80.0, 40.0))
-                .child(interactive("off", "Off", Look::Ghost, Ring::Control, true).size(80.0, 40.0))
+                .child(
+                    interactive("on", "On", Look::Ghost, Ring::Control, false, Sound::Select)
+                        .size(80.0, 40.0),
+                )
+                .child(
+                    interactive(
+                        "off",
+                        "Off",
+                        Look::Ghost,
+                        Ring::Control,
+                        true,
+                        Sound::Select,
+                    )
+                    .size(80.0, 40.0),
+                )
         }
         let mut rt = rune::Runtime::new((), view, (300.0, 80.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);

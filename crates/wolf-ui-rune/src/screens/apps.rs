@@ -33,6 +33,7 @@ use std::time::Duration;
 
 use rune::{Cx, El, ScrollSpec, TextStyle, Tx, WakeKey, col, el, row, text};
 
+use crate::audio::Sound;
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
@@ -631,13 +632,14 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
         ui::interactive::Look::Bare,
         ui::interactive::Ring::Child,
         false,
+        Sound::Select,
     )
     .motion(motion::LIFT)
     .w_full()
     // Dioxus `focus-visible:-top-1 active:top-0.5`: the trigger slides, it does not scale.
     .offset(0.0, lift)
     .press_offset(0.0, 2.0)
-    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+    .chain_on_press_tx(move |s: &mut State, tx: &mut Tx| {
         dialogs::open(
             s,
             tx,

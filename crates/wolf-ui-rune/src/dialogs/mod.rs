@@ -40,6 +40,7 @@ mod tests;
 
 use rune::{Cx, El, Tx};
 
+use crate::audio::Sound;
 use crate::domain::apps::{AppFilter, app_cards};
 use crate::domain::{AppAction, AppCardData, LobbyAction};
 use crate::state::{Screen, State};
@@ -409,27 +410,34 @@ fn action_row(
     // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
     // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The border takes no layout
     // space, so the row's 64 pt height and px-4 text inset stay put.
-    let mut row = interactive(key, label.to_owned(), Look::Ghost, Ring::Control, disabled)
-        .w_full()
-        .h(64.0)
-        .px(space::S4)
-        .items_center()
-        .gap(space::S3)
-        .radius(crate::theme::radius::LG)
-        .press_scale(0.985)
-        .child(if loading {
-            crate::ui::spinner(20.0, c.foreground)
-        } else {
-            icon
-        })
-        .child(
-            rune::text(label.to_owned())
-                .key("text")
-                .font(type_::BUTTON_XL)
-                .color(c.foreground),
-        );
+    let mut row = interactive(
+        key,
+        label.to_owned(),
+        Look::Ghost,
+        Ring::Control,
+        disabled,
+        Sound::Select,
+    )
+    .w_full()
+    .h(64.0)
+    .px(space::S4)
+    .items_center()
+    .gap(space::S3)
+    .radius(crate::theme::radius::LG)
+    .press_scale(0.985)
+    .child(if loading {
+        crate::ui::spinner(20.0, c.foreground)
+    } else {
+        icon
+    })
+    .child(
+        rune::text(label.to_owned())
+            .key("text")
+            .font(type_::BUTTON_XL)
+            .color(c.foreground),
+    );
     if autofocus {
         row = row.autofocus();
     }
-    row.on_press_tx(on_press)
+    row.chain_on_press_tx(on_press)
 }

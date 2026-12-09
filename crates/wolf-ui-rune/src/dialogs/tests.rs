@@ -134,6 +134,49 @@ fn escape_closes_and_restores_the_opener() {
 }
 
 #[test]
+fn clicking_cancel_requests_one_back() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+
+    let (x, y) = rt.find("dialog/app/cancel").expect("cancel button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back],
+        "a pointer Cancel is a Back blip, never Select too"
+    );
+    assert!(rt.state.dialogs.open.is_none(), "Cancel closed the dialog");
+}
+
+#[test]
+fn tapping_outside_requests_one_back() {
+    let mut rt = runtime(fixture_state());
+    rt.update(|s, tx| open(s, tx, app_dialog()));
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+
+    // The scrim: any point outside the centred panel dismisses.
+    rt.pointer_down(8.0, 8.0);
+    rt.pointer_up(8.0, 8.0);
+    rt.frame(1.0 / 60.0);
+
+    assert_eq!(
+        rt.state.audio.take_requested(),
+        vec![crate::audio::Sound::Back],
+        "dismissing a dialog with the pointer is Back"
+    );
+    assert!(
+        rt.state.dialogs.open.is_none(),
+        "the scrim closed the dialog"
+    );
+}
+
+#[test]
 fn close_returns_focus_and_clears_the_dialog() {
     let mut rt = runtime(fixture_state());
     rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));

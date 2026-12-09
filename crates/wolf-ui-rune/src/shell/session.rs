@@ -37,6 +37,7 @@ pub fn control(s: &State, width: f32) -> El {
         "shell/session",
         "End session",
         s.domain.stopping_session,
+        crate::audio::Sound::Select,
         icon(Icon::Logout, size, palette().foreground),
         |s: &mut State, tx: &mut Tx| {
             if s.shell.session_dialog {
@@ -100,6 +101,7 @@ pub fn dialog(s: &State) -> Option<El> {
         .grow()
         .autofocus(true)
         .disabled(pending)
+        .sound(crate::audio::Sound::Back)
         .content(cancel_content())
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
             close(s, tx);

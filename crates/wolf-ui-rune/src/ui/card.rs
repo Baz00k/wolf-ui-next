@@ -8,6 +8,7 @@
 use rune::{El, Tx, el};
 
 use super::interactive::{Look, Ring, interactive};
+use crate::audio::Sound;
 use crate::theme::{border, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
@@ -28,12 +29,19 @@ pub fn card(key: impl Into<String>, content: El) -> El {
 /// The focus/press behaviour shared by every grid card: the shared interactive surface with the
 /// card look and the couch-distance `outline-3 outline-offset-4` ring clear of the poster.
 fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
-    interactive(key, action_label, Look::Card, Ring::Card, false)
-        .motion(motion::LIFT)
-        .w_full()
-        .aspect_ratio(0.75)
-        .radius(radius::XL)
-        .press_scale(0.985)
+    interactive(
+        key,
+        action_label,
+        Look::Card,
+        Ring::Card,
+        false,
+        Sound::Select,
+    )
+    .motion(motion::LIFT)
+    .w_full()
+    .aspect_ratio(0.75)
+    .radius(radius::XL)
+    .press_scale(0.985)
 }
 
 /// A focusable poster/grid card.
@@ -44,7 +52,7 @@ pub fn card_trigger<S: 'static>(
     content: El,
 ) -> El {
     trigger_base(key, action_label)
-        .on_press(on_press)
+        .chain_on_press_tx(move |s: &mut S, _tx: &mut Tx| on_press(s))
         .child(content)
 }
 
@@ -56,7 +64,7 @@ pub fn card_trigger_tx<S: 'static>(
     content: El,
 ) -> El {
     trigger_base(key, action_label)
-        .on_press_tx(on_press)
+        .chain_on_press_tx(on_press)
         .child(content)
 }
 

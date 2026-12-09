@@ -13,7 +13,7 @@ use rune::{Color, El, Key, KeyEvent, Tx, col, row, text, tok::TextStyle};
 
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
-use crate::ui::dialog::{WIDTH_MD, cancel_content, dialog_panel_sized};
+use crate::ui::dialog::{PointerHost, WIDTH_MD, cancel_content, dialog_panel_sized};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant, numpad};
 
@@ -162,6 +162,7 @@ pub(super) fn pin_dialog(
     footer: El,
 ) -> El {
     let c = palette();
+    let dismiss_sound = dismiss.clone();
     let panel = dialog_panel_sized(
         "dialog",
         title,
@@ -173,7 +174,10 @@ pub(super) fn pin_dialog(
         Some(footer),
     )
     .on_key(on_key)
-    .modal_tx(true, dismiss);
+    .modal_tx(true, move |s: &mut State, tx: &mut Tx| {
+        dismiss_sound(s, tx);
+        s.play_sound(crate::audio::Sound::Back);
+    });
     rune::el()
         .key("dialog-scrim")
         .absolute(0.0, 0.0)
@@ -233,6 +237,7 @@ pub(super) fn buttons_for(
         .size(ButtonSize::Xl)
         .grow()
         .disabled(busy)
+        .sound(crate::audio::Sound::Back)
         .content(cancel_content())
         .on_press_tx(on_cancel);
     let glyph = if busy {
