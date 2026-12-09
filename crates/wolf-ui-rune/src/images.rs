@@ -799,7 +799,7 @@ mod tests {
         let dimmed = s.images.dimmed(&pixels);
         let (w, h, rgba) = dimmed.to_rgba().expect("dimmed copy is an RGBA image");
         assert_eq!((w, h), pixels.size());
-        for px in rgba.chunks_exact(4).take(64) {
+        for px in rgba.as_chunks::<4>().0.iter().take(64) {
             assert_eq!(px[0], px[1], "red == green (grayscale)");
             assert_eq!(px[1], px[2], "green == blue (grayscale)");
         }

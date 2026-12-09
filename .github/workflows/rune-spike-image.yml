@@ -24,7 +24,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The Rune crate is its own Cargo workspace, so ci.yml's root `--workspace` runs never see it.
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/wolf-ui-rune
+    env:
+      # crates/wolf-ui-rune/.cargo/config.toml points at a dev-box shared target dir.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/crates/wolf-ui-rune/target
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        run: rustup show
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/wolf-ui-rune
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libudev-dev pkg-config
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
