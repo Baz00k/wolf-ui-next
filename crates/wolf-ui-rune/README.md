@@ -148,10 +148,11 @@ once the data has laid out.
 
 This crate is its own Cargo workspace. Run commands from `crates/wolf-ui-rune/`.
 
-Use one `CARGO_TARGET_DIR` outside the worktrees so builds are shared:
+With several worktrees, point `CARGO_TARGET_DIR` at one directory outside them so they share
+build artifacts (a Rune build is large):
 
 ```sh
-export CARGO_TARGET_DIR=/home/dev/.cache/wolf-ui-rune-target
+export CARGO_TARGET_DIR=~/.cache/wolf-ui-rune-target
 cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo clippy --all-targets --locked --features dev-scenes -- -D warnings
@@ -188,12 +189,9 @@ a request log and a server-sent event stream the test can push to. Tests use it 
 
 ### Updating Rune
 
-Rune is pinned by git revision in `Cargo.toml`. The current revision is
-`554c6fd612efe7aaf74118b2cc256e5b63cd0b98`. To bump it:
+Rune is pinned by git revision in `Cargo.toml`. To bump it:
 
 1. Change the revision on `rune` and `rune-media`.
 2. Change the revision on all four `[patch.crates-io]` entries (`winit`, `parley_engine`,
    `wgpu-hal`, `naga`). They must match the same commit.
 3. Update `Cargo.lock` and run the check commands above.
-
-The revision in the code and the one in `Cargo.toml` must stay identical.
