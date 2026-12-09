@@ -162,8 +162,9 @@ pub enum LobbyStep {
 #[derive(Default)]
 pub struct DialogState {
     pub open: Option<Dialog>,
-    /// Focus key that opened the dialog; restored when it closes.
-    pub(crate) opener: Option<String>,
+    /// Focus key that opened the dialog, restored when it closes, and where it was drawn (the
+    /// fallback's anchor if it is gone by then, [`crate::focus::returned_to`]).
+    pub(crate) opener: Option<(String, Option<[f32; 4]>)>,
 }
 
 #[cfg(test)]
@@ -217,7 +218,7 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
         s.dialogs.opener = tx
             .focused()
             .or_else(|| s.focus.current())
-            .map(str::to_owned);
+            .map(|key| (key.to_owned(), crate::focus::rect_of(s, key)));
     }
     if let Some(key) = first_focus(s, &dialog) {
         // Focus lands after this change's commit, when the dialog's elements exist.
@@ -258,9 +259,9 @@ pub fn lobby_action_complete(s: &mut State, tx: &mut Tx, lobby_id: &str) {
 }
 
 /// A pairing attempt finished (its toast is up): close the PIN dialog it came from.
-pub fn pair_complete(s: &mut State, _tx: &mut Tx) {
+pub fn pair_complete(s: &mut State, tx: &mut Tx) {
     if matches!(s.dialogs.open, Some(Dialog::PairDevice { .. })) {
-        close_state(s);
+        close_state(s, tx);
     }
 }
 
@@ -290,41 +291,42 @@ fn busy(s: &State) -> bool {
 
 /// Back out of the open dialog: Escape, gamepad B, the mouse's back button, a scrim press and
 /// every Cancel button. A nested step ("Protect lobby?", a PIN prompt inside an action menu)
-/// returns to the step it came from; a top-level step closes. Returns false when no dialog is
-/// open (Back then goes up a screen).
+/// returns to the step it came from; a top-level step closes. Returns whether it went back, the
+/// one case that plays the Back sound.
 ///
-/// A dialog waiting on Wolf stays put, and Back is consumed so it does not escape to the screen
-/// either.
+/// A dialog waiting on Wolf stays put and this returns false; while a dialog is open, Back
+/// belongs to it ([`crate::screens::on_back`]), so a refused Back never reaches the screen.
 pub fn back(s: &mut State, tx: &mut Tx) -> bool {
-    if s.dialogs.open.is_none() {
+    if s.dialogs.open.is_none() || busy(s) {
         return false;
     }
-    if busy(s) || app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
+    if app_actions::step_back(s, tx) || lobby_actions::step_back(s, tx) {
         return true;
     }
-    close_state(s)
+    close_state(s, tx)
 }
 
 /// Close the open dialog whatever step it is on (a request finished, the screen changed);
 /// returns false if none was open. A dialog waiting on Wolf stays open.
-pub fn close(s: &mut State, _tx: &mut Tx) -> bool {
+pub fn close(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.is_none() {
         return false;
     }
     if busy(s) {
         return true;
     }
-    close_state(s)
+    close_state(s, tx)
 }
 
 /// Unmount the dialog. Focus returns to the opener through Rune's modal layer; the remembered
-/// key is mirrored here so the rest of the app sees it immediately.
-pub(crate) fn close_state(s: &mut State) -> bool {
+/// key is mirrored here so the rest of the app sees it immediately, and focus moves to a live
+/// control if the opener went with the dialog's data ([`crate::focus::returned_to`]).
+pub(crate) fn close_state(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.take().is_none() {
         return false;
     }
-    if let Some(opener) = s.dialogs.opener.take() {
-        crate::focus::returned_to(s, opener);
+    if let Some((opener, was)) = s.dialogs.opener.take() {
+        crate::focus::returned_to(s, tx, opener, was);
     }
     true
 }
@@ -388,7 +390,8 @@ pub(crate) fn lobby<'a>(s: &'a State, lobby_id: &str) -> Option<&'a Lobby> {
         })
 }
 
-/// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
+/// [`back`] as a press handler (Cancel buttons). The modal's own ways back (scrim, mouse Back)
+/// take [`back`] itself, so they can tell a refused Back from one that went back.
 pub(crate) fn back_press(s: &mut State, tx: &mut Tx) {
     back(s, tx);
 }
@@ -404,7 +407,7 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
     let footer = cancel_button("dialog-missing-cancel", false).on_press_tx(back_press);
     DialogShell::new("dialog", title, message)
         .footer(footer)
-        .modal(back_press)
+        .modal(back)
 }
 
 /// How a dialog action row is right now.

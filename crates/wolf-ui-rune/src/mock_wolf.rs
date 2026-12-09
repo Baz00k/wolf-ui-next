@@ -196,6 +196,7 @@ fn serve(stream: TcpStream, shared: &(Mutex<Shared>, Condvar)) {
         "/api/v1/sessions" => ("200 OK", r#"{"success":true,"sessions":[]}"#.to_string()),
         "/api/v1/clients" => ("200 OK", r#"{"success":true,"clients":[]}"#.to_string()),
         "/api/v1/pair/pending" => ("200 OK", shared_guard.pending.clone()),
+        "/api/v1/lobbies/stop" => ("200 OK", r#"{"success":true}"#.to_string()),
         "/api/v1/docker/images/inspect" => ("200 OK", "{}".to_string()),
         _ => (
             "404 Not Found",

@@ -22,10 +22,15 @@ pub const CANCEL_KEY: &str = "shell/session/cancel";
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
 
 /// The End session request settled. A failure keeps the confirmation open with its inline alert
-/// and Retry; success leaves it as it is while Wolf tears the stream down.
-pub fn stop_settled(s: &mut State, ok: bool) {
-    if let Some(Dialog::EndSession { failed }) = &mut s.dialogs.open {
-        *failed = !ok;
+/// and Retry, focused: the confirm the player pressed was disabled while the request ran, and
+/// focus goes back to it. Success leaves the dialog as it is while Wolf tears the stream down.
+pub fn stop_settled(s: &mut State, tx: &mut Tx, ok: bool) {
+    let Some(Dialog::EndSession { failed }) = &mut s.dialogs.open else {
+        return;
+    };
+    *failed = !ok;
+    if !ok {
+        crate::focus::request(s, tx, CONFIRM_KEY);
     }
 }
 
@@ -34,7 +39,7 @@ fn confirm_press(s: &mut State, tx: &mut Tx) {
     if s.domain.stopping_session {
         return;
     }
-    stop_settled(s, true);
+    stop_settled(s, tx, true);
     if let Some(outcome) = crate::domain::stop_current_session(s) {
         crate::state::react(s, tx, outcome);
     }
@@ -98,7 +103,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
                 .child(cancel)
                 .child(confirm),
         )
-        .modal(super::back_press)
+        .modal(super::back)
 }
 
 #[cfg(test)]

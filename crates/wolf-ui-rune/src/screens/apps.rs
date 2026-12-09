@@ -825,8 +825,12 @@ pub fn entry_key(s: &State, profile_id: &str) -> Option<String> {
 
 /// A load (first visit or Retry) finished: the first card takes focus, or the error alert's Retry
 /// button does. The loading skeleton had no cards, so this deliberately moves focus even if the
-/// user parked it in the header meanwhile.
+/// user parked it in the header meanwhile, but never from inside an open dialog (it returns
+/// focus to its opener when it closes).
 pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
+    if s.dialogs.open.is_some() {
+        return;
+    }
     let Screen::ProfileApps { profile_id: shown } = &s.screen else {
         return;
     };
@@ -854,8 +858,12 @@ pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
 
 /// A refresh changed the library. If the focused card (or the error state's Retry) disappeared,
 /// focus the first candidate again. Focus that is already on a surviving card, or in the
-/// header/filter, is left alone.
+/// header/filter, is left alone, and so is focus in an open dialog (closing it falls back from
+/// a card that is gone, [`crate::focus::returned_to`]).
 pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
+    if s.dialogs.open.is_some() {
+        return;
+    }
     let Screen::ProfileApps { profile_id: shown } = &s.screen else {
         return;
     };

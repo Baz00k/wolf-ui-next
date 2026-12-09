@@ -69,7 +69,7 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
     DialogShell::new("dialog", card.title.clone(), body)
         .description("Select action")
         .footer(footer)
-        .modal(back_press)
+        .modal(super::back)
 }
 
 /// The open menu's profile and app card, looked up when a control is pressed.
@@ -170,7 +170,7 @@ fn protect() -> El {
     DialogShell::new("dialog", "Protect lobby?", copy)
         .body_pad(BODY_PAD_WIDE)
         .footer(footer)
-        .modal(back_press)
+        .modal(super::back)
 }
 
 /// The co-op lobby PIN keypad ("Choose lobby PIN").

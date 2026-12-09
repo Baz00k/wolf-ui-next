@@ -40,10 +40,11 @@ fn framed(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 /// Back / Escape / gamepad B on the current screen: back out of the open dialog (one step, or
-/// closed from its top level), else go up a level.
+/// closed from its top level), else go up a level. Returns whether anything went back: a dialog
+/// waiting on Wolf keeps Back to itself and refuses it.
 pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
-    if crate::dialogs::back(s, tx) {
-        return true;
+    if s.dialogs.open.is_some() {
+        return crate::dialogs::back(s, tx);
     }
 
     let to = match &s.screen {
@@ -58,8 +59,11 @@ pub fn on_back(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 
 /// Menu / gamepad Y / F: the apps screen focuses its sort filter; nothing else owns a menu
-/// action.
+/// action. An open dialog owns input, and none has a menu.
 pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
+    if s.dialogs.open.is_some() {
+        return false;
+    }
     match s.screen {
         Screen::ProfileApps { .. } => apps::focus_filter(s, tx),
         Screen::Profiles | Screen::Settings => false,
@@ -67,8 +71,11 @@ pub fn on_menu(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 
 /// PageUp (-1) / PageDown (+1): the apps screen pages its grid viewport; every other screen pages
-/// the viewport nearest the focused element.
+/// the viewport nearest the focused element. An open dialog owns input, and none scrolls.
 pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
+    if s.dialogs.open.is_some() {
+        return false;
+    }
     match s.screen {
         Screen::ProfileApps { .. } => apps::page(s, tx, pages),
         Screen::Profiles | Screen::Settings => crate::focus::page(s, tx, pages),

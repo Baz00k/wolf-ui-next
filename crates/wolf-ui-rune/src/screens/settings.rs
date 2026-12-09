@@ -53,8 +53,14 @@ pub fn pair_key(request: &PairRequest) -> String {
 /// The row entering settings focuses: the first one that can act right now, in page order.
 pub fn entry_key(s: &State) -> Option<String> {
     let permissions = s.domain.permissions;
-    if permissions.device.is_some() && s.domain.device.streaming().is_some() {
-        return Some(device_key(DeviceSetting::Controller));
+    if permissions.device.is_some() {
+        match &s.domain.device.data {
+            Loadable::Ready(Device::Streaming(_)) => {
+                return Some(device_key(DeviceSetting::Controller));
+            }
+            Loadable::Failed(_) => return Some(DEVICE_RETRY_KEY.to_string()),
+            Loadable::Ready(Device::NotStreaming) | Loadable::NotLoaded | Loadable::Loading => {}
+        }
     }
     if permissions.sounds.is_some() {
         return Some(SOUNDS_KEY.to_string());

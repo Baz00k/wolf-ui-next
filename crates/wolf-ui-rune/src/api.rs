@@ -48,6 +48,8 @@ pub fn commit(s: &mut State, tx: &mut Tx, update: Update) -> bool {
     if changed {
         // Data landing is not authored motion: snap to it (toasts still animate their entrance).
         tx.instant();
+        // A screen still waiting for its entry control gets it when the data builds it.
+        crate::focus::data_landed(s, tx, crate::screens::entry_focus);
     }
     changed
 }

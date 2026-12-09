@@ -163,7 +163,7 @@ pub(super) fn pin_dialog(title: &str, description: impl Into<String>, body: El, 
         .width(WIDTH_MD)
         .on_key(on_key)
         .footer(footer)
-        .modal(super::back_press)
+        .modal(super::back)
 }
 
 /// Cancel / submit pair. Cancel is the muted Ghost button with its X glyph; submit is primary
