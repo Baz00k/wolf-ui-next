@@ -25,6 +25,7 @@ use crate::permissions::{DeviceGrant, PairingGrant, SoundsGrant};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, space};
 use crate::ui;
+use crate::ui::interactive::Confirm;
 use crate::ui::list::{ListRow, Tone, Trailing};
 
 /// The scroll viewport (shared scroll-into-view margin is registered on it).
@@ -47,30 +48,6 @@ pub fn device_key(setting: DeviceSetting) -> String {
 /// Focus key of a pending pair request's row.
 pub fn pair_key(request: &PairRequest) -> String {
     format!("settings/pairing/{}", request.secret)
-}
-
-/// Screen-local state kept on `State::settings`.
-#[derive(Default)]
-pub struct SettingsState {
-    /// Focus to resolve on the next layout (the page's entry row). `None` falls back to the shared
-    /// remembered/first-focusable rule.
-    pub entry_focus: Option<String>,
-    /// The entry focus above was already resolved for this visit.
-    pub focus_resolved: bool,
-}
-
-impl SettingsState {
-    /// Ask for `key` (or the shared fallback) to take focus once this screen has a laid-out frame.
-    pub fn focus_on_entry(&mut self, key: Option<String>) {
-        self.entry_focus = key;
-        self.focus_resolved = false;
-    }
-
-    /// Scenes resolve focus themselves (`focus.seed` + `rune::scene_focus`).
-    pub fn focus_handled(&mut self) {
-        self.entry_focus = None;
-        self.focus_resolved = true;
-    }
 }
 
 /// The row entering settings focuses: the first one that can act right now, in page order.
@@ -106,7 +83,8 @@ pub fn entry_key(s: &State) -> Option<String> {
 }
 
 /// Entering settings (from `screens::navigate`): load what the granted sections show (a refresh
-/// keeps rows that are already on screen) and focus the entry row once the page has laid out.
+/// keeps rows that are already on screen). The page remounts in Dioxus, so it always opens on its
+/// entry row ([`entry_key`]), never on the row of the previous visit.
 pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
     let permissions = s.domain.permissions;
@@ -119,8 +97,7 @@ pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     if let Some(grant) = permissions.update {
         crate::domain::load_wolf_ui_image(s, grant);
     }
-    let key = entry_key(s);
-    s.settings.focus_on_entry(key);
+    crate::focus::forget_screen(s);
 }
 
 /// The page's side padding: the column never comes closer to the window edge than this.
@@ -186,23 +163,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .grow(1.0)
         .min_h(0.0)
         .fill(c.background)
-        .on_layout_tx(boot)
+        .on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            // A layout report can arrive after this route was left.
+            if s.screen == Screen::Settings {
+                crate::focus::refresh_on_layout(s, rect, tx);
+            }
+        })
         .child(scroll)
-}
-
-/// First laid-out frame: focus the entry row, else the shared resolved focus.
-fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    // A layout report can arrive after this route was left; a stale boot must not move the next
-    // screen's focus.
-    if s.screen != Screen::Settings || s.settings.focus_resolved {
-        return;
-    }
-    s.settings.focus_resolved = true;
-    match s.settings.entry_focus.take() {
-        Some(key) => crate::focus::focus_key(s, tx, key),
-        None => crate::focus::on_screen_changed(s, tx),
-    }
-    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
@@ -259,6 +226,7 @@ fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     };
     let row = ListRow::new(device_key(setting), setting.title(), width)
         .action_label(format!("Change {}", setting.title().to_lowercase()))
+        .confirm(Confirm::Verb("Change"))
         .trailing(trailing);
     let row = if state.applies_next_session(setting) {
         row.note(NEXT_SESSION_NOTE, Tone::Normal)
@@ -288,6 +256,7 @@ fn sound_section(s: &State, grant: SoundsGrant, width: f32) -> El {
         } else {
             "Turn on interface sounds"
         })
+        .confirm(Confirm::Verb(if on { "Turn off" } else { "Turn on" }))
         .trailing(Trailing::Toggle(on))
         .on_press_tx(move |s: &mut State, _tx: &mut Tx| {
             let on = !s.preferences.values.ui_sounds;
@@ -344,6 +313,7 @@ fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
     let opened = request.clone();
     ListRow::new(pair_key(request), request.client_ip.clone(), width)
         .action_label(format!("Enter PIN for {}", request.client_ip))
+        .confirm(Confirm::Verb("Enter PIN"))
         .trailing(trailing)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             if s.domain.pairing.is_submitting() {
@@ -362,8 +332,6 @@ pub fn scene_page(s: &mut State) {
     crate::fixtures::fill(s);
     s.screen = Screen::Settings;
     s.domain.pulls = crate::domain::ImagePullsState::default();
-    s.settings.focus_handled();
-    s.shell.focus_pending = false;
 }
 
 /// Seed `key` as the focused control in a headless scene.
@@ -419,7 +387,7 @@ pub fn scene_pair_dialog_busy(s: &mut State) {
     let request = crate::fixtures::pair_requests().remove(0);
     s.domain.pairing.submitting = Some(request.secret);
     // Pair keeps focus while Wolf answers, as it does after the press.
-    s.dialogs.focus_pending = Some("dialog-pin-submit".to_string());
+    s.focus.seed("dialog-pin-submit");
     rune::scene_focus("dialog-pin-submit", true);
 }
 
@@ -510,14 +478,9 @@ mod tests {
 
     /// The real app wiring (key capture → input → focus), sized like a 1080p TV.
     fn app_runtime(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
-        let app = App::new(AppSpec::new(
-            "settings-test",
-            size,
-            init,
-            crate::screens::view,
-        ))
-        .on_key_capture(crate::input::on_key_capture)
-        .on_key_up_capture(crate::input::on_key_up_capture);
+        let app = App::new(AppSpec::new("settings-test", size, init, crate::root_view))
+            .on_key_capture(crate::input::on_key_capture)
+            .on_key_up_capture(crate::input::on_key_up_capture);
         let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
         settle(&mut rt);
         rt
@@ -720,7 +683,7 @@ mod tests {
                 s.screen = Screen::Settings;
                 s
             },
-            crate::screens::view,
+            crate::root_view,
         );
         let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
         let handle = app.handle();
@@ -812,12 +775,7 @@ mod tests {
     fn a_saved_value_this_session_is_not_using_says_when_it_applies() {
         let mut s = State::default();
         scene_changed(&mut s);
-        let mut rt = Runtime::new(
-            s,
-            crate::screens::view,
-            (1920.0, 1080.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
         settle(&mut rt);
         let notes = rt
             .elements()
@@ -1265,7 +1223,7 @@ mod tests {
                 s.screen = Screen::Settings;
                 s
             },
-            crate::screens::view,
+            crate::root_view,
         );
         let app = App::new(spec).on_key_capture(crate::input::on_key_capture);
         let handle = app.handle();

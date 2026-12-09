@@ -7,8 +7,8 @@
 
 use rune::{El, Tx, el};
 
-use super::interactive::{Look, Ring, interactive};
-use crate::audio::Sound;
+use super::dialog::PointerHost;
+use super::interactive::{Confirm, Control, Look, Ring, interactive};
 use crate::theme::{border, motion, palette, radius};
 
 /// A static card surface with the shared border and radius.
@@ -28,14 +28,15 @@ pub fn card(key: impl Into<String>, content: El) -> El {
 
 /// The focus/press behaviour shared by every grid card: the shared interactive surface with the
 /// card look and the couch-distance `outline-3 outline-offset-4` ring clear of the poster.
-fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
+/// Confirm on a card is Dioxus `CardTrigger`'s default `Select`; its name says whose card it is.
+fn trigger_base<S: PointerHost>(
+    key: impl Into<String>,
+    action_label: impl Into<String>,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
     interactive(
-        key,
-        action_label,
-        Look::Card,
-        Ring::Card,
-        false,
-        Sound::Select,
+        Control::new(key, action_label, Look::Card, Ring::Card).confirm(Confirm::Verb("Select")),
+        on_press,
     )
     .motion(motion::LIFT)
     .w_full()
@@ -45,27 +46,26 @@ fn trigger_base(key: impl Into<String>, action_label: impl Into<String>) -> El {
 }
 
 /// A focusable poster/grid card.
-pub fn card_trigger<S: 'static>(
+pub fn card_trigger<S: PointerHost>(
     key: impl Into<String>,
     action_label: impl Into<String>,
     on_press: impl Fn(&mut S) + 'static,
     content: El,
 ) -> El {
-    trigger_base(key, action_label)
-        .chain_on_press_tx(move |s: &mut S, _tx: &mut Tx| on_press(s))
-        .child(content)
+    trigger_base(key, action_label, move |s: &mut S, _tx: &mut Tx| {
+        on_press(s)
+    })
+    .child(content)
 }
 
 /// [`card_trigger`] with [`Tx`] (open a dialog, push a toast, move focus).
-pub fn card_trigger_tx<S: 'static>(
+pub fn card_trigger_tx<S: PointerHost>(
     key: impl Into<String>,
     action_label: impl Into<String>,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
     content: El,
 ) -> El {
-    trigger_base(key, action_label)
-        .chain_on_press_tx(on_press)
-        .child(content)
+    trigger_base(key, action_label, on_press).child(content)
 }
 
 #[cfg(test)]
@@ -81,6 +81,7 @@ mod tests {
         struct S {
             n: usize,
         }
+        impl crate::ui::dialog::PointerHost for S {}
         fn view(_: &S, _cx: &mut rune::Cx<S>) -> El {
             el().key("root")
                 .size(400.0, 400.0)

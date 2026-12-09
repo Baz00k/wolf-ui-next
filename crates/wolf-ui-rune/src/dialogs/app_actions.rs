@@ -17,7 +17,8 @@ use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, cancel_button, icon_label};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
-use super::{AppStep, Dialog, action_row, app_card, back_press, close, pin};
+use super::{AppStep, Dialog, RowState, action_row, app_card, back_press, close, pin};
+use crate::ui::interactive::Confirm;
 
 /// "No PIN": where "Protect lobby?" opens, and where its keypad backs out to.
 const PROTECT_NO: &str = "dialog/protect/no";
@@ -53,10 +54,13 @@ fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
         body = body.child(action_row(
             focus_key(action),
             action.label(),
+            Confirm::Name,
             action_icon(action),
-            loading(action),
-            disabled(action),
-            first == Some(action),
+            RowState {
+                loading: loading(action),
+                disabled: disabled(action),
+                autofocus: first == Some(action),
+            },
             move |s: &mut State, tx: &mut Tx| press(s, tx, action),
         ));
     }

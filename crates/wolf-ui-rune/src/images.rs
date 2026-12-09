@@ -1097,7 +1097,7 @@ mod tests {
                 };
                 s
             },
-            crate::screens::view,
+            crate::root_view,
         );
         let mut rt = App::new(spec).headless_runtime(size, Env::new(true, 1.0));
         for _ in 0..10 {
@@ -1593,7 +1593,7 @@ mod tests {
     }
 
     fn apps_view(s: &State, cx: &mut Cx<State>) -> El {
-        crate::screens::view(s, cx)
+        crate::root_view(s, cx)
     }
 
     /// Alice's app covers: "Broken Pull" draws the remote icon with `grayscale brightness-40`
@@ -1719,7 +1719,7 @@ mod tests {
         });
         let handle = app.handle();
         let mut rt = app
-            .on_ready(move |_| crate::state::start_services(handle.clone()))
+            .on_ready(crate::state::on_ready(handle))
             .headless_runtime_with_on_ready((400.0, 600.0), rune::Env::new(true, 1.0));
         rt.frame(0.0); // frame 1: services start after it (on_ready -> Api)
         let mut t = 0.0;

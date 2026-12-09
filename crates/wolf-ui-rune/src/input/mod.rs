@@ -207,15 +207,11 @@ pub fn on_key_up_capture(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
 /// A pointer or touch press anywhere: mirror it into the shared focus and the input mode.
 fn pointer_pressed(
     s: &mut State,
-    button: rune::PointerButton,
+    _button: rune::PointerButton,
     point: rune::PointerEvent,
     tx: &mut Tx,
 ) {
-    // Mirror the press's focus into the shared state, like `document.activeElement` in the
-    // browser app: screens can then resume navigation from the card the user clicked or tapped
-    // without each wiring its own observer.
-    crate::focus::refresh_on_press(s, button, point, tx);
-    crate::focus::press_at(s, tx, &point);
+    crate::focus::pointer_pressed(s, tx, &point);
     let mode = if point.touch() || tx.touch_tap() {
         InputMode::Touch
     } else {
@@ -259,7 +255,7 @@ impl crate::ui::dialog::PointerHost for State {
 }
 
 /// Route an action: directions → focus::move_focus, Confirm → focus::activate_focused,
-/// Back → screens::on_back. Plays the matching sound when the action did something.
+/// Back / Menu / pages → `screens`. Plays the matching sound when the action did something.
 pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
     s.input.last_action = Some(action);
     s.input.dispatched = s.input.dispatched.wrapping_add(1);
@@ -292,10 +288,9 @@ pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
             }
             handled
         }
-        // Menu is screen-owned (the sort filter). Pages scroll the viewport nearest the focused
-        // element, like `scrollPage` in the browser app; the apps screen owns its grid step.
+        // Menu and paging are screen-owned (the apps sort filter and grid viewport).
         Action::Menu => {
-            let handled = crate::screens::apps::focus_filter(s, tx);
+            let handled = crate::screens::on_menu(s, tx);
             if handled {
                 crate::audio::play(s, Sound::Navigate);
             }
@@ -303,13 +298,7 @@ pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
         }
         Action::PageUp | Action::PageDown => {
             let pages = if action == Action::PageUp { -1 } else { 1 };
-            // The apps screen owns its grid's page step (its viewport key); every other screen
-            // pages the viewport nearest the focused element, like `scrollPage` in the browser.
-            let handled = if matches!(s.screen, crate::state::Screen::ProfileApps { .. }) {
-                crate::screens::apps::page(s, tx, pages)
-            } else {
-                crate::focus::page(s, tx, pages)
-            };
+            let handled = crate::screens::on_page(s, tx, pages);
             if handled {
                 crate::audio::play(s, Sound::Navigate);
             }

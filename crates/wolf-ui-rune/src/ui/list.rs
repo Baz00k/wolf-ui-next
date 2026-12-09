@@ -11,6 +11,8 @@
 
 use rune::{Color, El, TextStyle, Tx, col, el, row, text};
 
+use super::dialog::PointerHost;
+use super::interactive::Confirm;
 use crate::theme::{border, bp, palette, radius, space};
 
 /// Widest a list column grows at this window width (`None`: the full width).
@@ -96,6 +98,7 @@ pub struct ListRow {
     note: Option<(String, Tone)>,
     trailing: Option<Trailing>,
     action_label: String,
+    confirm: Confirm,
     extra: Option<El>,
     width: f32,
 }
@@ -107,6 +110,7 @@ impl ListRow {
         Self {
             key: key.into(),
             action_label: title.clone(),
+            confirm: Confirm::Name,
             title,
             description: None,
             note: None,
@@ -132,9 +136,17 @@ impl ListRow {
         self
     }
 
-    /// The accessible name, which the footer also shows as the Confirm hint.
+    /// The accessible name. The footer shows it as the Confirm hint unless [`Self::confirm`]
+    /// declares a verb of its own.
     pub fn action_label(mut self, label: impl Into<String>) -> Self {
         self.action_label = label.into();
+        self
+    }
+
+    /// What the footer promises Confirm does on this row ("Turn off interface sounds" is a
+    /// "Turn off"). Defaults to the accessible name.
+    pub fn confirm(mut self, confirm: Confirm) -> Self {
+        self.confirm = confirm;
         self
     }
 
@@ -144,7 +156,7 @@ impl ListRow {
         self
     }
 
-    pub fn on_press_tx<S: 'static>(self, on_press: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    pub fn on_press_tx<S: PointerHost>(self, on_press: impl Fn(&mut S, &mut Tx) + 'static) -> El {
         let busy = matches!(self.trailing, Some(Trailing::Busy(_)));
         let toggle = match self.trailing {
             Some(Trailing::Toggle(on)) => Some(on),
@@ -152,9 +164,10 @@ impl ListRow {
         };
         let key = self.key.clone();
         let label = self.action_label.clone();
+        let confirm = self.confirm;
         let content = self.content(false);
 
-        let mut row = super::focusable_tx(key, label, on_press, content).w_full();
+        let mut row = super::focusable_tx(key, label, confirm, on_press, content).w_full();
         if busy {
             row = row.aria_disabled(true);
         }
@@ -389,6 +402,7 @@ mod tests {
     struct S {
         presses: usize,
     }
+    impl crate::ui::dialog::PointerHost for S {}
 
     fn view(_: &S, _: &mut rune::Cx<S>) -> El {
         section(

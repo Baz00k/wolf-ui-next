@@ -12,6 +12,45 @@ use crate::input::Action;
 pub(crate) const INITIAL_REPEAT_DELAY: Duration = Duration::from_millis(500);
 pub(crate) const REPEAT_DELAY: Duration = Duration::from_millis(175);
 
+/// The four directions a device is holding, and which one wins when several are held: the Dioxus
+/// priority (horizontal before vertical). Shared by the keyboard repeat worker and the gamepad
+/// D-pad, so both resolve a held chord the same way.
+#[derive(Default)]
+pub(crate) struct HeldDirections {
+    pub(crate) up: bool,
+    pub(crate) down: bool,
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+}
+
+impl HeldDirections {
+    /// Record `action` (a direction) going down or up; other actions are ignored.
+    pub(crate) fn set(&mut self, action: Action, pressed: bool) {
+        match action {
+            Action::Up => self.up = pressed,
+            Action::Down => self.down = pressed,
+            Action::Left => self.left = pressed,
+            Action::Right => self.right = pressed,
+            _ => {}
+        }
+    }
+
+    /// The direction that acts while these are held.
+    pub(crate) fn direction(&self) -> Option<Action> {
+        if self.left {
+            Some(Action::Left)
+        } else if self.right {
+            Some(Action::Right)
+        } else if self.up {
+            Some(Action::Up)
+        } else if self.down {
+            Some(Action::Down)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct DirectionRepeat {
     direction: Option<Action>,

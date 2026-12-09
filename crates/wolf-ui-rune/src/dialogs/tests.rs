@@ -24,7 +24,7 @@ fn fixture_state() -> State {
 }
 
 /// The proof host: one focusable opener (the app card) plus the modal overlay when open.
-fn host_view(s: &State, cx: &mut Cx<State>) -> El {
+fn host_view(s: &State, _cx: &mut Cx<State>) -> El {
     let c = palette();
     let mut root = rune::col()
         .key("host")
@@ -38,7 +38,7 @@ fn host_view(s: &State, cx: &mut Cx<State>) -> El {
                 .variant(ButtonVariant::Secondary)
                 .on_press(|_: &mut State| {}),
         );
-    if let Some(overlay) = view(s, cx) {
+    if let Some(overlay) = view(s) {
         root = root.child(overlay);
     }
     root

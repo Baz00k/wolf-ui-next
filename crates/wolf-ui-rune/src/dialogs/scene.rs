@@ -40,7 +40,7 @@ pub fn app_protect(s: &mut State) {
         ),
     );
     set_app_step(s, AppStep::ProtectCoop);
-    s.dialogs.focus_pending = Some("dialog/protect/no".to_string());
+    s.focus.seed("dialog/protect/no");
     rune::scene_focus("dialog/protect/no", true);
 }
 
@@ -55,7 +55,7 @@ pub fn app_coop_pin(s: &mut State) {
         ),
     );
     set_app_step(s, AppStep::CoopPin(vec![1, 2]));
-    s.dialogs.focus_pending = Some(pin::digit_key(3));
+    s.focus.seed(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
 
@@ -111,7 +111,7 @@ pub fn lobby_busy(s: &mut State) {
         lobby_id: COOP_LOBBY.to_string(),
         action: LobbyAction::Join,
     });
-    s.dialogs.focus_pending = Some("dialog/lobby/stop".to_string());
+    s.focus.seed("dialog/lobby/stop");
     rune::scene_focus("dialog/lobby/stop", true);
 }
 
@@ -126,7 +126,7 @@ pub fn lobby_pin(s: &mut State) {
         };
     }
     // The dialog's first layout focuses this control (a scene names the one it wants in proof).
-    s.dialogs.focus_pending = Some(pin::digit_key(3));
+    s.focus.seed(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
 
@@ -137,7 +137,7 @@ pub fn profile_pin(s: &mut State) {
     if let Some(Dialog::ProfilePin { pin, .. }) = &mut s.dialogs.open {
         *pin = vec![1, 2];
     }
-    s.dialogs.focus_pending = Some(pin::digit_key(3));
+    s.focus.seed(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
 
@@ -158,9 +158,6 @@ fn profiles_base(s: &mut State) {
     fixtures::fill(s);
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
-    // The scene names the exact control to focus; the shell's first-layout boot would otherwise
-    // resolve the screen's first candidate (the modal's close button) and win.
-    s.shell.focus_pending = false;
 }
 
 fn apps_base(s: &mut State, profile_id: &str) {
@@ -172,7 +169,6 @@ fn apps_base(s: &mut State, profile_id: &str) {
     s.screen = Screen::ProfileApps {
         profile_id: profile_id.to_string(),
     };
-    s.shell.focus_pending = false;
 }
 
 fn open(s: &mut State, dialog: Dialog) {

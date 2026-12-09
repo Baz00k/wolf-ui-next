@@ -17,8 +17,9 @@
 //!   focus-visible ancestor lights the focus styles of every non-focusable descendant: a pending
 //!   dialog used to show both of its disabled buttons as focused.
 
-use rune::{Color, El, TxHandler, el};
+use rune::{Color, El, Tx, el};
 
+use super::dialog::PointerHost;
 use crate::audio::Sound;
 use crate::theme::{border, focus, motion, opacity, palette, radius};
 
@@ -58,56 +59,122 @@ pub struct FocusTarget {
     pub enabled: bool,
 }
 
-/// The shared pointer-activation blip: a real click/tap asks for `sound`, keyboard, gamepad and
-/// assistive-technology activation do not (their sound belongs to `input::dispatch`, so playing
-/// one here would double it). The handler is state-erased so [`interactive`] stays usable by the
-/// primitives' own test states; only the app's [`crate::state::State`] has audio.
-fn pointer_press_sound(sound: Sound) -> TxHandler {
-    TxHandler::from_erased(move |state, tx| {
-        if tx.press_point().is_none() {
-            return;
+/// What Confirm (Enter, gamepad A, a click or tap) does on a control: the footer's Confirm hint
+/// while the control has focus, Dioxus's `action_label` (its `data-actions` attribute).
+///
+/// The control declares it; the footer shows it and knows nothing about the control. Rune hands
+/// app data back only to hit-tests, so the verb travels as the control's accessibility
+/// description (ARIA `aria-description`, which Rune documents for "the shortcut a button has"),
+/// which the focus snapshot records with the control's rect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirm {
+    /// The control's accessible name is its verb ("Start", "Cancel", "Back").
+    Name,
+    /// A verb of its own, for a control whose name describes what it shows ("Play as Alice" is
+    /// a Select, "Change controller type" a Change).
+    Verb(&'static str),
+    /// Confirm promises nothing (an update already running).
+    Nothing,
+}
+
+/// What an [`interactive`] control is, apart from its press handler.
+pub struct Control {
+    /// Stable focus key.
+    pub key: String,
+    /// Accessible name.
+    pub label: String,
+    pub confirm: Confirm,
+    pub look: Look,
+    pub ring: Ring,
+    /// Not focusable, `disabled:opacity-50`, silent, and without focus styles.
+    pub disabled: bool,
+    /// The blip a real pointer/touch activation plays.
+    pub sound: Sound,
+}
+
+impl Control {
+    /// An enabled control whose name is its Confirm verb and whose press sounds like Select.
+    pub fn new(key: impl Into<String>, label: impl Into<String>, look: Look, ring: Ring) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            confirm: Confirm::Name,
+            look,
+            ring,
+            disabled: false,
+            sound: Sound::Select,
         }
-        if let Some(s) = state.cast::<crate::state::State>() {
-            crate::audio::play(s, sound);
-        }
-    })
+    }
+
+    pub fn confirm(mut self, confirm: Confirm) -> Self {
+        self.confirm = confirm;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn sound(mut self, sound: Sound) -> Self {
+        self.sound = sound;
+        self
+    }
 }
 
 /// The shared interactive element: a stable `key`, a `button` role with `label`, focusable
 /// (unless `disabled`), focused by a pointer press, pressed by Space/Enter, with the one focus
-/// look for its [`Look`] and [`Ring`]. Callers add size, layout, content, press feedback and the
-/// press handler.
+/// look for its [`Look`] and [`Ring`], its declared [`Confirm`] and `on_press`. Callers add size,
+/// layout, content and press feedback.
 ///
-/// `sound` is the blip a real pointer/touch activation plays (the keyboard/gamepad path already
-/// plays its sound in `input::dispatch`). The handler is installed here so every control built on
-/// this surface sounds the same without its owner remembering to ask; callers must attach their
-/// own press handler with `chain_on_press_tx` to keep it.
-pub fn interactive(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    look: Look,
-    ring: Ring,
-    disabled: bool,
-    sound: Sound,
+/// A real pointer/touch activation plays the control's sound before `on_press` runs (through the
+/// state's [`PointerHost`], so test states stay silent); keyboard, gamepad and assistive-technology
+/// activation do not, because `input::dispatch` already played theirs. Installed here so every
+/// control sounds the same without its owner remembering to ask. Rune never presses a disabled
+/// control, so it stays silent.
+pub fn interactive<S: PointerHost>(
+    control: Control,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
+    let sound = control.sound;
+    surface(control).chain_on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        if tx.press_point().is_some() {
+            s.play_sound(sound);
+        }
+        on_press(s, tx);
+    })
+}
+
+/// [`interactive`] without a press handler: a disabled or purely decorative control.
+pub fn surface(control: Control) -> El {
+    let Control {
+        key,
+        label,
+        confirm,
+        look,
+        ring,
+        disabled,
+        sound: _,
+    } = control;
     let c = palette();
-    let key = key.into();
     let mut b = el()
         .data(FocusTarget {
             key: key.clone(),
             enabled: !disabled,
         })
-        .key(key)
+        .key(key);
+    b = match confirm {
+        Confirm::Name => b.description(label.clone()),
+        Confirm::Verb(verb) => b.description_static(verb),
+        Confirm::Nothing => b,
+    };
+    let mut b = b
         .role("button")
         .label(label)
         .focusable(!disabled)
         .focus_on_press()
         .press_on_return()
         .motion(motion::STATE);
-    // A disabled control is inert, so it must not sound like it did something.
-    if !disabled {
-        b = b.chain_on_press_handler(pointer_press_sound(sound));
-    }
 
     // Rest. Every button-like look carries a 1 pt border (transparent when filled) so the
     // content box is the same width in every variant, as the Dioxus `border` class does.
@@ -161,19 +228,11 @@ mod tests {
             rune::row()
                 .size(300.0, 80.0)
                 .child(
-                    interactive("on", "On", Look::Ghost, Ring::Control, false, Sound::Select)
-                        .size(80.0, 40.0),
+                    surface(Control::new("on", "On", Look::Ghost, Ring::Control)).size(80.0, 40.0),
                 )
                 .child(
-                    interactive(
-                        "off",
-                        "Off",
-                        Look::Ghost,
-                        Ring::Control,
-                        true,
-                        Sound::Select,
-                    )
-                    .size(80.0, 40.0),
+                    surface(Control::new("off", "Off", Look::Ghost, Ring::Control).disabled(true))
+                        .size(80.0, 40.0),
                 )
         }
         let mut rt = rune::Runtime::new((), view, (300.0, 80.0), rune::Env::new(true, 1.0));

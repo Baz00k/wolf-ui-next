@@ -18,6 +18,8 @@ mod integration_tests;
 mod live_tests;
 #[cfg(test)]
 mod mock_wolf;
+#[cfg(test)]
+mod parity_tests;
 mod permissions;
 mod preferences;
 mod scenes;
@@ -44,9 +46,7 @@ fn main() {
         setup: Some(images::setup),
         families: (theme::FAMILY, theme::MONO_FALLBACK),
         poll: Some(state::poll),
-        ..AppSpec::new("Wolf UI", session_size(), State::default, |s, cx| {
-            input::track_root(screens::view(s, cx))
-        })
+        ..AppSpec::new("Wolf UI", session_size(), State::default, root_view)
     };
     let app = App::new(spec);
     let handle = app.handle();
@@ -67,8 +67,14 @@ fn main() {
         // Network, gamepad and audio start after the first frame; headless runs skip this.
         .on_key_capture(input::on_key_capture)
         .on_key_up_capture(input::on_key_up_capture)
-        .on_ready(move |_| state::start_services(services.clone()))
+        .on_ready(state::on_ready(services))
         .run();
+}
+
+/// The production root: the routed screens inside the root input tracker (pointer presses, hover
+/// focus, the mouse Back button). Tests that prove input parity build this exact view.
+pub(crate) fn root_view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
+    input::track_root(screens::view(s, cx))
 }
 
 /// The Moonlight session's resolution, which Wolf exports to every app it starts. Wolf's

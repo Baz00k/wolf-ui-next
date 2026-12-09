@@ -12,7 +12,7 @@ use crate::domain::Outcome;
 use crate::ui::toast::ToastKind;
 
 /// Which full screen is showing. Mirrors the Dioxus app's routes.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
     #[default]
     Profiles,
@@ -51,11 +51,9 @@ pub struct State {
     pub domain: crate::domain::DomainState,
     pub profiles: crate::screens::profiles::ProfilesState,
     pub apps: crate::screens::apps::AppsState,
-    pub settings: crate::screens::settings::SettingsState,
     pub dialogs: crate::dialogs::DialogState,
     pub toasts: crate::ui::toast::Toasts,
     pub images: crate::images::ImagesState,
-    pub shell: crate::shell::ShellState,
     /// The UI scale's page zoom, as the root view last set it ([`crate::theme::apply`]).
     pub zoom: crate::theme::UiZoom,
 }
@@ -69,8 +67,16 @@ pub fn initial_state(handle: AppHandle<State>) -> State {
     state
 }
 
+/// The app's `on_ready` hook: start the services once. Rune runs `on_ready` once per native
+/// window creation, so a window created again (a compositor restart, a display change) would
+/// otherwise start a second Wolf API runtime, gamepad reader, key-repeat worker and audio thread.
+pub fn on_ready(handle: AppHandle<State>) -> impl FnMut(&rune::WindowHandle) + 'static {
+    let once = std::sync::Once::new();
+    move |_| once.call_once(|| start_services(handle.clone()))
+}
+
 /// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
-pub fn start_services(handle: AppHandle<State>) {
+fn start_services(handle: AppHandle<State>) {
     crate::startup_trace::mark("app.on_ready");
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
@@ -151,6 +157,24 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
         Outcome::DeviceSaveFailed(setting) => {
             s.toasts
                 .push(tx, ToastKind::Error, setting.save_error_message(), None);
+            true
+        }
+        Outcome::SessionStopped(result) => {
+            // A failure keeps the confirmation open with its inline alert and Retry.
+            crate::dialogs::end_session::stop_settled(s, result.is_ok());
+            match result {
+                Ok(()) => tracing::info!("stream session stopped"),
+                Err(error) => {
+                    tracing::warn!(%error, "failed to end session");
+                    s.toasts.push(
+                        tx,
+                        ToastKind::Error,
+                        crate::domain::session::STOP_SESSION_ERROR,
+                        None,
+                    );
+                }
+            }
+            tx.instant();
             true
         }
         Outcome::PullFinished {

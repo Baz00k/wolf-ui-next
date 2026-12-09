@@ -11,7 +11,7 @@ use std::time::Duration;
 use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs};
 use rune::AppHandle;
 
-use crate::input::repeat::DirectionRepeat;
+use crate::input::repeat::{DirectionRepeat, HeldDirections};
 use crate::input::{Action, InputMode, dispatch, set_input_mode};
 use crate::state::State;
 
@@ -168,7 +168,7 @@ impl Reader {
         let gamepad = self.gilrs.gamepad(id);
         self.pad = PadState {
             repeat: DirectionRepeat::default(),
-            dpad: DirectionState {
+            dpad: HeldDirections {
                 up: gamepad.is_pressed(Button::DPadUp)
                     || gamepad.value(Axis::DPadY) >= STICK_DEADZONE,
                 down: gamepad.is_pressed(Button::DPadDown)
@@ -214,7 +214,7 @@ impl PadEvent {
 #[derive(Default)]
 pub(crate) struct PadState {
     repeat: DirectionRepeat,
-    dpad: DirectionState,
+    dpad: HeldDirections,
     stick: StickState,
 }
 
@@ -223,13 +223,13 @@ impl PadState {
         match event {
             PadEvent::Pressed(button) => match dpad_action(button) {
                 Some(direction) => {
-                    self.dpad.set_button(direction, true);
+                    self.dpad.set(direction, true);
                     self.direction_changed()
                 }
                 None => button_action(button),
             },
             PadEvent::Released(button) => {
-                self.dpad.set_button(dpad_action(button)?, false);
+                self.dpad.set(dpad_action(button)?, false);
                 self.direction_changed()
             }
             // gilrs follows every `ButtonPressed` / `ButtonReleased` with a `ButtonChanged` for
@@ -239,7 +239,7 @@ impl PadState {
             // press twice.
             PadEvent::Changed(..) => None,
             PadEvent::Axis(axis, value) => {
-                self.dpad.set_axis(axis, value);
+                set_dpad_axis(&mut self.dpad, axis, value);
                 self.stick.set_axis(axis, value);
                 self.direction_changed()
             }
@@ -264,51 +264,18 @@ fn family_of(gilrs: &Gilrs, id: GamepadId) -> GamepadFamily {
     classify_gamepad(gilrs.gamepad(id).name())
 }
 
-#[derive(Default)]
-struct DirectionState {
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-}
-
-impl DirectionState {
-    fn set_button(&mut self, action: Action, pressed: bool) {
-        match action {
-            Action::Up => self.up = pressed,
-            Action::Down => self.down = pressed,
-            Action::Left => self.left = pressed,
-            Action::Right => self.right = pressed,
-            _ => {}
+/// A D-pad reported as a hat (axes) instead of buttons: past the deadzone is held.
+fn set_dpad_axis(dpad: &mut HeldDirections, axis: Axis, value: f32) {
+    match axis {
+        Axis::DPadX => {
+            dpad.left = value <= -STICK_DEADZONE;
+            dpad.right = value >= STICK_DEADZONE;
         }
-    }
-
-    fn set_axis(&mut self, axis: Axis, value: f32) {
-        match axis {
-            Axis::DPadX => {
-                self.left = value <= -STICK_DEADZONE;
-                self.right = value >= STICK_DEADZONE;
-            }
-            Axis::DPadY => {
-                self.up = value >= STICK_DEADZONE;
-                self.down = value <= -STICK_DEADZONE;
-            }
-            _ => {}
+        Axis::DPadY => {
+            dpad.up = value >= STICK_DEADZONE;
+            dpad.down = value <= -STICK_DEADZONE;
         }
-    }
-
-    fn direction(&self) -> Option<Action> {
-        if self.left {
-            Some(Action::Left)
-        } else if self.right {
-            Some(Action::Right)
-        } else if self.up {
-            Some(Action::Up)
-        } else if self.down {
-            Some(Action::Down)
-        } else {
-            None
-        }
+        _ => {}
     }
 }
 
@@ -664,24 +631,24 @@ pub(crate) mod tests {
 
     #[test]
     fn dpad_axes_respect_the_deadzone_and_direction_priority() {
-        let mut dpad = DirectionState::default();
+        let mut dpad = HeldDirections::default();
 
-        dpad.set_axis(Axis::DPadX, -0.44);
+        set_dpad_axis(&mut dpad, Axis::DPadX, -0.44);
         assert_eq!(dpad.direction(), None);
 
-        dpad.set_axis(Axis::DPadX, -0.45);
+        set_dpad_axis(&mut dpad, Axis::DPadX, -0.45);
         assert_eq!(dpad.direction(), Some(Action::Left));
 
-        dpad.set_axis(Axis::DPadX, 0.9);
+        set_dpad_axis(&mut dpad, Axis::DPadX, 0.9);
         assert_eq!(dpad.direction(), Some(Action::Right));
 
-        dpad.set_axis(Axis::DPadY, 0.9);
+        set_dpad_axis(&mut dpad, Axis::DPadY, 0.9);
         assert_eq!(dpad.direction(), Some(Action::Right), "x wins on a tie");
 
-        dpad.set_axis(Axis::DPadX, 0.0);
+        set_dpad_axis(&mut dpad, Axis::DPadX, 0.0);
         assert_eq!(dpad.direction(), Some(Action::Up));
 
-        dpad.set_axis(Axis::DPadY, -0.5);
+        set_dpad_axis(&mut dpad, Axis::DPadY, -0.5);
         assert_eq!(dpad.direction(), Some(Action::Down));
     }
 
@@ -735,13 +702,13 @@ pub(crate) mod tests {
 
     #[test]
     fn dioxus_held_direction_order_is_preserved() {
-        let mut dpad = DirectionState::default();
-        dpad.set_button(Action::Up, true);
-        dpad.set_button(Action::Down, true);
-        dpad.set_button(Action::Left, true);
+        let mut dpad = HeldDirections::default();
+        dpad.set(Action::Up, true);
+        dpad.set(Action::Down, true);
+        dpad.set(Action::Left, true);
         assert_eq!(dpad.direction(), Some(Action::Left));
 
-        dpad.set_button(Action::Left, false);
+        dpad.set(Action::Left, false);
         assert_eq!(dpad.direction(), Some(Action::Up));
     }
 

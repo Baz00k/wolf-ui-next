@@ -29,6 +29,7 @@ use crate::domain::profiles::{PROFILES_LOAD_ERROR, ProfilesData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::icon::{Icon, icon};
+use crate::ui::interactive::Confirm;
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge_with_icon,
     card_trigger_tx, pulse, skeleton_still, status_alert,
@@ -41,10 +42,6 @@ pub struct ProfilesState {
     /// so a short list is centered vertically (`min-h-full` in Dioxus) while a long list still
     /// scrolls. `0.0` until the first layout.
     pub body_height: f32,
-    /// The first ready grid has already taken initial focus. Profiles can arrive after the
-    /// shell's first layout (live data), so the grid itself resolves focus the first time it is
-    /// laid out and never steals it again.
-    pub focus_booted: bool,
 }
 
 /// Dioxus passes `columns: 5` to `CardGrid`, which caps the grid's `max-width` at
@@ -56,8 +53,7 @@ const COLUMNS: usize = 5;
 /// root: `352 * 5 + 32 * 4`. The grid never gets wider than this, even on ultra-wide screens.
 const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
 
-/// Focus key of the error-state retry button. Boot also uses it to notice that the retry
-/// succeeded and focus should move from the (now gone) button onto the first persona card.
+/// Focus key of the error-state retry button.
 const RETRY_KEY: &str = "profiles/retry";
 
 /// `text-4xl font-bold tracking-tight`: names are read from a couch.
@@ -129,7 +125,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .on_layout_tx(boot)
+        .on_layout_tx(layout_screen)
         .child(body)
 }
 
@@ -197,10 +193,10 @@ fn ready_body(
                 .justify_center()
                 .px(page_pad)
                 .py(space::S10)
-                // The first laid-out grid resolves initial focus: with live data the profiles
+                // The laid-out grid is the entry focus arriving: with live data the profiles
                 // arrive after the shell's first layout, so the shell could only have focused
-                // header chrome. Dioxus autofocuses the first card when it mounts.
-                .on_layout_tx(boot_ready)
+                // header chrome (or Retry). Dioxus autofocuses the first card when it mounts.
+                .on_layout_tx(grid_ready)
                 .child(persona_grid(window_width, grid_width, gap, grid_pad, cards)),
         )
 }
@@ -370,6 +366,8 @@ fn error_alert(title: Option<String>, message: String, action: Option<El>) -> El
 fn retry_button() -> El {
     Button::new("Retry")
         .key(RETRY_KEY)
+        // Dioxus's Retry keeps `Button`'s default `action_label`.
+        .confirm(Confirm::Verb("Select"))
         .variant(ButtonVariant::Outline)
         .size(ButtonSize::Lg)
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
@@ -636,12 +634,9 @@ fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     }
 }
 
-/// First show: focus the first profile (or the first lobby when no profile exists). Also runs
-/// after a successful Retry moved focus onto the now-unmounted button. Never fights focus the
-/// user (or an arrow press) already has.
-fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    // A layout report can arrive after this route was left (a screen switch commits first); a
-    // stale boot must not move the next screen's focus.
+/// The screen's box moved or resized: its scroll padding follows the breakpoint.
+fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    // A layout report can arrive after this route was left (a screen switch commits first).
     if s.screen != Screen::Profiles {
         return;
     }
@@ -652,42 +647,25 @@ fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
         space::S8
     };
     crate::focus::set_scroll_margin(s, "profiles-body", margin);
-    let Some(first) = first_focus_key(s) else {
+    crate::focus::refresh_on_layout(s, rect, tx);
+}
+
+/// The ready grid laid out. With live data the profiles arrive after the shell's first layout, so
+/// the header chrome (or the error state's Retry) stood in for the first card; the card takes
+/// over now. Focus already placed (Back-restored, a scene's seed) is left alone.
+fn grid_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.screen != Screen::Profiles {
         return;
-    };
-    let needs_focus = match s.focus.current() {
-        None => true,
-        Some(current) => current == RETRY_KEY,
-    };
-    if needs_focus {
-        crate::focus::focus_key(s, tx, first);
+    }
+    if let Some(first) = entry_key(s) {
+        crate::focus::entry_ready(s, tx, first);
     }
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
-/// First layout of the ready grid. With live data the profiles arrive after the shell's first
-/// layout, so the only focusable element then was header chrome (Dioxus autofocuses the first
-/// card as soon as it mounts). Take focus only when it is still on the header chrome; a card the
-/// user already focused (scene seeds, Back-restored focus) wins.
-fn boot_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    if s.screen != Screen::Profiles || s.profiles.focus_booted {
-        return;
-    }
-    let Some(first) = first_focus_key(s) else {
-        return;
-    };
-    s.profiles.focus_booted = true;
-    let take = match s.focus.current() {
-        None => true,
-        Some(current) => current == RETRY_KEY || current.starts_with("shell/"),
-    };
-    if take {
-        crate::focus::focus_key(s, tx, first);
-    }
-    crate::focus::refresh_on_layout(s, rect, tx);
-}
-
-fn first_focus_key(s: &State) -> Option<String> {
+/// The control entering Profiles focuses: the first profile, or the first lobby when no profile
+/// exists. `None` until the profiles have loaded.
+pub fn entry_key(s: &State) -> Option<String> {
     let data = s.domain.profiles_ready()?;
     data.profiles()
         .first()
@@ -823,7 +801,7 @@ mod tests {
         // only land on the header's End session button. When the fetch lands, the first profile
         // card must take focus (Dioxus autofocuses it on mount).
         fn app_view(s: &State, cx: &mut Cx<State>) -> El {
-            crate::screens::view(s, cx)
+            crate::root_view(s, cx)
         }
 
         let mut rt = Runtime::new(

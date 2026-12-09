@@ -14,7 +14,8 @@ use crate::theme::{palette, space};
 use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::icon::{Icon, icon};
 
-use super::{Dialog, LobbyStep, action_row, back_press, lobby, pin};
+use super::{Dialog, LobbyStep, RowState, action_row, back_press, lobby, pin};
+use crate::ui::interactive::Confirm;
 
 pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
     let Some(lobby) = lobby(s, lobby_id) else {
@@ -24,7 +25,7 @@ pub(super) fn view(s: &State, lobby_id: &str, step: &LobbyStep) -> El {
         );
     };
     match step {
-        LobbyStep::Actions => action_list(s, &lobby),
+        LobbyStep::Actions => action_list(s, lobby),
         LobbyStep::LobbyPin { action, pin } => lobby_pin(*action, pin),
         LobbyStep::OwnerPin(pin) => owner_pin(pin),
     }
@@ -40,27 +41,33 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
     let disabled = pending.is_some();
 
     let join = {
-        let lobby = lobby.clone();
+        let lobby_id = lobby.id.clone();
         action_row(
             focus_key_action(LobbyAction::Join),
             LobbyAction::Join.submit_label(),
+            Confirm::Name,
             action_icon(LobbyAction::Join),
-            pending == Some(LobbyAction::Join),
-            disabled,
-            true,
-            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Join),
+            RowState {
+                loading: pending == Some(LobbyAction::Join),
+                disabled,
+                autofocus: true,
+            },
+            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby_id, LobbyAction::Join),
         )
     };
     let stop = {
-        let lobby = lobby.clone();
+        let lobby_id = lobby.id.clone();
         action_row(
             focus_key_action(LobbyAction::Stop),
             LobbyAction::Stop.submit_label(),
+            Confirm::Name,
             action_icon(LobbyAction::Stop),
-            pending == Some(LobbyAction::Stop),
-            disabled,
-            false,
-            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby, LobbyAction::Stop),
+            RowState {
+                loading: pending == Some(LobbyAction::Stop),
+                disabled,
+                autofocus: false,
+            },
+            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby_id, LobbyAction::Stop),
         )
     };
     let body = col()
@@ -84,7 +91,10 @@ fn set_step(s: &mut State, next: LobbyStep) {
 }
 
 /// Join/stop, asking for a PIN first when the flow needs one.
-fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
+fn request(s: &mut State, tx: &mut Tx, lobby_id: &str, action: LobbyAction) {
+    let Some(lobby) = lobby(s, lobby_id) else {
+        return;
+    };
     let step = if lobby.pin_required {
         LobbyStep::LobbyPin {
             action,
@@ -103,8 +113,8 @@ fn request(s: &mut State, tx: &mut Tx, lobby: &Lobby, action: LobbyAction) {
         return;
     }
     match action {
-        LobbyAction::Join => crate::domain::join_lobby(s, lobby.id.clone(), None),
-        LobbyAction::Stop => crate::domain::stop_lobby(s, lobby.id.clone(), None),
+        LobbyAction::Join => crate::domain::join_lobby(s, lobby_id.to_owned(), None),
+        LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id.to_owned(), None),
     }
     // Keep the menu mounted with its busy row; the domain completion closes it.
 }

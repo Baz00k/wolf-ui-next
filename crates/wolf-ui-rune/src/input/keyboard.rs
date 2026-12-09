@@ -10,7 +10,7 @@ use std::thread;
 
 use rune::{AppHandle, Key};
 
-use crate::input::repeat::DirectionRepeat;
+use crate::input::repeat::{DirectionRepeat, HeldDirections};
 use crate::input::{Action, dispatch};
 use crate::state::State;
 
@@ -40,40 +40,6 @@ pub(crate) fn map_key(key: &Key) -> Option<Action> {
     }
 }
 
-#[derive(Default)]
-struct KeyboardDirections {
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-}
-
-impl KeyboardDirections {
-    fn set(&mut self, action: Action, pressed: bool) {
-        match action {
-            Action::Up => self.up = pressed,
-            Action::Down => self.down = pressed,
-            Action::Left => self.left = pressed,
-            Action::Right => self.right = pressed,
-            _ => {}
-        }
-    }
-
-    fn direction(&self) -> Option<Action> {
-        if self.left {
-            Some(Action::Left)
-        } else if self.right {
-            Some(Action::Right)
-        } else if self.up {
-            Some(Action::Up)
-        } else if self.down {
-            Some(Action::Down)
-        } else {
-            None
-        }
-    }
-}
-
 /// Spawns the keyboard repeat worker. It sleeps in `recv`/`recv_timeout` and wakes only for a
 /// key event or the next repeat deadline, never on a fixed tick.
 pub(crate) fn spawn_repeat(handle: AppHandle<State>) -> mpsc::Sender<RepeatEvent> {
@@ -91,7 +57,7 @@ pub(crate) fn spawn_repeat(handle: AppHandle<State>) -> mpsc::Sender<RepeatEvent
 
 fn run(handle: AppHandle<State>, receiver: mpsc::Receiver<RepeatEvent>) {
     let mut repeat = DirectionRepeat::default();
-    let mut directions = KeyboardDirections::default();
+    let mut directions = HeldDirections::default();
 
     loop {
         match repeat.wait_duration() {
@@ -118,7 +84,7 @@ fn run(handle: AppHandle<State>, receiver: mpsc::Receiver<RepeatEvent>) {
 
 fn handle_repeat_event(
     event: RepeatEvent,
-    directions: &mut KeyboardDirections,
+    directions: &mut HeldDirections,
     repeat: &mut DirectionRepeat,
     handle: &AppHandle<State>,
 ) {
@@ -146,7 +112,7 @@ mod tests {
     use super::*;
 
     fn direction(action: Action) -> Option<Action> {
-        let mut directions = KeyboardDirections::default();
+        let mut directions = HeldDirections::default();
         directions.set(action, true);
         let held = directions.direction();
         directions.set(action, false);
@@ -187,7 +153,7 @@ mod tests {
     fn a_held_direction_wins_over_the_others_in_product_order() {
         assert_eq!(direction(Action::Right), Some(Action::Right));
 
-        let mut directions = KeyboardDirections::default();
+        let mut directions = HeldDirections::default();
         directions.set(Action::Right, true);
         directions.set(Action::Up, true);
         assert_eq!(directions.direction(), Some(Action::Right));

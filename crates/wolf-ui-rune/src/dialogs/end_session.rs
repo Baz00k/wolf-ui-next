@@ -5,7 +5,7 @@
 //! control) and disabled while the request is pending, and a failed request keeps the dialog open
 //! with an inline error alert and turns the confirm label into "Retry".
 
-use rune::{El, row, text, tok::TextStyle};
+use rune::{El, Tx, row, text, tok::TextStyle};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
@@ -34,6 +34,17 @@ pub fn stop_settled(s: &mut State, ok: bool) {
     }
 }
 
+/// End session (or Retry): a new attempt clears the last failure until it settles.
+fn confirm_press(s: &mut State, tx: &mut Tx) {
+    if s.domain.stopping_session {
+        return;
+    }
+    stop_settled(s, true);
+    if let Some(outcome) = crate::domain::stop_current_session(s) {
+        crate::state::react(s, tx, outcome);
+    }
+}
+
 pub(super) fn view(s: &State, failed: bool) -> El {
     let c = palette();
     let pending = s.domain.stopping_session;
@@ -53,7 +64,7 @@ pub(super) fn view(s: &State, failed: bool) -> El {
     if pending {
         confirm = confirm.content(spinner(20.0, c.destructive_foreground));
     }
-    let confirm = confirm.on_press_tx(crate::domain::stop_current_session);
+    let confirm = confirm.on_press_tx(confirm_press);
 
     let mut body = rune::col()
         .key("shell/session-body")
@@ -103,9 +114,9 @@ mod tests {
     use crate::dialogs::Dialog;
     use crate::state::State;
 
-    fn view(s: &State, cx: &mut Cx<State>) -> El {
+    fn view(s: &State, _cx: &mut Cx<State>) -> El {
         let mut root = col().key("root").w_full().h_full();
-        if let Some(dialog) = crate::dialogs::view(s, cx) {
+        if let Some(dialog) = crate::dialogs::view(s) {
             root = root.child(dialog);
         }
         root

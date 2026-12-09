@@ -19,13 +19,12 @@ pub const SCENES: &[Scene] = &[
         // No screen body yet on this branch; seed a focus origin so the Select hint shows.
         s.focus.seed("profiles/card/alice");
     }),
-    // Apps route with the keyboard footer (Enter / Esc / Arrows).
+    // Apps route with the keyboard footer (Enter / Esc / Arrows), on its entry card.
     ("shell-apps-keyboard", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
-        s.focus.seed("apps/filter/available");
     }),
     // Touch mode: same keyboard chips as Dioxus (`MouseKeyboard`); the browser footer is
     // pointer-events-none, so the header Back button is the touch back path.
@@ -35,7 +34,6 @@ pub const SCENES: &[Scene] = &[
             profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
         };
         crate::input::set_input_mode(s, InputMode::Touch);
-        s.focus.seed("apps/filter/available");
     }),
     // Footer proof per input mode: apps with an app card focused, so the bar shows all four
     // hints (Navigate / Back / Sort / Actions) with the glyphs of that device family.

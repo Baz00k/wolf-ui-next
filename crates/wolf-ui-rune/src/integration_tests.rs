@@ -32,7 +32,7 @@ fn runtime() -> Runtime<State> {
     // of what these end-to-end tests observe.
     let spec = AppSpec {
         poll: Some(crate::state::poll),
-        ..AppSpec::new("integration", SIZE, state, crate::screens::view)
+        ..AppSpec::new("integration", SIZE, state, crate::root_view)
     };
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
@@ -50,7 +50,7 @@ const WIDE: (f32, f32) = (1920.0, 1080.0);
 fn wide_runtime() -> Runtime<State> {
     let spec = AppSpec {
         poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-wide", WIDE, state, crate::screens::view)
+        ..AppSpec::new("integration-wide", WIDE, state, crate::root_view)
     };
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
@@ -281,7 +281,7 @@ fn gamepad_journey_matches_the_keyboard_one() {
 fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
     let spec = AppSpec {
         poll: Some(crate::state::poll),
-        ..AppSpec::new("integration-gamepad", WIDE, state, crate::screens::view)
+        ..AppSpec::new("integration-gamepad", WIDE, state, crate::root_view)
     };
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
@@ -1218,12 +1218,7 @@ fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
     let spec = AppSpec {
         setup: Some(crate::images::setup),
         poll: Some(crate::state::poll),
-        ..AppSpec::new(
-            "integration-decode",
-            size,
-            State::default,
-            crate::screens::view,
-        )
+        ..AppSpec::new("integration-decode", size, State::default, crate::root_view)
     };
     let app = App::new(spec)
         .on_key_capture(input::on_key_capture)
@@ -1411,14 +1406,9 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
         Some(cards[0].as_str()),
         "the product focus agrees with the drawn ring"
     );
-    let first_label = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(cards[0].as_str()))
-        .and_then(|e| e.label);
     assert_eq!(
-        rt.state.focus.label_of(&cards[0]).map(str::to_owned),
-        first_label,
+        rt.state.focus.confirm_of(&cards[0]),
+        Some("Actions"),
         "the snapshot caught up with the loaded grid: the footer can name the focused card"
     );
 
@@ -1461,7 +1451,7 @@ fn live_wolf_boots_profiles_and_renders_real_apps() {
     let config = rune::AppSpec {
         setup: Some(crate::images::setup),
         poll: Some(crate::state::poll),
-        ..rune::AppSpec::new("live-wolf", SIZE, State::default, crate::screens::view)
+        ..rune::AppSpec::new("live-wolf", SIZE, State::default, crate::root_view)
     };
     let app = App::new(config).on_key_capture(input::on_key_capture);
     let handle = app.handle();
@@ -1612,7 +1602,7 @@ fn tracked_runtime_scaled(size: (f32, f32), scale: f32) -> Runtime<State> {
     let spec = AppSpec {
         poll: Some(crate::state::poll),
         ..AppSpec::new("integration-tracked", size, state, |s, cx| {
-            input::track_root(crate::screens::view(s, cx))
+            crate::root_view(s, cx)
         })
     };
     let app = App::new(spec)

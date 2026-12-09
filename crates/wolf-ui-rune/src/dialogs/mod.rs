@@ -41,13 +41,13 @@ pub mod scene;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, Tx};
+use rune::{El, Tx};
 
-use crate::audio::Sound;
 use crate::domain::{AppCardData, LobbyAction};
 use crate::state::State;
 use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{DialogShell, cancel_button};
+use crate::ui::interactive::Confirm;
 use wolf_api::lobbies::Lobby;
 
 /// Which dialog is open, and the state that belongs to it alone (the step on screen, the digits
@@ -168,8 +168,6 @@ pub struct DialogState {
     pub open: Option<Dialog>,
     /// Focus key that opened the dialog; restored when it closes.
     pub(crate) opener: Option<String>,
-    /// Control `open` wants focused once the dialog has laid out.
-    pub(crate) focus_pending: Option<String>,
 }
 
 #[cfg(test)]
@@ -225,12 +223,12 @@ pub fn open(s: &mut State, tx: &mut Tx, dialog: Dialog) {
             .or_else(|| s.focus.current())
             .map(str::to_owned);
     }
-    s.dialogs.focus_pending = first_focus(s, &dialog);
-    if let Some(key) = s.dialogs.focus_pending.clone() {
-        // Post-commit focus (web `element.focus()`). The scene-only `focus_pending` above is the
-        // same intent for setups that have no live `Tx` (a scene passes `Tx::default()`).
+    if let Some(key) = first_focus(s, &dialog) {
+        // Post-commit focus (web `element.focus()`): the dialog mounts in this change's commit.
         crate::focus::request(s, tx, key);
     }
+    // The dialog owns focus now; the screen underneath owes none.
+    crate::focus::entry_placed(s);
     s.dialogs.open = Some(dialog);
 }
 
@@ -335,14 +333,13 @@ pub(crate) fn close_state(s: &mut State) -> bool {
         return false;
     }
     if let Some(opener) = s.dialogs.opener.take() {
-        s.focus.seed(opener);
+        crate::focus::returned_to(s, opener);
     }
-    s.dialogs.focus_pending = None;
     true
 }
 
 /// Modal overlay drawn by `screens::view` above the current screen, or `None`.
-pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
+pub fn view(s: &State) -> Option<El> {
     let dialog = s.dialogs.open.as_ref()?;
     let overlay = match dialog {
         Dialog::AppActions {
@@ -356,19 +353,15 @@ pub fn view(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         Dialog::PairDevice { request, pin } => pair_device::view(s, request, pin),
         Dialog::EndSession { failed } => end_session::view(s, *failed),
     };
-    Some(overlay.on_layout_tx(boot))
+    Some(overlay.on_layout_tx(laid_out))
 }
 
-/// First laid-out frame of the dialog: focus the intended control with the shared focus system.
-fn boot(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
-    if s.dialogs.open.is_none() {
-        return;
+/// The dialog laid out: its controls have geometry now, so the next arrow press resolves from
+/// this layout.
+fn laid_out(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.dialogs.open.is_some() {
+        crate::focus::refresh_on_layout(s, rect, tx);
     }
-    if let Some(key) = s.dialogs.focus_pending.take() {
-        crate::focus::focus_key(s, tx, key);
-    }
-    // The dialog's controls have geometry now; the next arrow press resolves from this layout.
-    crate::focus::refresh_on_layout(s, rect, tx);
 }
 
 fn first_focus(s: &State, dialog: &Dialog) -> Option<String> {
@@ -391,7 +384,7 @@ pub(crate) fn app_card(s: &State, profile_id: &str, app_id: &str) -> Option<AppC
 }
 
 /// A lobby from either the profiles screen's list or a profile's apps data.
-pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
+pub(crate) fn lobby<'a>(s: &'a State, lobby_id: &str) -> Option<&'a Lobby> {
     s.domain
         .lobbies
         .iter()
@@ -404,7 +397,6 @@ pub(crate) fn lobby(s: &State, lobby_id: &str) -> Option<Lobby> {
                 .flat_map(|data| data.lobbies.iter())
                 .find(|lobby| lobby.id == lobby_id)
         })
-        .cloned()
 }
 
 /// [`back`] as a press handler (Cancel buttons, the shell's scrim / mouse Back).
@@ -426,30 +418,41 @@ pub(crate) fn unavailable(title: &str, message: &str) -> El {
         .modal(back_press)
 }
 
+/// How a dialog action row is right now.
+#[derive(Clone, Copy, Default)]
+struct RowState {
+    /// Its request is in flight: a spinner replaces the icon.
+    loading: bool,
+    disabled: bool,
+    autofocus: bool,
+}
+
 /// A full-width dialog action row (Dioxus `ActionDialogItem`: Ghost/Xl, left-aligned icon +
 /// label). The shared Ghost surface rather than [`crate::ui::Button`] because the button
 /// primitive centres its content, while an action menu reads better left-aligned.
 fn action_row(
     key: impl Into<String>,
     label: &str,
+    confirm: Confirm,
     icon: rune::El,
-    loading: bool,
-    disabled: bool,
-    autofocus: bool,
+    state: RowState,
     on_press: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    use crate::ui::interactive::{Look, Ring, interactive};
+    use crate::ui::interactive::{Control, Look, Ring, interactive};
     let c = palette();
+    let RowState {
+        loading,
+        disabled,
+        autofocus,
+    } = state;
     // Dioxus `Button` (Ghost/Xl): `focus-visible:outline-3 focus-visible:outline-offset-2`,
     // `focus-visible:bg-accent` and `focus-visible:border-foreground`. The border takes no layout
     // space, so the row's 64 pt height and px-4 text inset stay put.
     let mut row = interactive(
-        key,
-        label.to_owned(),
-        Look::Ghost,
-        Ring::Control,
-        disabled,
-        Sound::Select,
+        Control::new(key, label, Look::Ghost, Ring::Control)
+            .confirm(confirm)
+            .disabled(disabled),
+        on_press,
     )
     .w_full()
     .h(64.0)
@@ -472,5 +475,5 @@ fn action_row(
     if autofocus {
         row = row.autofocus();
     }
-    row.chain_on_press_tx(on_press)
+    row
 }

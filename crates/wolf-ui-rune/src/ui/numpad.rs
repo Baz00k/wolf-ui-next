@@ -11,10 +11,11 @@ use rune::{El, col, row, text};
 use crate::theme::{palette, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
+use super::dialog::PointerHost;
 use super::icon::{Icon, icon};
 
 /// A 3×4 keypad: digits 1–9, Delete, 0, Clear. Digit `1` autofocuses.
-pub fn numpad<S: 'static>(
+pub fn numpad<S: PointerHost>(
     key_prefix: impl Into<String>,
     on_digit: impl Fn(&mut S, i64) + Clone + 'static,
     on_backspace: impl Fn(&mut S) + Clone + 'static,
@@ -74,7 +75,11 @@ pub fn numpad<S: 'static>(
     )
 }
 
-fn digit_key<S: 'static>(prefix: &str, digit: i64, on_digit: impl Fn(&mut S, i64) + 'static) -> El {
+fn digit_key<S: PointerHost>(
+    prefix: &str,
+    digit: i64,
+    on_digit: impl Fn(&mut S, i64) + 'static,
+) -> El {
     Button::new(digit.to_string())
         .key(format!("{prefix}-{digit}"))
         .action_label(format!("Enter {digit}"))
@@ -118,6 +123,7 @@ mod tests {
         struct S {
             digits: Vec<i64>,
         }
+        impl crate::ui::dialog::PointerHost for S {}
         fn view(_: &S, _: &mut rune::Cx<S>) -> El {
             numpad(
                 "pin",
