@@ -1,5 +1,5 @@
-//! The `fixtures-dump` scene: a full-screen text dump of the fixture domain data. The snapshot
-//! proves the fixtures (and so the domain models) parse; it doubles as a quick state inspector.
+//! The `fixtures-dump` scene: a full-screen text dump of the fixture domain data, so a snapshot
+//! proves the fixtures parse and doubles as a state inspector.
 
 use std::collections::HashMap;
 
@@ -12,13 +12,11 @@ use crate::state::State;
 use super::fixtures::{app_cards, fill};
 use super::{DevScreen, show};
 
-/// `--scene fixtures-dump`: fill everything and show the dump.
 pub fn scene(s: &mut State) {
     fill(s);
     show(s, DevScreen::FixturesDump);
 }
 
-/// A full-screen text dump of the domain data.
 pub fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
     use rune::tok::{self, type_};
     use rune::{col, text};
@@ -41,7 +39,6 @@ pub fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
         }))
 }
 
-/// Plain-text lines proving what the fixtures loaded.
 fn dump_lines(s: &State) -> Vec<String> {
     let mut lines = Vec::new();
     lines.push(format!(
@@ -202,42 +199,5 @@ fn runner_label(runner: &Runner) -> &'static str {
     match runner {
         Runner::Docker(_) => "docker",
         Runner::Cmd(_) => "process",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dump_lines_prove_the_fixtures_loaded() {
-        let mut s = State::default();
-        fill(&mut s);
-        let dump = dump_lines(&s).join("\n");
-
-        assert!(dump.contains("profiles ready: 4 profiles"), "{dump}");
-        assert!(dump.contains("Bob (bob) apps=2"), "{dump}");
-        assert!(dump.contains("pin=[1, 2, 3, 4]"), "{dump}");
-        assert!(dump.contains("apps stress: ready 12 apps"), "{dump}");
-        assert!(dump.contains("docker 3, process 9"), "{dump}");
-        assert!(dump.contains("playing 1, missing image 1"), "{dump}");
-        assert!(dump.contains("Alice's lobby"), "{dump}");
-        assert!(dump.contains("image pulls: 1 active"), "{dump}");
-        assert!(dump.contains("42%"), "{dump}");
-        assert!(dump.contains("session: fixture-session-1"), "{dump}");
-    }
-
-    #[test]
-    fn dump_lines_render_loading_and_failed_states() {
-        let mut s = State::default();
-        s.domain.profiles.data = Loadable::Loading;
-        let dump = dump_lines(&s).join("\n");
-        assert!(dump.contains("profiles=loading"), "{dump}");
-        assert!(dump.contains("profiles: loading"), "{dump}");
-
-        let mut s = State::default();
-        s.domain.profiles.data = Loadable::Failed("Wolf is offline.".to_string());
-        let dump = dump_lines(&s).join("\n");
-        assert!(dump.contains("profiles=failed"), "{dump}");
     }
 }

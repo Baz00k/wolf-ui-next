@@ -1,9 +1,6 @@
-//! Proof scenes for the dialogs (`--scene dialog-*`).
-//!
-//! Every scene is the real route the dialog opens over — the apps grid for app actions, the
-//! profiles screen for the lobby and profile PIN gates — with fixtures loaded and the modal
-//! opened exactly as a press would open it. `screens::view` draws `dialogs::view` above every
-//! route, so these are the same pixels the user gets, with no scene-only screen variant.
+//! Proof scenes for the dialogs (`--scene dialog-*`): each opens its dialog over the real route
+//! with fixtures loaded, so the snapshot shows the same pixels the user gets. `screens::view`
+//! draws `dialogs::view` above every route, so there is no scene-only screen variant.
 
 use crate::dev::fixtures;
 use crate::dialogs::{AppStep, Dialog, LobbyStep, pin};
@@ -15,7 +12,7 @@ const ARCADE_02: &str = "2038674283";
 const BROKEN_PULL: &str = "1001756093";
 const COOP_LOBBY: &str = "fixture-lobby-coop";
 
-/// Empty, running and busy app action dialogs over Alice's app grid.
+/// The app actions menu over Alice's grid.
 pub fn app(s: &mut State) {
     apps_base(s, fixtures::ALICE_PROFILE_ID);
     open(
@@ -141,7 +138,7 @@ pub fn profile_pin(s: &mut State) {
 }
 
 /// The profile PIN gate after a wrong PIN: the prompt closes and an error toast carries the
-/// message. There is no inline error state to draw, so this is the real result.
+/// message, because there is no inline error state.
 pub fn profile_pin_wrong(s: &mut State) {
     profiles_base(s);
     s.toasts.push(

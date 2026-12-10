@@ -48,7 +48,6 @@ pub struct DevState {
     pub late_apps: Option<AppsData>,
 }
 
-/// Draw `screen` instead of the routed screens.
 fn show(s: &mut State, screen: DevScreen) {
     s.dev.screen = Some(screen);
 }

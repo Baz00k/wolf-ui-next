@@ -21,7 +21,6 @@ pub fn page(s: &mut State) {
     s.domain.pulls = crate::domain::ImagePullsState::default();
 }
 
-/// Seed `key` as the focused control in a headless scene.
 pub fn focus(s: &mut State, key: impl Into<String>) {
     let key = key.into();
     s.focus.seed(key.clone());
@@ -144,8 +143,6 @@ pub fn changed(s: &mut State) {
     }
     focus(s, device_key(DeviceSetting::Mouse));
 }
-
-// --- The Wolf UI update row ---
 
 fn update_row(s: &mut State, outcome: Option<PullOutcome>) {
     page(s);
