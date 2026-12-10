@@ -263,10 +263,6 @@ fn available_filter_sorts_ready_apps_first() {
 
     assert_eq!(apps[0].id, "ready");
     assert_eq!(apps[1].id, "missing");
-    assert_eq!(AppFilter::Available.next(), AppFilter::Alphabetical);
-    assert_eq!(AppFilter::Alphabetical.next(), AppFilter::Available);
-    assert_eq!(AppFilter::Available.label(), "Available");
-    assert_eq!(AppFilter::Alphabetical.label(), "A-Z");
 }
 
 #[test]

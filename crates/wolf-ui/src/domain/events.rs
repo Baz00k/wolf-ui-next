@@ -1,18 +1,12 @@
 //! Wolf's live event stream (`GET /api/v1/events`): one listener for the whole run.
 //!
-//! Wolf has one global stream, so Wolf UI keeps one connection open from the moment services
-//! start and applies every event in [`apply`], whatever screen is showing: lobby lists stay
-//! current on every screen, Settings hears pair requests because it is the screen that lists
-//! them (not because some other screen's listener happened to still be running), and the apps
-//! screen learns when this session is streaming a game instead of Wolf UI.
+//! Wolf has one global stream, so it stays open from service start and every event goes through
+//! [`apply`], whatever screen is showing. While healthy the task sleeps in a socket read: Wolf's
+//! 15 s keepalive comments wake only the tokio thread, never the UI, and an event that changes
+//! nothing the view reads does not rebuild it.
 //!
-//! While the stream is healthy the task sleeps in a socket read: Wolf's 15 s keepalive comments
-//! wake only the tokio thread, never the UI. An event that changes nothing the view reads does
-//! not rebuild it.
-//!
-//! Wolf does not replay events, so when the stream comes back after dropping, what it may have
-//! missed is fetched once ([`resync`]): the lobby list, and the pending pair requests when the
-//! settings page is listing them.
+//! Wolf does not replay events, so a stream that comes back after dropping fetches once what it
+//! may have missed ([`resync`]).
 
 use std::time::Duration;
 
@@ -133,7 +127,6 @@ fn apply_lobby_list(s: &mut State, tx: &mut Tx, lobbies: Vec<Lobby>) -> bool {
     listed | apps_changed
 }
 
-/// Apply one Wolf event to every place that shows it. Returns what changed.
 pub fn apply(s: &mut State, tx: &mut Tx, event: &WolfEvent) -> Update {
     if let WolfEvent::PairRequested(_) = event {
         return pairing::on_pair_requested(s).into();

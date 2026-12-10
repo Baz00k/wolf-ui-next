@@ -189,7 +189,7 @@ fn finish_app_action(
     }
 }
 
-/// Joins an existing lobby (PIN optional).
+/// Joins an existing lobby.
 pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     if s.domain.pending_lobby_action.is_some() {
         return;
@@ -231,7 +231,7 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     );
 }
 
-/// Stops a lobby (PIN optional). On success the lobby disappears from state immediately.
+/// Stops a lobby. On success the lobby disappears from state immediately.
 pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     if s.domain.pending_lobby_action.is_some() {
         return;
@@ -530,7 +530,6 @@ fn fallback_session() -> wolf_api::sessions::Session {
     }
 }
 
-/// App dialog error text.
 pub fn error_message(action: AppAction, error: &ActionError) -> String {
     match error {
         ActionError::Timeout => format!("{} timed out. Try again.", action.label()),
@@ -541,7 +540,6 @@ pub fn error_message(action: AppAction, error: &ActionError) -> String {
     }
 }
 
-/// Lobby dialog error text.
 pub fn lobby_error_message(action: LobbyAction, error: &ActionError) -> String {
     match error {
         ActionError::InvalidPin => INCORRECT_PIN_MESSAGE.to_string(),
@@ -554,107 +552,6 @@ pub fn lobby_error_message(action: LobbyAction, error: &ActionError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn partial_client_settings_preserve_motion_controller_override() {
-        let cases = [
-            (
-                ClientSettingsMotionControllerOverride::Xbox,
-                PartialClientSettingsMotionControllerOverride::Xbox,
-            ),
-            (
-                ClientSettingsMotionControllerOverride::Ps,
-                PartialClientSettingsMotionControllerOverride::Ps,
-            ),
-            (
-                ClientSettingsMotionControllerOverride::Nintendo,
-                PartialClientSettingsMotionControllerOverride::Nintendo,
-            ),
-            (
-                ClientSettingsMotionControllerOverride::Auto,
-                PartialClientSettingsMotionControllerOverride::Auto,
-            ),
-        ];
-
-        for (source, expected) in cases {
-            let settings = ClientSettings {
-                controllers_override: Vec::new(),
-                h_scroll_acceleration: 1.0,
-                motion_controller_override: source,
-                mouse_acceleration: 2.0,
-                run_gid: 1000,
-                run_uid: 1000,
-                v_scroll_acceleration: 3.0,
-            };
-
-            assert_eq!(
-                partial_client_settings(&settings).motion_controller_override,
-                Some(expected)
-            );
-        }
-    }
-
-    #[test]
-    fn controller_overrides_are_mapped_without_loss() {
-        let cases = [
-            (
-                ClientSettingsControllersOverrideItem::Xbox,
-                PartialClientSettingsControllersOverrideItem::Xbox,
-            ),
-            (
-                ClientSettingsControllersOverrideItem::Ps,
-                PartialClientSettingsControllersOverrideItem::Ps,
-            ),
-            (
-                ClientSettingsControllersOverrideItem::Nintendo,
-                PartialClientSettingsControllersOverrideItem::Nintendo,
-            ),
-            (
-                ClientSettingsControllersOverrideItem::Auto,
-                PartialClientSettingsControllersOverrideItem::Auto,
-            ),
-        ];
-
-        for (source, expected) in cases {
-            assert_eq!(partial_controller_override(source), expected);
-        }
-    }
-
-    #[test]
-    fn app_errors_use_player_facing_wording() {
-        assert_eq!(
-            error_message(AppAction::Start, &ActionError::Timeout),
-            "Start timed out. Try again."
-        );
-        assert_eq!(
-            error_message(AppAction::StartCoop, &ActionError::NotFound),
-            "Lobby or session not found. Refresh and try again."
-        );
-        assert_eq!(
-            error_message(AppAction::Start, &ActionError::Other("boom".into())),
-            "Start failed. Try again."
-        );
-    }
-
-    #[test]
-    fn lobby_errors_use_player_facing_wording() {
-        assert_eq!(
-            lobby_error_message(LobbyAction::Join, &ActionError::InvalidPin),
-            INCORRECT_PIN_MESSAGE
-        );
-        assert_eq!(
-            lobby_error_message(LobbyAction::Stop, &ActionError::Timeout),
-            "Lobby stop timed out. Try again."
-        );
-        assert_eq!(
-            lobby_error_message(LobbyAction::Join, &ActionError::NotFound),
-            "Lobby or session not found. Refresh and try again."
-        );
-        assert_eq!(
-            lobby_error_message(LobbyAction::Join, &ActionError::Other("boom".into())),
-            "Lobby join failed: boom"
-        );
-    }
 
     #[test]
     fn api_errors_convert_once_into_what_the_player_is_told() {

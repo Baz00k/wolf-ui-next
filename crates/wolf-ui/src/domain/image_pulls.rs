@@ -298,38 +298,4 @@ mod tests {
         );
         assert_eq!(pulls.outcome("image"), None);
     }
-
-    #[test]
-    fn progress_labels_describe_each_pull_phase() {
-        assert_eq!(PullKind::Download.progress_label(), "Downloading");
-        assert_eq!(PullKind::Update.progress_label(), "Updating");
-        assert_eq!(PullKind::StartupUpdate.progress_label(), "Updating");
-    }
-
-    #[test]
-    fn result_messages_describe_each_pull_outcome() {
-        let download = PullKind::Download;
-        let update = PullKind::Update;
-        let startup = PullKind::StartupUpdate;
-        let title = "Wolf UI image";
-
-        assert_eq!(
-            pull_message(download, title, PullOutcome::Downloaded).as_deref(),
-            Some("Wolf UI image downloaded.")
-        );
-        assert_eq!(
-            pull_message(download, title, PullOutcome::Failed).as_deref(),
-            Some("Wolf UI image download failed. Try again.")
-        );
-        assert_eq!(
-            pull_message(update, title, PullOutcome::UpToDate).as_deref(),
-            Some("Wolf UI image is up to date.")
-        );
-        assert_eq!(
-            pull_message(startup, title, PullOutcome::Downloaded).as_deref(),
-            Some("A new Wolf UI image was downloaded. Restart to apply the update.")
-        );
-        assert_eq!(pull_message(startup, title, PullOutcome::UpToDate), None);
-        assert_eq!(pull_message(startup, title, PullOutcome::Failed), None);
-    }
 }

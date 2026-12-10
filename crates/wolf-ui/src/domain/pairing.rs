@@ -8,9 +8,7 @@
 //! clients before sending the PIN and looks for a new one afterwards, for a few seconds at most.
 //!
 //! Every entry point takes a [`PairingGrant`]: nothing here runs unless the admin enabled
-//! `pairing`. Nothing polls while idle. The list loads when the settings page opens, again when
-//! Wolf's event stream says a client asked to pair (`PairSignal`) or reconnects while the page is
-//! open, and after each attempt.
+//! `pairing`, and nothing polls while idle.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -33,7 +31,6 @@ pub struct PairRequest {
     pub client_ip: String,
 }
 
-/// How an attempt ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairOutcome {
     /// Wolf lists a new paired client: the device can stream now.
@@ -96,8 +93,8 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
 }
 
 /// Wolf's event stream says a client asked to pair (or reconnected, and may have missed one):
-/// refresh the list if the page shows it. Returns whether that changed what is on screen (an empty or failed list now shows loading;
-/// listed rows stay while the refresh runs).
+/// refresh the list if Settings shows it. Returns whether what is on screen changed: an empty or
+/// failed list now shows loading, listed rows stay while the refresh runs.
 pub fn on_pair_requested(s: &mut State) -> bool {
     if s.screen != Screen::Settings {
         return false;

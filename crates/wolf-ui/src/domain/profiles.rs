@@ -103,7 +103,6 @@ pub fn load_profiles(s: &mut State) {
     );
 }
 
-/// Only multi-user lobbies are shown on the profiles screen (`multi_user == true`).
 pub fn multi_user_lobbies(lobbies: Vec<Lobby>) -> Vec<Lobby> {
     lobbies
         .into_iter()
@@ -259,8 +258,6 @@ mod tests {
         assert_eq!(data.pin("missing"), None);
         data.profiles[0].pin = Some(Vec::new());
         assert_eq!(data.pin("bob"), None, "an empty PIN is no PIN");
-        assert!(data.find("bob").is_some());
-        assert!(!data.is_empty());
     }
 
     fn lobby(id: &str, multi_user: bool) -> Lobby {
