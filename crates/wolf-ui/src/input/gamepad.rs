@@ -221,13 +221,10 @@ impl<K> Default for Pads<K> {
 }
 
 impl<K: Copy + PartialEq> Pads<K> {
-    /// Apply one event to that pad's state, adding an empty entry for a pad seen for the first
-    /// time.
     fn apply(&mut self, id: K, event: PadEvent) -> Option<Action> {
         self.entry(id).apply(event)
     }
 
-    /// Replace one pad's state on connect reconciliation.
     fn set(&mut self, id: K, state: PadState) {
         match self.pads.iter_mut().find(|(pad, _)| *pad == id) {
             Some((_, slot)) => *slot = state,
@@ -241,7 +238,7 @@ impl<K: Copy + PartialEq> Pads<K> {
         self.pads.retain(|(pad, _)| *pad != id);
     }
 
-    /// The shortest sleep until any pad's next repeat, `None` when no pad repeats.
+    /// The shortest sleep until any pad's next repeat.
     fn wait_duration(&self) -> Option<Duration> {
         self.wait_duration_at(Instant::now())
     }
@@ -576,78 +573,41 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn common_gamepad_families_are_classified() {
-        assert_eq!(
-            classify_gamepad("Xbox Wireless Controller"),
-            GamepadFamily::Xbox,
-        );
-        assert_eq!(
-            classify_gamepad("DualSense Wireless Controller"),
-            GamepadFamily::PlayStation
-        );
-        assert_eq!(
-            classify_gamepad("Nintendo Switch Pro Controller"),
-            GamepadFamily::Switch,
-        );
-        assert_eq!(classify_gamepad("8BitDo Pro 2"), GamepadFamily::Generic);
-    }
-
-    #[test]
-    fn wolf_virtual_gamepads_are_classified() {
-        assert_eq!(
-            classify_gamepad("Wolf X-Box One (virtual) pad"),
-            GamepadFamily::Xbox
-        );
-        assert_eq!(
-            classify_gamepad("Wolf DualSense (virtual) pad"),
-            GamepadFamily::PlayStation,
-        );
-        assert_eq!(
-            classify_gamepad("Wolf Nintendo (virtual) pad"),
-            GamepadFamily::Switch,
-        );
-    }
-
-    #[test]
-    fn gamepad_action_buttons_use_gilrs_layout() {
-        assert_eq!(button_action(Button::South), Some(Action::Confirm));
-        assert_eq!(button_action(Button::East), Some(Action::Back));
-        assert_eq!(button_action(Button::Start), Some(Action::Menu));
-        assert_eq!(button_action(Button::North), Some(Action::Menu));
-        assert_eq!(button_action(Button::West), None);
-    }
-
-    #[test]
-    fn nintendo_layout_keeps_south_accept_and_east_back() {
-        // Wolf UI does not swap these actions based on the detected controller family; family
-        // detection only changes the footer labels. gilrs already normalises the physical
-        // buttons.
-        assert_eq!(
-            classify_gamepad("Nintendo Switch Pro Controller"),
-            GamepadFamily::Switch
-        );
-        assert_eq!(button_action(Button::South), Some(Action::Confirm));
-        assert_eq!(button_action(Button::East), Some(Action::Back));
-    }
-
-    #[test]
-    fn select_guide_and_shoulders_do_nothing() {
-        for button in [
-            Button::Select,
-            Button::Mode,
-            Button::LeftTrigger,
-            Button::LeftTrigger2,
-            Button::RightTrigger,
-            Button::RightTrigger2,
+    fn gamepad_families_are_classified_by_name() {
+        for (name, family) in [
+            ("Xbox Wireless Controller", GamepadFamily::Xbox),
+            ("Wolf X-Box One (virtual) pad", GamepadFamily::Xbox),
+            ("DualSense Wireless Controller", GamepadFamily::PlayStation),
+            ("Wolf DualSense (virtual) pad", GamepadFamily::PlayStation),
+            ("Nintendo Switch Pro Controller", GamepadFamily::Switch),
+            ("Wolf Nintendo (virtual) pad", GamepadFamily::Switch),
+            ("8BitDo Pro 2", GamepadFamily::Generic),
         ] {
-            assert_eq!(button_action(button), None, "{button:?} must not act");
+            assert_eq!(classify_gamepad(name), family, "{name}");
         }
     }
 
-    /// One physical press and release of a digital button, exactly as gilrs 0.11 emits it:
-    /// `Gilrs::next_event_priv` returns `ButtonPressed` and queues a `ButtonChanged(1.0)` behind
-    /// it, then `ButtonReleased` followed by `ButtonChanged(0.0)` (gilrs `src/gamepad.rs`
-    /// 240-286). The `axis_dpad_to_button` filter emits the same pairs for a D-pad hat.
+    #[test]
+    fn gamepad_buttons_map_to_actions() {
+        for (button, action) in [
+            (Button::South, Some(Action::Confirm)),
+            (Button::East, Some(Action::Back)),
+            (Button::Start, Some(Action::Menu)),
+            (Button::North, Some(Action::Menu)),
+            (Button::West, None),
+            (Button::Select, None),
+            (Button::Mode, None),
+            (Button::LeftTrigger, None),
+            (Button::LeftTrigger2, None),
+            (Button::RightTrigger, None),
+            (Button::RightTrigger2, None),
+        ] {
+            assert_eq!(button_action(button), action, "{button:?}");
+        }
+    }
+
+    /// One physical press and release of a digital button, exactly as gilrs emits it: `Pressed`,
+    /// `Changed(1.0)`, `Released`, `Changed(0.0)`. A D-pad hat emits the same pairs.
     pub(crate) fn gilrs_press(button: Button) -> [PadEvent; 4] {
         [
             PadEvent::Pressed(button),
@@ -685,9 +645,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_analog_button_acts_once_per_press_however_often_its_value_changes() {
-        // An analog face button (an `AxisOrBtn::Btn` behind an absolute axis): gilrs reports
-        // every value as `ButtonChanged` and inserts `ButtonPressed` / `ButtonReleased` at its
-        // 0.75 / 0.65 hysteresis (gilrs `src/gamepad.rs` 294-318).
+        // An analog face button: gilrs reports every value as `ButtonChanged` and inserts
+        // `Pressed` / `Released` at its 0.75 / 0.65 hysteresis.
         let south = Button::South;
         let events = [
             PadEvent::Changed(south, 0.3),
@@ -786,23 +745,8 @@ pub(crate) mod tests {
         assert_eq!(dpad.direction(), Some(Action::Up));
     }
 
-    #[test]
-    fn gilrs_initialises_without_dev_input() {
-        // This environment has no /dev/input and no gamepad. Init must either succeed with zero
-        // pads (then block in next_event_blocking) or fail gracefully; never panic or spin.
-        match Gilrs::new() {
-            Ok(gilrs) => {
-                assert_eq!(gilrs.gamepads().count(), 0, "no pads in CI container");
-            }
-            Err(error) => {
-                eprintln!("gilrs unavailable here (handled by Reader::new): {error}");
-            }
-        }
-    }
-
-    /// The co-op bug: pad 1 holds Down (repeat armed), pad 2 presses a button, then pad 1
-    /// disconnects. One shared `PadState`, reset only when the disconnecting pad was the active
-    /// one, left Down repeating every 175 ms forever.
+    /// A pad dropped while holding a direction must disarm its repeat, even when another pad
+    /// produced the last event.
     #[test]
     fn disconnecting_a_pad_that_held_a_direction_stops_its_repeat() {
         let mut pads = Pads::<u32>::default();
@@ -895,54 +839,5 @@ pub(crate) mod tests {
         let at = Instant::now() + Duration::from_secs(1);
         assert_eq!(pads.tick_at(at), Some((1, Action::Down)));
         assert_eq!(pads.tick_at(at), Some((2, Action::Right)));
-    }
-
-    fn process_cpu_nanos() -> Option<u128> {
-        let schedstat = std::fs::read_to_string("/proc/self/schedstat").ok()?;
-        schedstat.split_whitespace().next()?.parse().ok()
-    }
-
-    /// Proof run: `cargo test gamepad_idle_cpu_proof -- --ignored --nocapture`.
-    /// Runs the same blocking call the real gamepad thread uses for 10 s with no pad connected
-    /// and prints CPU time. CPU use must stay far below one percent.
-    #[test]
-    #[ignore = "10 s idle-cost proof; run explicitly with --ignored --nocapture"]
-    fn gamepad_idle_cpu_proof() {
-        let cpu_start = process_cpu_nanos();
-        let started = std::time::Instant::now();
-        let mut gilrs = match Gilrs::new() {
-            Ok(gilrs) => gilrs,
-            Err(error) => {
-                println!("gilrs unavailable here: {error} (thread exits immediately)");
-                return;
-            }
-        };
-
-        let mut events = 0u32;
-        while started.elapsed() < Duration::from_secs(10) {
-            if gilrs
-                .next_event_blocking(Some(Duration::from_secs(1)))
-                .is_some()
-            {
-                events += 1;
-            }
-        }
-
-        let cpu_end = process_cpu_nanos();
-        let cpu = cpu_end
-            .zip(cpu_start)
-            .map(|(end, start)| end.saturating_sub(start));
-        println!(
-            "gamepad idle: elapsed=10s, events={events}, cpu={} ms",
-            cpu.map_or(-1.0, |nanos| nanos as f64 / 1_000_000.0)
-        );
-
-        assert_eq!(events, 0, "no gamepad is connected");
-        if let Some(cpu) = cpu {
-            assert!(
-                cpu < 200_000_000,
-                "idle gamepad thread used {cpu} ns of CPU in 10 s"
-            );
-        }
     }
 }

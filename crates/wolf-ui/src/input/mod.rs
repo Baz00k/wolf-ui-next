@@ -44,9 +44,9 @@ pub enum InputMode {
 #[derive(Default)]
 pub struct InputState {
     mode: InputMode,
-    /// Diagnostics / headless proof: the last action that reached [`dispatch`].
+    /// The last action that reached [`dispatch`], for tests and diagnostics.
     pub last_action: Option<Action>,
-    /// Diagnostics / headless proof: how many actions reached [`dispatch`].
+    /// How many actions reached [`dispatch`], for tests and diagnostics.
     pub dispatched: u64,
     /// Keyboard repeat worker; `None` headless or before `start_services`.
     repeat: Option<mpsc::Sender<keyboard::RepeatEvent>>,
@@ -54,7 +54,7 @@ pub struct InputState {
     cursor_hidden: bool,
     /// Where the last mouse move put the pointer (window points). A move to the same point is
     /// not the user moving the mouse: compositors re-send pointer enter/motion after the cursor
-    /// image changes, and layout changes under a still pointer are no movement either.
+    /// image changes, and Rune re-reports a still pointer when layout moves under it.
     pointer_at: Option<(f32, f32)>,
 }
 
@@ -96,12 +96,10 @@ pub fn pointer_cursor(s: &State, cx: &mut rune::Cx<State>, root: rune::El) -> ru
 }
 
 /// A mouse move over the window: show the cursor again and let hover focus the control under it.
-///
-/// Only real movement counts. Touch never hovers, and a move to the point the pointer already
-/// was is synthetic: Wayland compositors re-send pointer enter/motion after a cursor image change
-/// (hiding the cursor would otherwise un-hide it at once and steal focus from the keyboard), and
-/// Rune re-reports a still pointer when layout moves under it (a keyboard scroll gliding a card
-/// under the cursor must not take focus).
+/// Touch never hovers, and a move to the point the pointer already was is synthetic: Wayland
+/// compositors re-send pointer enter/motion after a cursor image change (un-hiding at once would
+/// steal focus from the keyboard), and Rune re-reports a still pointer when layout moves under it
+/// (a keyboard scroll must not take focus).
 pub(crate) fn pointer_moved(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() {
         return;
