@@ -1,12 +1,10 @@
 //! Bridge between the async Wolf API (tokio) and Rune's single-threaded state.
 //!
-//! `api.run(future, apply)` runs `future` on a small tokio runtime and then applies the result
-//! to `State` on the UI thread. `apply` says what it did ([`Update`]): only a change the view reads
-//! rebuilds and redraws, so a refresh that finds nothing new costs no frame. Never block the UI
-//! thread on the network.
+//! Only a change the view reads rebuilds and redraws, so a refresh that finds nothing new costs
+//! no frame. Never block the UI thread on the network.
 //!
-//! `api.spawn` is for long-lived work (the Wolf event listener, image pulls) that pushes its own
-//! updates through [`commit`].
+//! Long-lived work (the Wolf event listener, image pulls) is spawned with [`Api::spawn`] and
+//! pushes its own updates through [`commit`].
 
 use std::future::Future;
 use std::sync::Arc;

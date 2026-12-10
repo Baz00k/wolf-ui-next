@@ -253,7 +253,7 @@ fn on_alices_apps(wolf: &MockWolf) -> Runtime<State> {
     rt
 }
 
-/// One refresh = the profiles list (apps), the lobby list, and one image check per Docker app.
+/// How many library refreshes ran: each one starts with `GET /api/v1/profiles`.
 fn refreshes(requests: &[String]) -> usize {
     requests
         .iter()
@@ -303,10 +303,8 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
     assert_eq!(wolf.event_streams(), 1);
 }
 
-/// Back to Profiles and back into a library already on screen once: the cached data draws in the
-/// very next frame (no skeleton, focus on the card the player left), and the quiet refresh behind
-/// it never stacks a second request while one is out, however often the player goes back and
-/// forth or the refresh timer comes due.
+/// Back and re-entry draw the cached list at once, focused on the card the player left, and the
+/// refresh behind them never stacks while an earlier one is out.
 #[test]
 fn back_and_re_entry_show_cached_data_and_refresh_without_stacking() {
     let wolf = MockWolf::start();
@@ -405,7 +403,7 @@ fn another_profiles_response_does_not_unblock_this_librarys_refresh() {
 }
 
 /// Wolf answering the profile list with `success: false` is a failure the player can retry from
-/// the root screen, with Retry focused, like the apps screen's.
+/// the root screen, with Retry focused.
 #[test]
 fn an_unsuccessful_profiles_response_offers_a_focused_retry() {
     let wolf = MockWolf::start();
@@ -435,9 +433,8 @@ fn an_unsuccessful_profiles_response_offers_a_focused_retry() {
     assert_eq!(focused(&rt).as_deref(), Some(alice_card.as_str()));
 }
 
-/// Events sent while the stream was down are lost. When it reconnects, the lobby lists are
-/// fetched again: a lobby created meanwhile shows on Profiles and marks its game as playing, and
-/// a lobby this session streams is followed again.
+/// Events sent while the stream was down are lost; on reconnect the lobby lists are fetched
+/// again, so a lobby created meanwhile shows and one this session streams is followed again.
 #[test]
 fn a_reconnected_event_stream_resyncs_the_lobbies() {
     let wolf = MockWolf::start();
