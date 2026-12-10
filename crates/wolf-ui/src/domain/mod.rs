@@ -176,17 +176,6 @@ impl DomainState {
     pub fn is_pulling(&self, image: &str) -> bool {
         self.pulls.is_pulling(image)
     }
-
-    /// Whole-percent progress for an active pull.
-    #[cfg(test)]
-    pub fn pull_progress(&self, image: &str) -> u8 {
-        self.pulls.progress(image)
-    }
-
-    #[cfg(test)]
-    pub fn pull_outcome(&self, image: &str) -> Option<PullOutcome> {
-        self.pulls.outcome(image)
-    }
 }
 
 /// Called once when the API is available: env flags, first loads, the live event stream.

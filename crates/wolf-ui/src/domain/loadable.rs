@@ -21,11 +21,6 @@ impl<T> Loadable<T> {
         matches!(self, Self::Loading)
     }
 
-    #[cfg(test)]
-    pub fn is_ready(&self) -> bool {
-        matches!(self, Self::Ready(_))
-    }
-
     pub fn ready(&self) -> Option<&T> {
         match self {
             Self::Ready(value) => Some(value),
