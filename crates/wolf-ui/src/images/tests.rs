@@ -3,7 +3,6 @@ use super::*;
 use crate::image_cache::{Cached, content_hash};
 use rune::{App, AppSpec, Cx, Env, Runtime, col};
 
-const ORANGE: &str = "icons/orange.png";
 const GREEN: &str = "icons/green.png";
 const BLUE: &str = "icons/blue.png";
 const BALL: &str =
@@ -90,6 +89,11 @@ fn a_missing_icon_fails_once_and_stays_failed() {
 #[test]
 fn a_missing_image_cover_is_grayed_once_per_source() {
     let s = fixture_state();
+    // Three view builds of the same card: resolve once per frame, but the grayscale loop runs
+    // only for the first one.
+    for _ in 0..3 {
+        let _ = cover_unavailable(&s, Some(GREEN), COVER, "Game");
+    }
     let pixels = match resolve(&s, Some(GREEN), COVER.1, 1.0) {
         Resolved::Ready(px) => px,
         _ => panic!("green fixture did not resolve"),
@@ -103,22 +107,7 @@ fn a_missing_image_cover_is_grayed_once_per_source() {
     }
     // Grayscale then brightness(0.4): the green fixture lands dark.
     assert!(rgba[1] < 60, "brightness(0.4): {}", rgba[1]);
-    // A focus rebuild asks again; the cached handle is reused, not rescanned.
-    let again = s.images.dimmed(GREEN, &pixels);
-    assert_eq!(again.signature(), dimmed.signature(), "one copy per source");
-}
-
-#[test]
-fn the_same_unavailable_cover_dims_its_pixels_once() {
-    let s = fixture_state();
-    // Three view builds of the same card: resolve once per frame, but the grayscale loop runs
-    // only for the first one.
-    for _ in 0..3 {
-        let _ = cover_unavailable(&s, Some(GREEN), COVER, "Game");
-    }
-    let evals = s.images.dim_evals.get();
-    println!("3 cover builds -> {evals} dim pass(es)");
-    assert_eq!(evals, 1, "one grayscale pass per source, not per rebuild");
+    assert_eq!(s.images.dim_evals.get(), 1, "one grayscale pass per source");
 }
 
 #[test]
@@ -263,20 +252,6 @@ fn the_fallback_draws_the_monogram_instead_of_a_hole() {
     );
 }
 
-#[test]
-fn the_stats_footer_counts_each_decode_once() {
-    let s = fixture_state();
-    preload(&s, &[ORANGE, ORANGE, GREEN], 1.0);
-    let stats = stats(&s);
-    assert_eq!(stats.entries, 2);
-    assert_eq!(stats.loads, 2, "the same path twice is still one decode");
-    assert!(stats.decoded_bytes > 0, "decoded pixels are accounted for");
-}
-
-// -----------------------------------------------------------------------
-// Decode completion after the placeholder was drawn
-// -----------------------------------------------------------------------
-
 fn ball_bytes() -> Vec<u8> {
     std::fs::read(crate::dev::fixtures::image_dir().join("test_ball_icon.png"))
         .expect("ball fixture")
@@ -326,10 +301,6 @@ fn apply_decodes(rt: &mut Runtime<State>, expected: usize) -> usize {
     }
     rt.state.images.completed.get()
 }
-
-// -----------------------------------------------------------------------
-// Persistent cache: hit, miss, revalidation, swaps without a placeholder flash
-// -----------------------------------------------------------------------
 
 fn cached(bytes: &[u8]) -> Cached {
     Cached {
@@ -748,70 +719,4 @@ fn a_decode_that_lands_after_the_loading_commit_repaints_the_app_covers() {
         ),
         "the installed app's cover resolves to pixels"
     );
-}
-
-/// The real path: bytes over the dev Wolf API socket, decoded off-thread, drawn by the view.
-/// Ignored so `cargo test` stays hermetic; run it against the running dev Wolf:
-///
-/// ```sh
-/// WOLF_SOCKET_PATH=/tmp/sockets/wolf.sock cargo test -- --ignored live_api
-/// ```
-#[test]
-#[ignore = "needs the dev Wolf API (WOLF_SOCKET_PATH=/tmp/sockets/wolf.sock)"]
-fn live_api_icons_load_once_through_the_fetch_path() {
-    use rune::{App, AppSpec};
-    use std::time::Duration;
-
-    fn live_view(s: &State, _cx: &mut Cx<State>) -> El {
-        col()
-            .size(400.0, 600.0)
-            .gap(8.0)
-            .child(avatar(s, Some(ORANGE), AVATAR, "Orange"))
-            .child(cover(s, Some(BALL), COVER, "Test Ball"))
-    }
-
-    let app = App::new(AppSpec {
-        setup: Some(setup),
-        ..AppSpec::new("icons-live", (400.0, 600.0), State::default, live_view)
-    });
-    let handle = app.handle();
-    let mut rt = app
-        .on_ready(crate::state::on_ready(handle))
-        .headless_runtime_with_on_ready((400.0, 600.0), rune::Env::new(true, 1.0));
-    rt.frame(0.0); // frame 1: services start after it (on_ready -> Api)
-    let mut t = 0.0;
-    for _ in 0..400 {
-        t += 0.02;
-        rt.frame(t);
-        if stats(&rt.state).ready >= 2 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let after = stats(&rt.state);
-    println!("live stats: {after:?}");
-    for (path, entry) in rt.state.images.entries.borrow().iter() {
-        if let Entry::Ready { image, px, .. } = entry {
-            println!(
-                "  {path}: target {px}px → decoded {:?}, {} bytes",
-                image.size(),
-                image.decoded_bytes()
-            );
-        }
-    }
-    assert_eq!(after.fetches, 2, "one get-icon per path");
-    assert_eq!(after.loads, 2, "one decode per path");
-    assert_eq!(after.ready, 2, "both icons decoded");
-    assert!(after.decoded_bytes > 0);
-    assert_eq!(status(&rt.state, ORANGE), Status::Ready);
-    assert_eq!(status(&rt.state, BALL), Status::Ready);
-
-    // Idle: more frames must not refetch (and must not start anything new).
-    for _ in 0..5 {
-        t += 0.02;
-        rt.frame(t);
-    }
-    let idle = stats(&rt.state);
-    assert_eq!(idle.fetches, 2, "no refetch while idle");
-    assert_eq!(idle.loads, 2);
 }

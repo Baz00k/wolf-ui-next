@@ -1,13 +1,11 @@
 //! Wolf UI's own preferences (things Wolf does not store), in one small JSON file under the
 //! container's persistent home: `$XDG_CONFIG_HOME/wolf-ui/preferences.json`, else
-//! `/home/retro/.config/wolf-ui/preferences.json` ([`crate::env::persistent_dir`]). Not `$HOME`:
-//! the image runs as root and `/root` is gone when the session ends.
+//! `/home/retro/.config/wolf-ui/preferences.json` ([`crate::env::persistent_dir`]).
 //!
-//! Kept apart from any cache: deleting a cache must never reset a player's choices. The file is
-//! read once when services start (after the first frame) and written only when the player
-//! changes a preference, through a temp file and a rename so a crash cannot leave half a file.
-//! Missing, unreadable or unknown content means defaults; unknown keys are ignored so builds of
-//! different ages can share the file. Headless runs and tests have no path and never touch disk.
+//! Kept apart from any cache: deleting a cache must never reset a player's choices. Read once
+//! when services start and written only on a change, through a temp file and a rename. Missing,
+//! unreadable or unknown content means defaults; unknown keys are ignored. Headless runs never
+//! touch disk.
 
 use std::path::{Path, PathBuf};
 
@@ -47,8 +45,6 @@ impl PreferencesState {
     }
 }
 
-/// `$XDG_CONFIG_HOME/wolf-ui/preferences.json`, else
-/// `/home/retro/.config/wolf-ui/preferences.json`.
 pub fn path_from_env(get: impl Fn(&str) -> Option<String>) -> PathBuf {
     crate::env::persistent_dir(get, "XDG_CONFIG_HOME", ".config").join("preferences.json")
 }
@@ -109,24 +105,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn path_prefers_xdg_config_home() {
-        assert_eq!(
-            path_from_env(env(&[("XDG_CONFIG_HOME", "/cfg"), ("HOME", "/root")])),
-            PathBuf::from("/cfg/wolf-ui/preferences.json")
-        );
-    }
-
-    /// Wolf UI runs as root (`UNAME=root`, `gosu` sets `HOME=/root`), and `/root` dies with the
-    /// container. Only `/home/retro` is Wolf's persistent per-client mount.
+    /// Wolf UI runs as root with `HOME=/root`, which dies with the container; only
+    /// `/home/retro` is Wolf's persistent per-client mount.
     #[test]
     fn preferences_live_in_wolfs_persistent_home_not_roots() {
+        assert_eq!(
+            path_from_env(env(&[("XDG_CONFIG_HOME", "/cfg"), ("HOME", "/root")])),
+            PathBuf::from("/cfg/wolf-ui/preferences.json"),
+            "XDG_CONFIG_HOME wins"
+        );
         let root_home = |key: &str| (key == "HOME").then(|| "/root".to_string());
         assert_eq!(
-            Option::<PathBuf>::from(path_from_env(root_home)),
-            Some(PathBuf::from(
-                "/home/retro/.config/wolf-ui/preferences.json"
-            ))
+            path_from_env(root_home),
+            PathBuf::from("/home/retro/.config/wolf-ui/preferences.json")
         );
         assert_eq!(
             path_from_env(env(&[("XDG_CONFIG_HOME", "")])),

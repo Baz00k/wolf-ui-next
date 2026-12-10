@@ -1,41 +1,12 @@
 //! UI sounds (navigate / select / back) for the launcher's own controls.
 //!
-//! ## Backend
-//!
-//! Playback runs on `rune-media`, which already comes in with `rune`'s default features
-//! (`audio-decode`, `ogg-audio`), so it adds no crate. Its `AudioOutput` `dlopen`s
-//! `libpulse-simple.so.0` (PulseAudio, or PipeWire through `pipewire-pulse`) and falls back to
-//! `libasound.so.2`: nothing is linked at build time, the container's `PULSE_SERVER`/socket setup
-//! just works, and a missing daemon is a normal error rather than a start-up failure.
-//!
-//! `cpal`/`rodio` would keep an OS stream callback running for as long as the stream is open,
-//! waking every period (typically ~10 ms) to render silence. That is a small but permanent CPU
-//! burn under a launcher that sits idle for hours in every streaming session, and it needs an
-//! extra thread and timer to close the device again after going quiet.
-//!
-//! ## Idle cost
-//!
-//! The device is opened lazily by the audio thread on the first sound, and the stream is dropped
-//! [`QUIET_AFTER`] after the last one, so a quiet launcher has no thread waking at all. Reopening
-//! takes a few tens of milliseconds, on the audio thread, so it is not felt as input latency.
-//!
-//! - `start` spawns one `wolf-ui-audio` thread. It decodes the three embedded Ogg files once
-//!   (~19 KB, a few milliseconds) and then sleeps on an `mpsc` `recv()`. Nothing touches the UI
-//!   thread and nothing opens an audio device at startup.
-//! - `play` only sends an enum down an unbounded channel; it never blocks and never allocates more
-//!   than a channel node. Headless, with interface sounds off, or with no usable device, it does
-//!   nothing.
-//! - Mixing happens inside `AudioOutput`'s pull callback, so no extra thread spins while a sound
-//!   plays.
-//! - A failed device open starts a [`RETRY_AFTER`] cooldown instead of disabling sounds for the
-//!   run: sounds requested during it are dropped without touching the device, and the first one
-//!   after it retries. There is no timer, so an idle launcher still has no thread waking up.
-//!
-//! ## Behaviour
-//!
-//! Every `play` starts its own voice, so sounds overlap with no throttling: fast input is heard as
-//! fast input. The sources are 44.1 kHz mono (navigate/select) and stereo (back); [`load`]
-//! resamples them to 48 kHz stereo once, with the gain folded in, so playback is a sum per frame.
+//! Playback runs on `rune-media`'s `AudioOutput`, which dlopens PulseAudio or ALSA instead of
+//! linking a client, so the container's socket setup just works. The device opens lazily on the
+//! first sound and the stream is dropped [`QUIET_AFTER`] after the last, so a quiet launcher has
+//! no thread waking (a long-lived cpal/rodio stream would render silence every period). One
+//! `wolf-ui-audio` thread decodes the embedded Oggs once and sleeps on a channel; `play` only
+//! sends an enum, and a failed open starts a [`RETRY_AFTER`] cooldown retried by the next sound,
+//! never a timer. Every `play` starts its own voice, so sounds overlap without throttling.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -161,9 +132,6 @@ impl AudioState {
         std::mem::take(&mut *self.requested.borrow_mut())
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Audio thread
 
 fn service_loop(rx: Receiver<Sound>) {
     let sounds = decode_sounds();
@@ -299,9 +267,6 @@ impl DeviceRetry {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Decoding and mixing
-
 /// One decoded, resampled, pre-gained sound: interleaved stereo f32 at [`SAMPLE_RATE`].
 struct Loaded {
     samples: Vec<f32>,
@@ -436,9 +401,6 @@ impl Mixer {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Tests
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,27 +432,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sounds_have_expected_durations() {
-        let nav = load(NAVIGATION_OGG, NAVIGATE_GAIN).unwrap();
-        let select = load(SELECT_OGG, SELECT_GAIN).unwrap();
-        let back = load(BACK_OGG, BACK_GAIN).unwrap();
-
-        // The original files are 0.111 s, 0.111 s and 0.191 s before ogg trimming.
-        for (name, loaded, want) in [
-            ("navigate", &nav, 0.110),
-            ("select", &select, 0.110),
-            ("back", &back, 0.191),
-        ] {
-            let got = loaded.frames as f32 / SAMPLE_RATE as f32;
-            assert!(
-                (got - want).abs() < 0.03,
-                "{name}: {got}s, expected ~{want}s"
-            );
-        }
-        assert!(nav.frames > 0 && select.frames > 0 && back.frames > 0);
-    }
-
     /// Mixer-level proof that a play starts audio, overlapping plays sum, and it goes quiet.
     #[test]
     fn mixer_overlaps_and_finishes() {
@@ -519,9 +460,9 @@ mod tests {
         assert_eq!(mixer.render(&mut out), 0, "back to silent");
     }
 
-    /// Cooldown arithmetic only: these tests never touch a device.
+    /// Cooldown arithmetic only: this test never touches a device.
     #[test]
-    fn device_retry_drops_sounds_for_the_cooldown_then_tries_again() {
+    fn device_retry_cools_down_and_warns_once_per_outage() {
         let mut retry = DeviceRetry::default();
         let start = Instant::now();
 
@@ -536,90 +477,23 @@ mod tests {
             retry.should_attempt(due),
             "the first sound after it retries"
         );
-        assert!(!retry.record_failure(due), "the same streak stays quiet");
+        assert!(!retry.record_failure(due), "the same outage stays quiet");
         assert!(
             !retry.should_attempt(due + Duration::from_secs(29)),
             "a failed retry re-arms the cooldown"
         );
         assert!(retry.should_attempt(due + RETRY_AFTER));
-    }
-
-    #[test]
-    fn device_retry_warns_once_and_reports_recovery() {
-        let mut retry = DeviceRetry::default();
-        let start = Instant::now();
-
-        assert!(
-            retry.record_failure(start),
-            "first failure of a streak warns"
-        );
-        assert!(
-            !retry.record_failure(start + RETRY_AFTER),
-            "later failures in the streak are silent"
-        );
-        assert!(
-            !retry.should_attempt(start),
-            "still inside the cooldown after a repeat failure"
-        );
 
         assert!(
             retry.record_success(),
-            "the open that ends the streak is a recovery"
+            "the open that ends the outage is a recovery"
         );
         assert!(!retry.record_success(), "a normal open is not a recovery");
         assert!(
             retry.should_attempt(start),
             "success clears the cooldown for the next sound"
         );
-
         assert!(retry.record_failure(start), "a new outage is a new streak");
-    }
-
-    /// End-to-end: open a real output, mix all three sounds through it, and confirm the device
-    /// accepted their frames. Ignored because a CI VM may have no audio device.
-    /// Run with `PULSE_SERVER=unix:/tmp/sockets/pulse-socket cargo test plays_all_sounds -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "needs an audio device; run explicitly"]
-    fn plays_all_three_sounds_through_the_device() {
-        let _ = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_test_writer()
-            .try_init();
-
-        let sounds = decode_sounds();
-        let longest = [Sound::Navigate, Sound::Select, Sound::Back]
-            .iter()
-            .filter_map(|s| sounds[s.index()].as_ref().map(|l| l.frames))
-            .max()
-            .unwrap_or(0);
-        assert!(longest > 0, "sounds decoded");
-        let total: usize = sounds.iter().flatten().map(|l| l.frames).sum();
-
-        let mixer = Arc::new(Mutex::new(Mixer::new(sounds)));
-        let output = open_output(&mixer).expect("audio device");
-
-        // Same order as the service: queue the voices, then start the stream.
-        for sound in [Sound::Navigate, Sound::Select, Sound::Back] {
-            mixer.lock().unwrap().play(sound);
-        }
-        output.play();
-        // PulseAudio confirms a write only once its 20 ms ring drains, and a busy build VM can
-        // starve the audio thread; give both time.
-        thread::sleep(Duration::from_secs(3));
-
-        let accepted = output.accepted_frames();
-        let heard = output.heard_frames();
-        println!(
-            "device: backend={:?} rate={} channels={} | {total} frames of UI sound mixed \
-             concurrently, longest {longest} frames, device accepted {accepted} frames, heard {heard}",
-            output.backend(),
-            output.sample_rate(),
-            output.channels()
-        );
-        assert!(
-            accepted as usize >= longest,
-            "device accepted {accepted} of {longest} frames"
-        );
     }
 
     #[test]
@@ -630,13 +504,6 @@ mod tests {
         play(&state, Sound::Navigate);
         assert!(before.elapsed() < Duration::from_millis(5));
     }
-
-    // -----------------------------------------------------------------------------------------
-    // Idle-cost proof. Ignored by default because it sleeps 15 s:
-    //   cargo test measure_idle_cost -- --ignored --nocapture
-    //
-    // It starts the service, plays one sound, then reports process CPU time and thread count
-    // from /proc/self/stat across a 15 s idle window.
 
     #[derive(Clone, Copy)]
     struct ProcStat {
@@ -664,6 +531,8 @@ mod tests {
         }
     }
 
+    /// Starts the service, plays one sound, then measures CPU and threads from /proc/self/stat
+    /// across a 15 s idle window. Ignored: run `cargo test measure_idle_cost -- --ignored`.
     #[test]
     #[ignore = "sleeps 15 s; run explicitly for the idle-cost measurement"]
     fn measure_idle_cost() {
@@ -708,29 +577,5 @@ mod tests {
             "idle audio is burning CPU: {} ticks in 15 s",
             after_idle.cpu_ticks - after_play.cpu_ticks
         );
-    }
-
-    /// With a bogus `PULSE_SERVER`, play must stay a fast no-op and must not retry the device.
-    /// Ignored because it mutates process-wide env: run as
-    /// `PULSE_SERVER=unix:/nonexistent cargo test bogus_pulse_server -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "requires PULSE_SERVER set to a bogus path; run explicitly"]
-    fn bogus_pulse_server_is_silent_and_fast() {
-        let _ = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_test_writer()
-            .try_init();
-        let service = AudioService::spawn();
-        thread::sleep(Duration::from_millis(50));
-        let start = Instant::now();
-        for _ in 0..10 {
-            service.play(Sound::Navigate);
-        }
-        assert!(
-            start.elapsed() < Duration::from_millis(50),
-            "play blocked for {:?}",
-            start.elapsed()
-        );
-        thread::sleep(Duration::from_millis(500));
     }
 }

@@ -1,26 +1,14 @@
 //! What the admin lets players change from Wolf UI. Everything is off unless named.
 //!
-//! The admin lists capabilities in one env var on the Wolf UI app in Wolf's `config.toml`:
+//! The admin sets `WOLF_UI_SETTINGS` on the Wolf UI app in Wolf's `config.toml` to a comma
+//! separated list of `device`, `sounds`, `update` and `pairing`; unknown names are logged and
+//! skipped. Unset or empty means nothing, and the profiles screen has no settings cog. The older
+//! `WOLF_UI_SETTINGS_ENABLED=true` still means `device,sounds,update`; pairing changes who can
+//! stream from the server, so only its own name enables it.
 //!
-//! ```toml
-//! env = [ "WOLF_UI_SETTINGS=device,sounds,update" ]
-//! ```
-//!
-//! | Name | Shows |
-//! | --- | --- |
-//! | `device` | This device's controller type, mouse speed and scroll speed |
-//! | `sounds` | The interface sounds switch |
-//! | `update` | Updating the Wolf UI image |
-//! | `pairing` | Approving new Moonlight clients by PIN |
-//!
-//! Unset or empty: nothing, and the profiles screen has no settings cog. Unknown names are logged
-//! and skipped. `WOLF_UI_SETTINGS_ENABLED=true` (the older single flag) still works and means
-//! `device,sounds,update`; pairing changes who can stream from the server, so it is never turned
-//! on by anything but its own name.
-//!
-//! Each capability is a grant token that only [`Permissions`] can make. The settings page draws a
-//! section only from its token, and the actions behind a section take the token as an argument,
-//! so a screen can't show or run something the admin didn't allow by forgetting a check.
+//! Each capability is a grant token that only [`Permissions`] can make. Screens draw a section
+//! only from its token and actions take the token as an argument, so a forgotten check cannot
+//! show or run something the admin did not allow.
 
 /// The capability list.
 pub const SETTINGS_ENV: &str = "WOLF_UI_SETTINGS";
