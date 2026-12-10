@@ -47,7 +47,7 @@ impl CardGrid {
     ///
     /// CSS counts auto-repeated tracks at their **maximum** size when that size is definite:
     /// `floor((content + gap) / (max + gap))`, not the minimum. `minmax(288px, 352px)` therefore
-    /// fits four tracks in 1752 pt (not five), which is what WebKitGTK draws at 1920.
+    /// fits four tracks in 1752 pt (not five) at 1920.
     pub fn capacity(&self, content: f32, max_columns: usize) -> usize {
         let content = content.max(80.0);
         (((content + self.gap) / (self.max_track + self.gap)).floor() as usize)

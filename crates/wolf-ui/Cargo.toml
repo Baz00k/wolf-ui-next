@@ -31,3 +31,6 @@ blake3 = "1.8"
 # Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs
 # (`mise run scene`). Off in the release image; tests always compile them.
 dev-scenes = []
+
+# Not on [workspace.lints] yet: the pedantic/nursery set does not pass here today.
+[lints]

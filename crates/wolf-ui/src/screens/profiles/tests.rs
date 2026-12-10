@@ -336,7 +336,7 @@ fn loading_skeletons_occupy_the_loaded_grid_cells() {
     let loading = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::loading);
     let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
 
-    // Four 22 rem tracks fit at 1920 (see `card_columns_match_the_webkit_grid`).
+    // Four 22 rem tracks fit at 1920 (see `card_columns_match_the_css_grid`).
     let capacity =
         CardGrid::at(1920.0).capacity(1920.0 - 2.0 * space::S16 - 2.0 * space::S5, COLUMNS);
     assert_eq!(capacity, 4);
@@ -396,7 +396,7 @@ fn loading_skeletons_occupy_the_loaded_grid_cells() {
 /// The grid layout: four 22 rem tracks at 1920 (not five squeezed ones), the wrapped card
 /// keeping its column.
 #[test]
-fn card_columns_match_the_webkit_grid() {
+fn card_columns_match_the_css_grid() {
     // Four profiles: one row of 352 pt cards, centred at x=208.
     let four = cells(&runtime_at(1920.0, 1080.0, scene_profiles_four));
     assert_eq!(four.len(), 4);
@@ -461,7 +461,7 @@ fn card_columns_match_the_webkit_grid() {
 }
 
 #[test]
-fn grid_capacity_matches_webkit_autofit_track_counts() {
+fn grid_capacity_matches_css_autofit_track_counts() {
     // Track counts: five, six or nine cards all draw the same tracks; the extras wrap.
     for (width, expected) in [
         (1280.0, 3),

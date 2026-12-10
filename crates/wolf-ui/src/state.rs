@@ -20,7 +20,7 @@ pub enum Screen {
         profile_id: String,
     },
     /// Settings: this device's controller and pointer settings, interface sounds and the Wolf UI
-    /// update, one scrolling page (`docs/settings-design.md`).
+    /// update, one scrolling page.
     Settings,
 }
 

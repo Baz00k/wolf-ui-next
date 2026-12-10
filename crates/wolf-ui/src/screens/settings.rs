@@ -1,5 +1,4 @@
 //! Settings: one centred, scrolling column of sections, built for a controller at TV distance.
-//! Design and rationale: `docs/settings-design.md`.
 //!
 //! Every section exists only with the admin's grant for it ([`crate::permissions`]); with none,
 //! the profiles screen has no cog and this page can't be reached.
