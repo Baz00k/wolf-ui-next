@@ -1,0 +1,460 @@
+{
+  "success": true,
+  "profiles": [
+    {
+      "name": "Alice",
+      "id": "alice",
+      "icon_png_path": "https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png",
+      "apps": [
+        {
+          "title": "Test ball",
+          "id": "378473508",
+          "support_hdr": false,
+          "h264_gst_pipeline": "videotestsrc pattern=ball flip=true is-live=true ! video/x-raw, framerate={fps}/1 !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "videotestsrc pattern=ball flip=true is-live=true ! video/x-raw, framerate={fps}/1 !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "videotestsrc pattern=ball flip=true is-live=true ! video/x-raw, framerate={fps}/1 !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "audiotestsrc wave=ticks is-live=true !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": false,
+          "start_audio_server": false,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do echo 'running...'; sleep 10; done\""
+          }
+        },
+        {
+          "title": "Steam",
+          "id": "254488297",
+          "support_hdr": false,
+          "icon_png_path": "icons/blue.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "docker",
+            "name": "WolfSteam",
+            "image": "ghcr.io/games-on-whales/steam:edge",
+            "mounts": [],
+            "env": [
+              "PROTON_LOG=1",
+              "RUN_SWAY=true",
+              "GOW_REQUIRED_DEVICES=/dev/input/* /dev/dri/* /dev/nvidia*"
+            ],
+            "devices": [],
+            "ports": [],
+            "base_create_json": "        {\n          \"HostConfig\": {\n            \"IpcMode\": \"host\",\n            \"CapAdd\": [\"SYS_ADMIN\", \"SYS_NICE\", \"SYS_PTRACE\", \"NET_RAW\", \"MKNOD\", \"NET_ADMIN\"],\n            \"SecurityOpt\": [\"seccomp=unconfined\", \"apparmor=unconfined\"],\n            \"Ulimits\": [{\"Name\":\"nofile\", \"Hard\":10240, \"Soft\":10240}],\n            \"Privileged\": false,\n            \"DeviceCgroupRules\": [\"c 13:* rmw\", \"c 244:* rmw\"]\n          }\n        }\n        "
+          }
+        },
+        {
+          "title": "Broken Pull",
+          "id": "1001756093",
+          "support_hdr": false,
+          "icon_png_path": "https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "docker",
+            "name": "WolfDevBrokenPull",
+            "image": "example.invalid/wolf-ui/missing:latest",
+            "mounts": [],
+            "env": [],
+            "devices": [],
+            "ports": [],
+            "base_create_json": "{\n\"HostConfig\": {\n  \"IpcMode\": \"host\"\n}\n}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bob",
+      "id": "bob",
+      "icon_png_path": "icons/purple.png",
+      "pin": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "apps": [
+        {
+          "title": "PIN-protected Test",
+          "id": "1302413759",
+          "support_hdr": false,
+          "icon_png_path": "icons/orange.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do echo 'pin test'; sleep 10; done\""
+          }
+        },
+        {
+          "title": "Remote Cover",
+          "id": "404322166",
+          "support_hdr": false,
+          "icon_png_path": "https://raw.githubusercontent.com/games-on-whales/wolf/stable/docs/images/test_ball_icon.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do echo 'remote cover'; sleep 10; done\""
+          }
+        }
+      ]
+    },
+    {
+      "name": "Empty",
+      "id": "empty",
+      "icon_png_path": "",
+      "apps": []
+    },
+    {
+      "name": "Stress",
+      "id": "stress",
+      "icon_png_path": "icons/green.png",
+      "apps": [
+        {
+          "title": "Arcade 01",
+          "id": "2038674282",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 02",
+          "id": "2038674283",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 03",
+          "id": "2038674284",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 04",
+          "id": "2038674285",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 05",
+          "id": "2038674286",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 06",
+          "id": "2038674287",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 07",
+          "id": "2038674288",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 08",
+          "id": "2038674289",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 09",
+          "id": "2038674290",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 10",
+          "id": "2038674314",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 11",
+          "id": "2038674315",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 12",
+          "id": "2038674316",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 13",
+          "id": "2038674317",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 14",
+          "id": "2038674318",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 15",
+          "id": "2038674319",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 16",
+          "id": "2038674320",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 17",
+          "id": "2038674321",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "Arcade 18",
+          "id": "2038674322",
+          "support_hdr": false,
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "A Very Long Game Title That Must Truncate Cleanly At Television Distance",
+          "id": "240836884",
+          "support_hdr": false,
+          "icon_png_path": "icons/blue.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        },
+        {
+          "title": "宇宙 Adventure 🎮",
+          "id": "1055583305",
+          "support_hdr": false,
+          "icon_png_path": "icons/green.png",
+          "h264_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\n !\nx264enc pass=qual tune=zerolatency speed-preset=superfast b-adapt=false bframes=0 ref=1\nsliced-threads=true threads={slices_per_frame} option-string=\"slices={slices_per_frame}:keyint=infinite:open-gop=0\"\nb-adapt=false bitrate={bitrate} aud=false !\nvideo/x-h264, profile=high, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "hevc_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nx265enc tune=zerolatency speed-preset=superfast bitrate={bitrate}\noption-string=\"info=0:keyint=-1:qp=28:repeat-headers=1:slices={slices_per_frame}:aud=0:annexb=1:log-level=3:open-gop=0:bframes=0:intra-refresh=0\" !\nvideo/x-h265, profile=main, stream-format=byte-stream !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "av1_gst_pipeline": "interpipesrc name=interpipesrc_{}_video listen-to={session_id}_video is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=1 leaky-type=downstream !\nvideoconvertscale !\nvideorate !\nvideo/x-raw, width={width}, height={height}, framerate={fps}/1, format=I420,\nchroma-site={color_range}, colorimetry={color_space} !\nav1enc usage-profile=realtime end-usage=vbr target-bitrate={bitrate} !\nav1parse !\nvideo/x-av1, stream-format=obu-stream, alignment=frame, profile=main !\nqueue ! rtpmoonlightpay_video name=moonlight_pay payload_size={payload_size} fec_percentage={fec_percentage} min_required_fec_packets={min_required_fec_packets} !\nappsink sync=false max-buffers=1 drop=true name=wolf_udp_sink\n",
+          "render_node": "/dev/dri/renderD128",
+          "opus_gst_pipeline": "interpipesrc name=interpipesrc_{}_audio listen-to={session_id}_audio is-live=true stream-sync=restart-ts max-bytes=0 max-buffers=3 block=false !\nqueue max-size-buffers=3 leaky=downstream ! audiorate ! audioconvert !\nopusenc bitrate={bitrate} bitrate-type=cbr frame-size={packet_duration} bandwidth=fullband audio-type=restricted-lowdelay max-payload-size=1400 !\nqueue ! rtpmoonlightpay_audio name=moonlight_pay packet_duration={packet_duration} encrypt={encrypt} aes_key=\"{aes_key}\" aes_iv=\"{aes_iv}\" !\nappsink name=wolf_udp_sink",
+          "start_virtual_compositor": true,
+          "start_audio_server": true,
+          "runner": {
+            "type": "process",
+            "run_cmd": "sh -c \"while :; do sleep 10; done\""
+          }
+        }
+      ]
+    }
+  ]
+}

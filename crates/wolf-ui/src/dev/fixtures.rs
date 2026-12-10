@@ -1,9 +1,11 @@
 //! Fixture data for scenes and tests (no network).
 //!
-//! `fixtures/profiles.json` is a captured `GET /api/v1/profiles` response from the dev Wolf API,
-//! deserialized through the generated `wolf_api::types`, so the fixtures exercise the real
-//! response shapes rather than hand-written ones. Lobbies, sessions and pairing requests are
-//! synthesized on top because the capture had no active stream.
+//! The dev Wolf (`dev/wolf/` at the repository root) is the one source of truth: its
+//! `profiles.json` is the `GET /api/v1/profiles` response for `dev/wolf/config.toml`
+//! (`mise run update-fixtures` recaptures it), deserialized through the generated
+//! `wolf_api::types`, so the fixtures exercise the real response shapes rather than hand-written
+//! ones, and its `icons/` are the images. Lobbies, sessions and pairing requests are synthesized
+//! on top because the capture has no active stream.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +21,10 @@ use crate::domain::profiles::{ProfilesData, multi_user_lobbies};
 use crate::domain::settings::WolfUiImageState;
 use crate::state::State;
 
-pub const PROFILES_JSON: &str = include_str!("../../fixtures/profiles.json");
+pub const PROFILES_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../dev/wolf/profiles.json"
+));
 
 /// Profile protected by a PIN (`[1, 2, 3, 4]` in the dev Wolf config).
 pub const PIN_PROFILE_ID: &str = "bob";
@@ -250,13 +255,14 @@ pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<Ap
     )
 }
 
-/// `fixtures/images/` (checked into this crate; the dev Wolf API's seeded icons plus one remote
-/// cover). Compiled-in path, so it also works from tests and any working directory.
+/// `dev/wolf/icons/`: the icons the dev Wolf is seeded with, plus a copy of the remote
+/// `test_ball_icon.png` its config links to. Compiled-in path, so it also works from tests and any
+/// working directory.
 pub fn image_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/images")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/wolf/icons")
 }
 
-/// The fixture image drawn for an icon path: `fixtures/images/<file name of the path>`.
+/// The fixture image drawn for an icon path: `dev/wolf/icons/<file name of the path>`.
 pub fn image_file(path: &str) -> Option<PathBuf> {
     let file = image_dir().join(crate::images::icon_file_name(path)?);
     file.is_file().then_some(file)

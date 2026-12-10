@@ -16,10 +16,7 @@ chmod 700 "${state_dir}" "${state_dir}/cfg" "${state_dir}/icons"
 
 if [[ ! -e "${state_dir}/cfg/config.toml" ]]; then
   cp "${repo_root}/dev/wolf/config.toml" "${state_dir}/cfg/config.toml"
-  for source in "${repo_root}"/dev/wolf/icons/*.png.b64; do
-    destination="${state_dir}/icons/$(basename "${source%.b64}")"
-    base64 --decode "${source}" > "${destination}"
-  done
+  cp "${repo_root}"/dev/wolf/icons/*.png "${state_dir}/icons/"
   echo "Seeded Wolf state in dev/.state."
 fi
 

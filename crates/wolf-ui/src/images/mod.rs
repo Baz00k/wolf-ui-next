@@ -28,7 +28,7 @@
 //!   entry is replaced. Gone (404 for a local icon path): the entry is dropped and the monogram
 //!   shows. A 404 for a URL keeps the cached copy, because Wolf answers 404 when it is offline.
 //! - Headless dev runs (`--scene`, tests) have no API: `ImagesState::fixtures` reads
-//!   `fixtures/images/<file name of path>` instead, and waits for the decode so a snapshot is
+//!   `dev/wolf/icons/<file name of path>` instead, and waits for the decode so a snapshot is
 //!   deterministic. Release builds have no fixture mode.
 //! - A missing icon, an API error, a corrupt payload, or an empty path renders the fallback: a
 //!   monogram tile in the element's size, never a blank hole.
@@ -106,7 +106,7 @@ enum Entry {
 /// Everything the images feature owns. Add one field (`State::images`).
 #[derive(Default)]
 pub struct ImagesState {
-    /// Read icons from `fixtures/images/` instead of the Wolf API (headless scenes and tests).
+    /// Read icons from `dev/wolf/icons/` instead of the Wolf API (headless scenes and tests).
     /// `setup` turns this on for `rune::is_headless()` runs; a scene may set it earlier.
     #[cfg(any(test, feature = "dev-scenes"))]
     pub fixtures: bool,

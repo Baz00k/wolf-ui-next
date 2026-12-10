@@ -159,6 +159,6 @@ pub fn view(s: &State) -> El {
                 .gap(24.0)
                 .child(text(footer).font(type_::MONO_CAPTION).color(dim))
                 .child(el().grow(1.0))
-                .child(text("fixtures/images/ · headless snapshots at 2×").font(type_::MONO_CAPTION).color(dim.alpha(0.7))),
+                .child(text("dev/wolf/icons/ · headless snapshots at 2×").font(type_::MONO_CAPTION).color(dim.alpha(0.7))),
         )
 }
