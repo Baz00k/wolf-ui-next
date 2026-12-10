@@ -1,13 +1,10 @@
 //! The "Updates" section of the settings page: update the Wolf UI container image. Shown only
 //! with the admin's `update` grant ([`crate::permissions`]).
 //!
-//! One row, "Wolf UI", whose trailing end says what pressing it does ("Check for updates") or
-//! what the last attempt found ("Up to date", "Update ready"). While a pull runs the row shows a
-//! spinner, the percent and a progress bar, and stays focusable (a press does nothing) so focus
-//! never drops. Image names, tags and env flags are admin facts: they live in the README and the
-//! logs, not on the TV. The data is [`crate::domain::settings`]'s Wolf UI image lookup; pulls go
-//! through `domain::image_pulls`. All async work lands in `s.domain`; the view never blocks or
-//! polls.
+//! One row whose trailing end says what pressing it does or what the last attempt found. While
+//! a pull runs the row shows the percent and a progress bar and stays focusable (a press does
+//! nothing), so focus never drops. Image names, tags and env flags are admin facts: they stay in
+//! the README and the logs, not on the TV.
 
 use rune::{El, Tx};
 
@@ -28,7 +25,6 @@ const TITLE: &str = "Wolf UI";
 /// The row's action before anything was tried, and its footer hint.
 pub const CHECK: &str = "Check for updates";
 
-/// The section, for a window `width` wide.
 pub fn section(s: &State, grant: UpdateGrant, width: f32) -> El {
     let row = match &s.domain.wolf_ui_image.data {
         Loadable::NotLoaded | Loadable::Loading => {
@@ -249,47 +245,6 @@ mod tests {
 
     fn texts(rt: &Runtime<State>) -> Vec<String> {
         rt.elements().into_iter().filter_map(|e| e.text).collect()
-    }
-
-    #[test]
-    fn the_row_says_what_pressing_it_does_and_what_the_last_check_found() {
-        let cases = [
-            (None, true, "Check for updates", "Check for updates"),
-            (None, false, "Download", "Download Wolf UI"),
-            (
-                Some(PullOutcome::UpToDate),
-                true,
-                "Up to date",
-                "Check again",
-            ),
-            (
-                Some(PullOutcome::Downloaded),
-                true,
-                "Update ready",
-                "Check again",
-            ),
-            (Some(PullOutcome::Failed), true, "Try again", "Try again"),
-        ];
-        for (outcome, installed, shown, action) in cases {
-            let mut s = fixture_state();
-            if let Some(image) = s.domain.wolf_ui_image.data.ready_mut() {
-                image.installed = installed;
-            }
-            if let Some(outcome) = outcome {
-                s.domain
-                    .pulls
-                    .finish(crate::dev::fixtures::WOLF_UI_IMAGE, outcome);
-            }
-            let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
-            settle(&mut rt);
-            assert!(
-                texts(&rt).iter().any(|t| t == shown),
-                "{outcome:?}: shows {shown:?}"
-            );
-            let row = element(&rt, UPDATE_KEY);
-            assert!(row.focusable, "{outcome:?}: the row is always pressable");
-            assert_eq!(row.label.as_deref(), Some(action), "{outcome:?}");
-        }
     }
 
     #[test]

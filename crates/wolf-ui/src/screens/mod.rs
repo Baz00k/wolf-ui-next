@@ -116,12 +116,9 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
     // arrow from those rects: the gamepad can deliver the next direction before the new screen
     // has laid out (faster than the shell's first-layout hook places its entry focus).
     crate::focus::invalidate_snapshot(s);
-    // Starting a screen runs its domain loads.
     match &s.screen {
         Screen::ProfileApps { profile_id } => {
             let profile_id = profile_id.clone();
-            // Every visit starts the library fresh: sort, focus and scroll do not carry over
-            // from the previous visit.
             apps::prepare_entry(s);
             crate::domain::load_apps(s, &profile_id);
         }
