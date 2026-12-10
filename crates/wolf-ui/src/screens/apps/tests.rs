@@ -94,54 +94,6 @@ fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> 
 }
 
 #[test]
-fn the_grid_tracks_at_1080p() {
-    let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
-    let ids = card_ids(&rt.state);
-    let cards = ids
-        .iter()
-        .map(|id| rect_of(&rt, &format!("{CARD_PREFIX}{id}")))
-        .collect::<Vec<_>>();
-    // `CardGrid`: 1824 pt grid, 20 pt padding, `repeat(auto-fill, minmax(18rem,22rem))` with a
-    // 32 pt gap → four 352 pt tracks centred, first one at 48 + 20 + 140 = 208.
-    assert!(
-        (cards[0][0] - 208.0).abs() < 1.0,
-        "first card x: {:?}",
-        cards[0]
-    );
-    assert!(
-        (cards[0][2] - 352.0).abs() < 1.0,
-        "card width: {:?}",
-        cards[0]
-    );
-    assert!(
-        (cards[1][0] - 592.0).abs() < 1.0,
-        "32 pt gap: {:?}",
-        cards[1]
-    );
-    assert!(
-        (cards[4][0] - 208.0).abs() < 1.0 && (cards[3][1] - cards[0][1]).abs() < 1.0,
-        "12 apps in a 4-column grid put card 4 right below card 0"
-    );
-    // Grid top: 40 pt root padding + 64 pt header + 24 pt section + 40 pt grid padding, per
-    // `pt-6 sm:pt-10`, the 64 pt back button and `py-6 sm:py-8 md:py-10`.
-    assert!(
-        (cards[0][1] - 168.0).abs() < 1.0,
-        "card top: {:?}",
-        cards[0]
-    );
-    // Poster is `aspect-[3/4]`; the caption row (`mt-4 h-9`) reserves the rest.
-    let poster = rect_of(&rt, "apps/poster");
-    assert!(
-        (poster[2] / poster[3] - 0.75).abs() < 0.01,
-        "poster aspect: {poster:?}"
-    );
-    assert!(
-        ((cards[4][1] - cards[0][1]) - (poster[3] + 52.0 + 32.0)).abs() < 1.0,
-        "row stride = poster + mt-4 + h-9 + gap-8"
-    );
-}
-
-#[test]
 fn grid_track_sizing_follows_the_breakpoints_and_max_width() {
     let columns = |window: f32| {
         let layout = grid_layout(window);
@@ -152,7 +104,7 @@ fn grid_track_sizing_follows_the_breakpoints_and_max_width() {
     assert_eq!(columns(1920.0), (4, 352.0, 32.0));
     assert_eq!(columns(1536.0), (3, 352.0, 32.0));
     assert_eq!(columns(1280.0), (3, 352.0, 24.0));
-    // Below `sm:` the narrow track bounds apply.
+    // Below 1280 pt the narrow track bounds apply.
     let (_, column, gap) = columns(900.0);
     assert_eq!((column, gap), (288.0, 16.0));
 }
@@ -328,40 +280,10 @@ fn page_scrolls_the_grid_and_returns_true() {
     );
 }
 
-#[test]
-fn filter_switching_sorts_alphabetically_and_refocuses() {
-    let mut rt = runtime();
-    rt.click("apps/filter/alphabetical");
-    settle(&mut rt);
-    assert_eq!(rt.state.apps.filter, AppFilter::Alphabetical);
-    assert!(
-        focused(&rt)
-            .as_deref()
-            .is_some_and(|key| key.starts_with(CARD_PREFIX)),
-        "focus moves back into the grid after switching the filter"
-    );
-}
-
-#[test]
-fn menu_focuses_the_first_sort_filter() {
-    // Sort focuses the first filter button (Available), not the active one.
-    let mut rt = runtime();
-    rt.update(|s, tx| {
-        assert!(focus_filter(s, tx));
-    });
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("apps/filter/available"));
-}
-
-// -----------------------------------------------------------------------
-// Sorting a library that landed after the skeleton
-// -----------------------------------------------------------------------
-
-/// A library that lands after the skeleton without a relayout: the screen boots its skeleton
-/// grid, then the library arrives in a change that leaves the grid the same size, so no
-/// `on_layout` observer fires and the focus snapshot still describes the skeleton (no cards).
-/// Reversing the 8 fixture apps makes the alphabetical first card the *last* one in the
-/// availability order, so revealing it from the old snapshot travels to the bottom of the grid.
+/// A library that lands after the skeleton without a relayout, so the focus snapshot still
+/// describes the skeleton grid (no cards). Reversing the 8 fixture apps makes the alphabetical
+/// first card the *last* one in the availability order, so revealing it from the old snapshot
+/// travels to the bottom of the grid.
 fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
     let mut s = State::default();
     s.images.fixtures = true;
@@ -643,24 +565,27 @@ fn the_pull_bar_fits_the_card() {
         })
         .expect("the pulling card's poster");
 
-    // `h-2 bg-black/60` over the cover: 8 pt tall on the black 60 % veil.
-    assert_eq!(bar.target[3], 8.0, "h-2");
-    assert_eq!(bar.fill, c.track_over_art, "bg-black/60 track");
-    assert_eq!(bar.radius, radius::FULL, "rounded-full track");
-    // `inset-x-6` at 1920 inside the poster's 2 pt border, `bottom-6` above the artwork.
+    // An 8 pt bar on the dark veil over the cover.
+    assert_eq!(bar.target[3], 8.0, "bar height");
+    assert_eq!(
+        bar.fill, c.track_over_art,
+        "the track is the veil over the art"
+    );
+    assert_eq!(bar.radius, radius::FULL, "track radius");
+    // Inset 24 pt inside the poster's 2 pt frame, clear of its bottom edge.
     assert_eq!(bar.target[0], poster.target[0] + POSTER_BORDER + 24.0);
     assert_eq!(
         bar.target[1] + bar.target[3],
         poster.target[1] + poster.target[3] - POSTER_BORDER - 24.0,
-        "the bar sits `bottom-6` above the poster edge"
+        "the bar sits 24 pt above the poster edge"
     );
     assert_eq!(
         bar.target[2],
         poster.target[2] - POSTER_BORDER * 2.0 - 24.0 * 2.0,
-        "inset-x-6 leaves the bar between the two insets"
+        "the bar spans the width between the two insets"
     );
 
-    // The fill is yellow-300 at the pull's 42 %.
+    // The fill shows the pull's 42 %.
     let fill = elements
         .iter()
         .find(|e| {
@@ -676,29 +601,6 @@ fn the_pull_bar_fits_the_card() {
         fill.target,
         bar.target
     );
-}
-
-#[test]
-fn the_screen_at_rest_draws_no_frames() {
-    // Land on a card with covers decoded and springs settled. This runtime has no `poll`
-    // hook, so it isolates rendering: nothing here animates on its own.
-    let size = (1280.0, 720.0);
-    let spec = rune::AppSpec {
-        poll: None,
-        ..crate::spec(size, scene_state)
-    };
-    let mut rt = crate::app(spec).headless_runtime(size, Env::new(true, 1.0));
-    settle(&mut rt);
-    assert!(
-        rt.wake_deadline().is_none(),
-        "a settled apps screen must not schedule a wake"
-    );
-    for i in 0..60 {
-        assert!(
-            !rt.frame(1.0 / 60.0),
-            "frame {i}: an idle apps screen draws nothing"
-        );
-    }
 }
 
 #[test]

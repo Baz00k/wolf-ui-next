@@ -1,28 +1,14 @@
-//! Profile apps library: the card grid a Moonlight session lands on.
+//! Profile apps library: the poster grid a Moonlight session lands on.
 //!
-//! # The shell contract
-//!
-//! The shell header is the page's only top bar: Back, "Applications", the Available / A-Z
-//! filter and the End session control. The body below it has no heading of its own: this module
-//! contributes the filter ([`filter_control`]), and [`view`] draws only the grid and its
-//! loading / error / empty states. That keeps "Applications" on screen once and gives the grid
+//! The shell header is the page's only top bar (Back, "Applications", the Available / A-Z filter,
+//! End session). This module contributes the filter ([`filter_control`]); [`view`] draws only the
+//! grid and its loading / error / empty states, so "Applications" appears once and the grid gets
 //! the whole body height.
 //!
-//! The body renders:
-//!
-//! - the loading skeleton grid, the error alert with Retry, the empty-library alert,
-//! - the responsive poster grid (`images::cover` + title + status badges + pull progress),
-//! - focusable cards keyed `apps/card/<app_id>` that open `Dialog::AppActions` on press.
-//!
-//! Sizing: the column is bounded, the grid lives in one vertical scroll viewport with
-//! `scroll_margin`, and every flex column between the bounded root and the viewport has
-//! `min_h(0.0)` so focus reveal (Rune's `scroll_into_view` on the nearest viewport) actually
-//! scrolls instead of growing the page.
-//!
-//! Card view models are cached per profile / filter / domain revision, so moving focus around a
-//! loaded library never rebuilds or clones the app list.
-//!
-//! Nothing here polls or redraws while idle: all animation is Rune motion on state changes.
+//! Cards are keyed `apps/card/<app_id>` and open the app-actions dialog on press. Every flex
+//! column between the bounded root and the scroll viewport gets `min_h(0.0)`, or Rune's focus
+//! reveal grows the page instead of scrolling it. Card view models are cached per profile, filter
+//! and domain revision, so moving focus never rebuilds the app list.
 
 use std::cell::{Ref, RefCell};
 use std::time::Duration;
@@ -43,32 +29,32 @@ use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressT
 /// Caps a row so the grid stays centered on ultra-wide screens.
 const APP_GRID_COLUMNS: usize = 6;
 const LOADING_CARD_COUNT: usize = 8;
-/// Poster aspect (`aspect-[3/4]`): width / height.
+/// Poster aspect: width / height.
 const CARD_ASPECT: f32 = 0.75;
-/// Caption row height (`sm:h-9`).
+/// Caption row height, in pt.
 const CAPTION_HEIGHT: f32 = 36.0;
 /// The one scroll viewport on the screen. `page()` targets it by key.
 pub const SCROLL_KEY: &str = "apps/scroll";
 /// Card key prefix. Cards are `apps/card/<app_id>`.
 const CARD_PREFIX: &str = "apps/card/";
-/// The grid's max width: `22rem * 6 + 2rem * 5` at the 16 pt rem. The cap is what makes the grid
-/// five 352 pt tracks wide at most (the padding leaves less than six).
+/// The grid's max width: six 352 pt tracks and five 32 pt gaps. The cap is what makes the grid
+/// five tracks wide at most (the padding leaves less than six).
 const GRID_MAX_WIDTH: f32 = 352.0 * 6.0 + 32.0 * 5.0;
-/// `sm:inset-x-6 sm:top-6` for the runner/badges row and `sm:bottom-6` for the pull bar.
+/// Inset of the runner/badges row and the pull bar from the poster frame, above `sm`.
 const POSTER_INSET: f32 = 24.0;
-/// Below `sm:` the same insets are `inset-x-4` / `top-4` / `bottom-4`.
+/// The same inset below `sm`.
 const POSTER_INSET_BASE: f32 = 16.0;
-/// Every poster draws this 2 pt frame (`border-2 border-border/70`).
+/// The poster's frame width, in pt.
 const POSTER_BORDER: f32 = 2.0;
-/// The poster's status and pull pills: `px-3 py-1.5`.
+/// Padding (x, y) of the poster's status and pull pills, in pt.
 const STATUS_BADGE: (f32, f32) = (space::S3, space::S1_5);
 
 /// Refetch interval while the player can see the library. Lobbies arrive live on the event
 /// stream; this catches what Wolf sends no event for (images pulled or removed elsewhere, apps
 /// added) and lets an "Apps unavailable" error recover on its own.
 pub const ACTIVE_POLL_DELAY: Duration = Duration::from_secs(15);
-/// Runtime-local key of the one apps refresh timer. Rune's toast timer is unkeyed, so any key
-/// is free; a constant keeps it replaceable across frames without allocating.
+/// Wake key of the one apps refresh timer. Any key is free (Rune's toast timer is unkeyed); a
+/// constant keeps the timer replaceable across frames without allocating.
 const POLL_WAKE: WakeKey = WakeKey::new(0x4150_5053); // "APPS"
 /// Frame-clock tolerance for "the deadline has arrived".
 const DUE_EPSILON: f64 = 1e-6;
@@ -101,8 +87,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     let c = palette();
     let window_width = cx.window_size().0;
     let layout = grid_layout(window_width);
-    // `px-6 pt-6 sm:px-12 sm:pt-10`, then `section pt-4 sm:pt-6`. The shell already reserves
-    // the header height above this body.
+    // Top padding; the shell already reserves the header height above this body.
     let pad_top = if window_width >= 1280.0 {
         space::S6
     } else {
@@ -111,7 +96,7 @@ pub fn view(s: &State, profile_id: &str, cx: &mut Cx<State>) -> El {
     // Guard against a layout report arriving after this route has been left. Rune queues the
     // report for the node that laid out; a screen switch can commit first.
     let layout_profile = profile_id.to_owned();
-    // The scroll viewport's padding (`scroll-py-6 sm:scroll-py-8 md:scroll-py-10`).
+    // Viewport scroll padding, so focus reveal leaves a margin.
     let scroll_margin = if window_width >= 1536.0 {
         space::S10
     } else if window_width >= 1280.0 {
@@ -164,7 +149,6 @@ pub fn on_apps_loaded(
     changed: bool,
 ) -> bool {
     if !changed {
-        // An identical library: no focus work, no rebuild.
         return false;
     }
     if first {
@@ -172,7 +156,6 @@ pub fn on_apps_loaded(
         // focus when the load lands.
         focus_after_load(s, tx, profile_id);
     } else {
-        // A focused card can vanish in a refresh; focus moves to the first card.
         focus_after_refresh(s, tx, profile_id);
     }
     true
@@ -190,23 +173,18 @@ pub fn prepare_entry(s: &mut State) {
 
 /// The apps screen's timed refresh, chained into the app's one `poll` hook (`state::poll`).
 ///
-/// Every 15 s while the player can see the library, and never while they can't: the apps screen
-/// is where Wolf UI sits for the whole game once the player launches one, so a background
-/// refresh would wake every idle session for nothing. "Can't see" is either signal:
+/// Runs every 15 s only while the player can see the library: launching a game makes Wolf stream
+/// a lobby and leaves Wolf UI's window running unseen
+/// ([`crate::domain::DomainState::in_lobby`], from the event stream), and a hidden or covered
+/// window ([`Tx::window_visible`]) counts too. A refresh there would wake every idle session for
+/// nothing.
 ///
-/// - this session joined a lobby ([`crate::domain::DomainState::in_lobby`], from Wolf's event
-///   stream). That is what launching a game does: Wolf streams the lobby instead and leaves Wolf
-///   UI's window running unseen, without telling the window.
-/// - the window is hidden or covered ([`Tx::window_visible`]).
+/// Coming back past the deadline (Rune polls once on a visibility change; the event stream asks
+/// for a poll) refreshes once, right away; before it, the timer just resumes. The timer only
+/// exists while [`Screen::ProfileApps`] shows: leaving drops the deadline and cancels the wake.
 ///
-/// Coming back (Rune polls once on a visibility change; the event stream asks for a poll) past
-/// the deadline refreshes once, right away; before it, the timer simply resumes. The timer only
-/// exists while [`Screen::ProfileApps`] is showing: leaving takes the deadline down and cancels
-/// the keyed wake.
-///
-/// Returns whether state changed. It never returns true for a quiet library: the refresh lands
-/// through [`crate::domain::apps::store_apps_result`], which drops identical data before it can
-/// bump `apps_revision`.
+/// Returns whether state changed; a quiet library never does, because identical data is dropped
+/// before it can bump `apps_revision` ([`crate::domain::apps::store_apps_result`]).
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let profile_id = match &s.screen {
         Screen::ProfileApps { profile_id } => profile_id.clone(),
@@ -271,10 +249,6 @@ pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-// ---------------------------------------------------------------------------
-// Layout pieces
-// ---------------------------------------------------------------------------
-
 /// The Available / A-Z segment. It lives in the shell header, so the shell calls this; the
 /// screen body stays a pure grid.
 pub fn filter_control(s: &State) -> El {
@@ -308,7 +282,6 @@ fn filter_button(s: &State, item: AppFilter) -> El {
         .size(ButtonSize::Sm)
         .on_press_tx(move |s: &mut State, tx: &mut Tx| {
             s.apps.filter = item;
-            // Changing the filter focuses the first app of the new order.
             let profile = match &s.screen {
                 Screen::ProfileApps { profile_id } => Some(profile_id.clone()),
                 _ => None,
@@ -327,7 +300,7 @@ fn filter_button(s: &State, item: AppFilter) -> El {
                     crate::focus::request_after_reorder(s, tx, first);
                 }
             }
-            // Changing the filter also brings the first row back into view.
+            // The new order starts at the top, not where the old one was scrolled to.
             tx.scroll_to_instant(SCROLL_KEY, 0.0, 0.0);
         })
 }
@@ -341,47 +314,41 @@ fn grid_body(s: &State, profile_id: &str, cards: &[AppCardData], layout: GridLay
     viewport(grid(card_els, layout), layout)
 }
 
-/// The grid layout at one window width, in the app's 16 pt rem.
+/// The grid layout at one window width, in pt.
 #[derive(Clone, Copy)]
 struct GridLayout {
-    /// One track: `minmax(18rem, 22rem)` (or `minmax(min(100%,14rem),18rem)` below `sm:`).
+    /// One track's width.
     column: f32,
-    /// `gap-4 sm:gap-6 md:gap-8`.
     gap: f32,
-    /// The screen's `px-6 sm:px-12`.
+    /// The screen's horizontal padding.
     gutter: f32,
-    /// `inset-x-4 top-4 sm:inset-x-6 sm:top-6` for the runner/badges row and the pull bar.
+    /// The runner/badges row's and pull bar's inset from the poster frame.
     inset: f32,
-    /// The grid's own `p-2 sm:p-4 md:p-5`.
+    /// The grid's own padding.
     pad: f32,
-    /// The grid's `py-6 sm:py-8 md:py-10`.
+    /// The grid's vertical padding.
     py: f32,
-    /// `min(100%, 22rem * 6 + 2rem * 5)`, the grid's border box.
+    /// The grid's border-box width, capped at [`GRID_MAX_WIDTH`].
     width: f32,
-    /// How many tracks `auto-fill` creates: 4 at 1920, 5 at 2560.
+    /// How many tracks `auto-fill` creates at this width: 4 at 1920, 5 at 2560.
     columns: usize,
-    /// The whole track row: `columns * column + (columns - 1) * gap`. `auto-fill` keeps empty
-    /// tracks, so a short last row is left-aligned with this block rather than centred.
+    /// The whole track row: `columns * column + (columns - 1) * gap`. Empty `auto-fill` tracks
+    /// are kept, so a short last row stays left-aligned with this block rather than centred.
     tracks_width: f32,
 }
 
 /// Grid track sizing.
 ///
-/// The breakpoints are `sm: 80rem` (1280), `md: 96rem` (1536); every size is a plain rem value,
-/// so the grid does NOT follow the app-wide couch scale. `auto-fill` counts tracks at the track's
-/// *max* size (`22rem`), then every track takes its max and the leftover is centred by
-/// `justify-center` — that is why a 1920 pt window shows four 352 pt cards with a 208 pt margin,
-/// while 2560 pt shows five.
+/// The breakpoints are 1280 and 1536 pt, and every size is a plain 16 pt rem rather than the
+/// app-wide couch scale. `auto-fill` counts tracks at the track's max (352 pt), so a 1920 pt
+/// window shows four cards and a 2560 pt one shows five, with the leftover centred.
 fn grid_layout(window: f32) -> GridLayout {
     let grid = CardGrid::at(window);
     let (gutter, py) = if bp::md(window) {
-        // md: px-12, py-10.
         (space::S12, space::S10)
     } else if bp::sm(window) {
-        // sm: px-12, py-8.
         (space::S12, space::S8)
     } else {
-        // base: px-6, py-6.
         (space::S6, space::S6)
     };
     let width = (window - 2.0 * gutter).clamp(0.0, GRID_MAX_WIDTH);
@@ -414,24 +381,23 @@ fn cell(index: usize, column: f32, card: El) -> El {
         .child(card)
 }
 
-/// A centred block of `auto-fill` tracks.
+/// A centred block of tracks.
 ///
-/// `auto-fill` keeps empty tracks, so a short last row starts at the grid's first track, not at
-/// the centre of the row. Building explicit rows and centring the whole track block keeps both
-/// cases identical to CSS (`22rem * n + 2rem * (n-1)`, centred).
+/// `auto-fill` keeps empty tracks, so a short last row would start at the grid's first track
+/// rather than follow the centred block. Building explicit rows and centring the block keeps a
+/// short row aligned with a full one.
 fn grid(cells: Vec<El>, layout: GridLayout) -> El {
     let mut grid = col()
         .key("apps/grid")
         .w((layout.tracks_width + layout.pad * 2.0).min(layout.width))
         .self_center()
         .gap(layout.gap)
-        // The grid padding, then the content `py-6 sm:py-8 md:py-10`.
+        // The grid padding, then the content's vertical padding.
         .padding(layout.pad)
         .py(layout.py)
-        // Loading skeletons and loaded cards can share the screen root's rect, so the root's
-        // observer does not fire when the library lands. This grid does change size (rows of
-        // real cards vs placeholder rows): refresh the focus snapshot here so the card that took
-        // focus also has its label/rect available to the footer and the next arrow.
+        // The screen root's rect doesn't change when skeletons become cards, so its observer
+        // doesn't fire. This grid does change size, so refresh the focus snapshot here, or the
+        // card that took focus has no rect for the footer and the next arrow.
         .on_layout_tx(crate::focus::refresh_on_layout);
     for row_cells in cells.chunks(layout.columns) {
         grid = grid.child(
@@ -453,8 +419,7 @@ fn viewport(grid: El, layout: GridLayout) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        // The scroll padding `scroll-py-6 sm:scroll-py-8 md:scroll-py-10` (same ramp as the
-        // grid's `py`).
+        // Keep focus reveal clear of the viewport edge, matching the grid's vertical padding.
         .scroll_margin(layout.py)
         .child(grid)
 }
@@ -467,10 +432,8 @@ fn loading_body(layout: GridLayout) -> El {
 }
 
 /// The skeleton card: the real poster's aspect box and caption reservation, pulsed as one
-/// surface. Its border and card fill are `border border-border bg-card/60`; inside, the
-/// full-bleed art is `bg-muted`, the same colour as the badge/icon skeletons layered on top, so
-/// they stay invisible. Keeping the outer box identical to [`app_poster`] + [`caption`] is what
-/// stops the grid from jumping when the real cards arrive.
+/// surface. Its box must match [`app_poster`] + [`caption`] exactly, or the grid jumps when the
+/// real cards arrive.
 fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
     let c = palette();
     let width = layout.column;
@@ -484,7 +447,6 @@ fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
                 .aspect_ratio(CARD_ASPECT)
                 .radius(radius::XL)
                 .border(1.0, c.border)
-                // `bg-card/60`; the pulse itself comes from the outer pulse wrapper.
                 .fill(c.card.alpha(0.6))
                 .child(
                     el().key(format!("apps/skeleton/{index}/art"))
@@ -494,7 +456,7 @@ fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
                         .fill(c.muted),
                 ),
         ))
-        // Reserve the caption row (`mt-4 h-8 sm:h-9`) so loaded cards don't shift.
+        // Reserve the caption row so loaded cards don't shift.
         .child(el().mt(space::S4).h(CAPTION_HEIGHT))
 }
 
@@ -535,10 +497,6 @@ fn centered(alert: El) -> El {
         .padding(space::S6)
         .child(alert)
 }
-
-// ---------------------------------------------------------------------------
-// One app card
-// ---------------------------------------------------------------------------
 
 pub(crate) fn card_key(card: &AppCardData) -> String {
     format!("{CARD_PREFIX}{}", card.id)
@@ -611,7 +569,7 @@ fn app_card(s: &State, profile_id: &str, card: &AppCardData, layout: GridLayout)
     let lift = crate::focus::focus_lift(s, &key);
     let ring_key = key.clone();
     // The ring belongs to the poster, not to the trigger + caption: the poster draws it for this
-    // key so the caption stays outside the outline. The card's action label is "Actions".
+    // key so the caption stays outside the outline.
     ui::interactive::interactive(
         ui::interactive::Control::new(
             key,
@@ -641,7 +599,7 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     let c = palette();
     let width = layout.column;
     let height = width / CARD_ASPECT;
-    // CSS `border-box`: the 2 pt frame eats into the aspect box, the artwork fills what is left.
+    // The frame eats into the aspect box; the artwork fills what is left.
     let art = (width - POSTER_BORDER * 2.0, height - POSTER_BORDER * 2.0);
     let unavailable = card.status.kind == AppStatusKind::MissingImage;
     let playing = card.status.kind == AppStatusKind::Playing;
@@ -649,14 +607,11 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     let artwork = match card.source.icon_png_path.as_deref() {
         Some(path) if !path.trim().is_empty() => {
             if unavailable {
-                // `grayscale brightness-40` on the missing image.
                 crate::images::cover_unavailable(s, Some(path), art, &card.title)
             } else {
                 crate::images::cover(s, Some(path), art, &card.title)
             }
         }
-        // The fallback glyph plus the title, centred inside the card (`title` wraps under the
-        // icon).
         _ => fallback_art(card, focused, art),
     }
     .absolute(0.0, 0.0);
@@ -666,7 +621,6 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         Some((kind, s.domain.pulls.progress(image)))
     });
 
-    // Badges, top right (`absolute inset-x-4 top-4 … sm:inset-x-6 sm:top-6`).
     let mut badges = col().items_end().gap(space::S2);
     if card.supports_hdr {
         badges = badges.child(badge(
@@ -700,8 +654,8 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         ));
     }
 
-    // Absolute children measure from the border box, while CSS positions them from the padding
-    // box: `inset-x-6 top-6` is 24 pt inside the 2 pt border.
+    // Rune measures absolute children from the border box; the poster insets are measured from
+    // inside the frame.
     let inset = POSTER_BORDER + layout.inset;
     let show_runner = card.runner != "Docker";
     let top = row()
@@ -726,18 +680,15 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .w_full()
         .aspect_ratio(CARD_ASPECT)
         .radius(radius::XL)
-        // `border-border/70`: the token's 15 % white at 70 % opacity (not 70 % white).
+        // 70 % of the border token's own alpha, not 70 % white.
         .border(POSTER_BORDER, c.border.alpha(c.border.a * 0.7))
         .fill(c.card)
-        // `group-focus-visible:outline-3 outline-offset-4 outline-foreground` on the card.
         .focus_ring_for(key, 3.0, 4.0, c.ring)
         .focus_ring_radius(radius::XL + 4.0 + 3.0)
-        // The artwork clips to `rounded-lg`; the focus ring is painted by this element, so the
-        // clip lives on the art wrapper (a clip here would cut the ring).
+        // The focus ring is painted by this element, so the clip lives on the art wrapper; a clip
+        // here would cut the ring.
         .child(
             el().key("apps/art")
-                // Absolute children measure from the border box; the artwork sits inside the
-                // 2 pt frame like the border-box layout in CSS.
                 .absolute(POSTER_BORDER, POSTER_BORDER)
                 .size(art.0, art.1)
                 .radius(radius::LG)
@@ -747,8 +698,7 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .child(top);
 
     if let Some((_, value)) = pull {
-        // The pull bar: `absolute inset-x-4 bottom-4 sm:inset-x-6 sm:bottom-6 h-2 bg-black/60` —
-        // an 8 pt bar on the dark veil, not the 6 pt `bg-background/80` default.
+        // The pull bar is 8 pt tall and sits on the dark veil over the cover.
         poster = poster.child(
             ui::progress(value, ProgressTone::Warning)
                 .key("apps/progress")
@@ -759,7 +709,6 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         );
     }
 
-    // `opacity-80` on the card, `opacity-100` while focused.
     poster.dim(if focused { 1.0 } else { 0.8 })
 }
 
@@ -771,12 +720,12 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
             .items_center()
             .gap(space::S4)
             .px(space::S6)
-            // The glyph stays `text-muted-foreground` even while the card is focused.
+            // The glyph stays muted even while the card is focused.
             .child(icon(Icon::Cube, 96.0, c.muted_foreground))
             .child(
                 text(card.title.clone())
                     .font(type_::APP_CARD_TITLE)
-                    // The title inherits the card text colour: muted, `card-foreground` on focus.
+                    // The title follows the card's text colour.
                     .color(if focused {
                         c.card_foreground
                     } else {
@@ -802,16 +751,12 @@ fn caption(card: &AppCardData, focused: bool) -> El {
                 .truncate()
                 .font(type_::APP_CARD_LABEL_SM)
                 .color(c.card_foreground)
-                // `opacity-0 group-focus-visible:opacity-100`: only the focused card's caption is
-                // shown, but its row is always reserved so the grid never shifts.
+                // Only the focused card's caption is visible; its row is always reserved so the
+                // grid never shifts.
                 .opacity(if focused { 1.0 } else { 0.0 })
                 .opacity_motion(motion::STATE),
         )
 }
-
-// ---------------------------------------------------------------------------
-// Entry focus
-// ---------------------------------------------------------------------------
 
 /// The control entering a profile's library focuses: its first card, or the error state's Retry.
 /// `None` while the library loads or when it is empty (the first candidate stands in).
