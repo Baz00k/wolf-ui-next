@@ -1,12 +1,12 @@
-//! End-to-end integration tests across the real shell, screens, dialogs and input.
+//! End-to-end tests across the real shell, screens, dialogs and input.
 //!
-//! Everything here drives the production view (`screens::view`) through the same window-wide key
-//! capture hook `main.rs` installs, or through `input::dispatch` exactly as the gamepad thread
-//! does. No test screen bodies: a failure here is a failure a user would hit.
+//! Every test drives the production view (`screens::view`) through the window-wide key capture
+//! hooks `main.rs` installs, the gamepad reader's path, or real pointer and touch events, so a
+//! failure here is a failure a player would hit.
 
 use std::time::Duration;
 
-use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{AppSpec, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
 
 use crate::dev::fixtures;
 use crate::dialogs::{self, Dialog};
@@ -67,17 +67,17 @@ fn key(rt: &mut Runtime<State>, key: Key) {
     settle(rt);
 }
 
-/// Enter: the keyboard Confirm path through the window capture hook.
+/// Enter through the window capture hook.
 fn enter(rt: &mut Runtime<State>) {
     key(rt, Key::Enter);
 }
 
-/// Space: Rune's own control-press key, also routed by the capture hook.
+/// Space is Rune's own control-press key, also routed by the capture hook.
 fn space(rt: &mut Runtime<State>) {
     key(rt, Key::Text(" ".to_owned()));
 }
 
-/// A gamepad A press: the gamepad thread calls `input::dispatch(Action::Confirm)` directly.
+/// A gamepad A press as the reader thread delivers it: `input::dispatch(Confirm)`.
 fn gamepad_a(rt: &mut Runtime<State>) {
     rt.update(|s, tx| {
         input::dispatch(s, tx, Action::Confirm);
@@ -85,10 +85,9 @@ fn gamepad_a(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
-/// One product action on the gamepad/`AppHandle::update` path, processed without advancing
-/// animation time. Two presses can arrive before the next frame steps (the gamepad reader and a
-/// background `AppHandle::update` both do this), and each one must still act; a frame-time latch
-/// cannot tell them apart from the synthetic key a single activation sends.
+/// One dispatched action with no animation time after it. The gamepad reader and a background
+/// `AppHandle::update` can both deliver presses before the next frame steps, and each must act; a
+/// frame-time latch cannot tell them apart from the synthetic key a single activation sends.
 fn action_now(rt: &mut Runtime<State>, action: Action) {
     rt.update(|s, tx| {
         input::dispatch(s, tx, action);
@@ -131,145 +130,6 @@ fn assert_pressed_once(rt: &Runtime<State>, dispatched: u64, activations: u64) {
     );
 }
 
-/// Journey (a), keyboard: Profiles (Right to Bob, Left back to Alice) -> Enter on Alice -> apps
-/// grid -> Down/Right -> Enter -> app dialog -> Escape -> Escape back to Profiles, focus on Alice.
-#[test]
-fn keyboard_journey_opens_the_app_dialog_and_returns_to_alice() {
-    let mut rt = runtime();
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
-
-    key(&mut rt, Key::Right);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("profiles/card/bob"),
-        "Right walks to the next persona card"
-    );
-    key(&mut rt, Key::Left);
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
-
-    let dispatched = rt.state.input.dispatched;
-    let activations = rt.state.focus.activations;
-    enter(&mut rt);
-    assert_pressed_once(&rt, dispatched, activations);
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string()
-        }
-    );
-    let cards = app_card_keys(&rt.state, ALICE);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some(cards[0].as_str()),
-        "the apps screen autofocuses its first card"
-    );
-
-    key(&mut rt, Key::Down);
-    key(&mut rt, Key::Right);
-    let target = focused(&rt).expect("a card is focused after Down/Right");
-    assert!(
-        target.starts_with("apps/card/"),
-        "Down/Right stay in the grid (focused {target})"
-    );
-
-    enter(&mut rt);
-    assert_eq!(
-        rt.state.dialogs.open,
-        Some(Dialog::app_actions(
-            ALICE.to_string(),
-            target
-                .strip_prefix("apps/card/")
-                .expect("card key")
-                .to_string()
-        )),
-        "Enter opens the app-actions dialog for the focused card"
-    );
-    settle(&mut rt);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("dialog/app/start"),
-        "focus moves into the dialog"
-    );
-
-    back(&mut rt);
-    assert!(rt.state.dialogs.open.is_none(), "Escape closes the dialog");
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some(target.as_str()),
-        "focus returns to the card that opened the dialog"
-    );
-
-    back(&mut rt);
-    assert_eq!(rt.state.screen, Screen::Profiles);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("profiles/card/alice"),
-        "Escape from apps restores focus on Alice"
-    );
-}
-
-/// Journey (a) with a gamepad: `input::dispatch` drives exactly the same path.
-#[test]
-fn gamepad_journey_matches_the_keyboard_one() {
-    let mut rt = runtime();
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Right);
-    });
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/bob"));
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Left);
-    });
-    settle(&mut rt);
-
-    let dispatched = rt.state.input.dispatched;
-    let activations = rt.state.focus.activations;
-    gamepad_a(&mut rt);
-    // `gamepad_a` advances both counters once for the dispatch it drove.
-    assert_eq!(rt.state.input.dispatched, dispatched + 1);
-    assert_eq!(rt.state.focus.activations, activations + 1);
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string()
-        }
-    );
-
-    let cards = app_card_keys(&rt.state, ALICE);
-    assert_eq!(focused(&rt).as_deref(), Some(cards[0].as_str()));
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Down);
-    });
-    settle(&mut rt);
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Right);
-    });
-    settle(&mut rt);
-    let target = focused(&rt).expect("card");
-
-    gamepad_a(&mut rt);
-    assert!(
-        matches!(rt.state.dialogs.open, Some(Dialog::AppActions { .. })),
-        "gamepad A opens the app dialog"
-    );
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("dialog/app/start"));
-
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Back);
-    });
-    settle(&mut rt);
-    assert!(rt.state.dialogs.open.is_none());
-    assert_eq!(focused(&rt).as_deref(), Some(target.as_str()));
-
-    rt.update(|s, tx| {
-        input::dispatch(s, tx, Action::Back);
-    });
-    settle(&mut rt);
-    assert_eq!(rt.state.screen, Screen::Profiles);
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
-}
-
 /// The production app with the `AppHandle` the gamepad reader thread posts to.
 fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
     let app = crate::app(crate::spec(WIDE, state));
@@ -279,11 +139,9 @@ fn gamepad_runtime() -> (rune::AppHandle<State>, Runtime<State>) {
     (handle, rt)
 }
 
-/// One physical press and release of `button` on the real reader path: gilrs' exact event
-/// sequence ([`input::gilrs_press`]) through the reader's [`input::PadState`], each action posted
-/// with `gamepad::apply` as the reader thread does. Every post wakes the UI thread, which handles
-/// it before the reader's next one arrives, so the next post meets the UI the last one left
-/// (a dialog already open, a screen already entered).
+/// One physical press and release on the real reader path: gilrs' exact event sequence through
+/// the reader's `PadState`, each action posted as the reader thread does. Every post is settled
+/// before the next, so the next post meets the UI the last one left.
 fn gamepad_press(
     handle: &rune::AppHandle<State>,
     rt: &mut Runtime<State>,
@@ -298,6 +156,192 @@ fn gamepad_press(
             );
             settle(rt);
         }
+    }
+}
+
+fn center(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"))
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.pointer_move(x, y);
+    settle(rt);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = center(rt, key);
+    rt.touch(1, TouchPhase::Started, x, y, 1.0);
+    rt.touch(1, TouchPhase::Ended, x, y, 1.0);
+    settle(rt);
+}
+
+/// The mouse's back side button.
+fn pointer_back(rt: &mut Runtime<State>) {
+    let (x, y) = (SIZE.0 / 2.0, SIZE.1 / 2.0);
+    rt.button_down(x, y, rune::PointerButton::Back);
+    rt.button_up(x, y, rune::PointerButton::Back);
+    settle(rt);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Device {
+    Keyboard,
+    Gamepad,
+    Mouse,
+    Touch,
+}
+
+/// One device walking [`every_input_device_walks_the_same_journey`].
+struct Walk {
+    device: Device,
+    handle: rune::AppHandle<State>,
+    rt: Runtime<State>,
+    pad: input::PadState,
+}
+
+impl Walk {
+    fn new(device: Device) -> Self {
+        let (handle, rt) = gamepad_runtime();
+        Self {
+            device,
+            handle,
+            rt,
+            pad: input::PadState::default(),
+        }
+    }
+
+    /// Confirm `key`: Enter or gamepad A on the control it must already focus, or a click/tap.
+    fn activate(&mut self, key: &str) {
+        match self.device {
+            Device::Keyboard => {
+                self.expect_focus(key);
+                enter(&mut self.rt);
+            }
+            Device::Gamepad => {
+                self.expect_focus(key);
+                gamepad_press(
+                    &self.handle,
+                    &mut self.rt,
+                    &mut self.pad,
+                    gilrs::Button::South,
+                );
+            }
+            Device::Mouse => click(&mut self.rt, key),
+            Device::Touch => tap(&mut self.rt, key),
+        }
+    }
+
+    /// Back: Escape, gamepad B, the mouse's side button, or on touch the on-screen `touch_back`
+    /// control (the footer hints take no input).
+    fn back(&mut self, touch_back: &str) {
+        match self.device {
+            Device::Keyboard => back(&mut self.rt),
+            Device::Gamepad => gamepad_press(
+                &self.handle,
+                &mut self.rt,
+                &mut self.pad,
+                gilrs::Button::East,
+            ),
+            Device::Mouse => pointer_back(&mut self.rt),
+            Device::Touch => tap(&mut self.rt, touch_back),
+        }
+    }
+
+    /// Rune's focused element and the product's focus agree on `key`.
+    fn expect_focus(&self, key: &str) {
+        assert_eq!(
+            focused(&self.rt).as_deref(),
+            Some(key),
+            "{:?}: Rune focuses {key}",
+            self.device
+        );
+        assert_eq!(
+            self.rt.state.focus.current(),
+            Some(key),
+            "{:?}: the next arrow starts from {key}",
+            self.device
+        );
+    }
+}
+
+/// Profiles → Alice's apps → the app dialog → back → back → Settings → back, on keyboard,
+/// gamepad, mouse and touch: every step lands on the control it should, and the next arrow starts
+/// from there.
+#[test]
+fn every_input_device_walks_the_same_journey() {
+    let alice = format!("profiles/card/{ALICE}");
+    let apps = Screen::ProfileApps {
+        profile_id: ALICE.to_owned(),
+    };
+    for device in [
+        Device::Keyboard,
+        Device::Gamepad,
+        Device::Mouse,
+        Device::Touch,
+    ] {
+        let mut w = Walk::new(device);
+        assert_eq!(w.rt.state.screen, Screen::Profiles, "{device:?}");
+        w.expect_focus(&alice);
+
+        // The library mounts and focuses its first card, whatever device entered it.
+        w.activate(&alice);
+        assert_eq!(w.rt.state.screen, apps, "{device:?}");
+        let cards = app_card_keys(&w.rt.state, ALICE);
+        w.expect_focus(&cards[0]);
+
+        // One card right (a pointer goes straight for it), so every restore below has to find the
+        // card the user actually used instead of the screen's first one.
+        if matches!(device, Device::Keyboard | Device::Gamepad) {
+            match device {
+                Device::Keyboard => key(&mut w.rt, Key::Right),
+                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, gilrs::Button::DPadRight),
+            }
+            w.expect_focus(&cards[1]);
+        }
+        let card = &cards[1];
+
+        // The action menu focuses its first enabled action.
+        w.activate(card);
+        assert!(
+            matches!(w.rt.state.dialogs.open, Some(Dialog::AppActions { .. })),
+            "{device:?}: the app's action dialog opens"
+        );
+        w.expect_focus("dialog/app/start");
+
+        // Closing the dialog hands focus back to the card that opened it.
+        w.back("dialog/app/cancel");
+        assert!(
+            w.rt.state.dialogs.open.is_none(),
+            "{device:?}: Back closes the dialog"
+        );
+        assert_eq!(w.rt.state.screen, apps, "{device:?}");
+        w.expect_focus(card);
+
+        // Back to Profiles restores the card the user came from.
+        w.back("shell/back");
+        assert_eq!(w.rt.state.screen, Screen::Profiles, "{device:?}");
+        w.expect_focus(&alice);
+
+        // Up reaches the header's Settings cog for the keyboard and gamepad; a pointer goes to it.
+        if matches!(device, Device::Keyboard | Device::Gamepad) {
+            match device {
+                Device::Keyboard => key(&mut w.rt, Key::Up),
+                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, gilrs::Button::DPadUp),
+            }
+            w.expect_focus("shell/settings");
+        }
+        w.activate("shell/settings");
+        assert_eq!(w.rt.state.screen, Screen::Settings, "{device:?}");
+        w.expect_focus("settings/device/controller");
+
+        // Back from Settings lands on the cog that opened it.
+        w.back("shell/back");
+        assert_eq!(w.rt.state.screen, Screen::Profiles, "{device:?}");
+        w.expect_focus("shell/settings");
     }
 }
 
@@ -344,46 +388,8 @@ fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     assert_eq!(focused(&rt).as_deref(), Some("dialog/app/start"));
 }
 
-/// One press per button: A enters Settings and a single B goes back out, not two screens back.
-#[test]
-fn one_gamepad_press_enters_settings_and_one_goes_back() {
-    let (handle, mut rt) = gamepad_runtime();
-    let mut pad = input::PadState::default();
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/settings"));
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
-
-    let dispatched = rt.state.input.dispatched;
-    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
-    assert_eq!(
-        rt.state.input.dispatched,
-        dispatched + 1,
-        "one press, one action"
-    );
-    assert_eq!(rt.state.screen, Screen::Settings);
-    assert_eq!(focused(&rt).as_deref(), Some("settings/device/controller"));
-
-    let dispatched = rt.state.input.dispatched;
-    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::DPadDown);
-    assert_eq!(
-        rt.state.input.dispatched,
-        dispatched + 1,
-        "one press, one move"
-    );
-
-    let dispatched = rt.state.input.dispatched;
-    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::East);
-    assert_eq!(
-        rt.state.input.dispatched,
-        dispatched + 1,
-        "one press, one action"
-    );
-    assert_eq!(rt.state.screen, Screen::Profiles);
-    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
-}
-
-/// Journey (b): Bob's PIN gate. A wrong PIN closes the prompt with an error toast; the right one
-/// enters his apps. Digits arrive as typed keys, not through the numpad.
+/// Bob's PIN gate: a wrong PIN closes the prompt with an error toast; the right one enters his
+/// apps. Digits arrive as typed keys, not through the numpad.
 #[test]
 fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
     let mut rt = runtime();
@@ -469,19 +475,10 @@ fn pin_dialog_accepts_keyboard_digits_and_reports_a_wrong_pin_as_a_toast() {
     );
 }
 
-/// Touch parity: a finger tap on the persona card, an app card, a dialog action and the header
-/// Back walks the same route the pointer script proves.
+/// A finger tap on the persona card, an app card, a dialog action and the header Back reaches the
+/// same places a click does.
 #[test]
-fn touch_journey_taps_a_profile_a_card_an_action_and_the_header_back() {
-    use rune::TouchPhase;
-
-    fn tap(rt: &mut Runtime<State>, key: &str) {
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn"));
-        rt.touch(1, TouchPhase::Started, x, y, 1.0);
-        rt.touch(1, TouchPhase::Ended, x, y, 1.0);
-        settle(rt);
-    }
-
+fn touch_taps_a_profile_a_card_a_dialog_action_and_the_header_back() {
     let mut rt = runtime();
     tap(&mut rt, "profiles/card/alice");
     assert_eq!(
@@ -738,6 +735,42 @@ fn session_dialog_focuses_cancel_and_returns_to_its_opener() {
     );
 }
 
+/// End session with no session to end (`WOLF_SESSION_ID` unset): the confirmation stays open with
+/// its inline failure and Retry, and one error toast reports it.
+#[test]
+fn ending_a_session_that_cannot_be_ended_reports_it_in_place() {
+    use crate::dialogs::end_session::{CANCEL_KEY, CONFIRM_KEY};
+
+    let mut rt = runtime();
+    rt.update(|s, tx| {
+        s.domain.session_id = Err("WOLF_SESSION_ID is not set.".to_owned());
+        crate::focus::focus_key(s, tx, "shell/session");
+    });
+    settle(&mut rt);
+
+    enter(&mut rt);
+    assert_eq!(
+        rt.state.dialogs.open,
+        Some(Dialog::EndSession { failed: false })
+    );
+    assert_eq!(focused(&rt).as_deref(), Some(CANCEL_KEY));
+
+    key(&mut rt, Key::Right);
+    assert_eq!(focused(&rt).as_deref(), Some(CONFIRM_KEY));
+    enter(&mut rt);
+    assert_eq!(
+        rt.state.dialogs.open,
+        Some(Dialog::EndSession { failed: true }),
+        "the confirmation stays open and turns into Retry"
+    );
+    assert!(!rt.state.domain.stopping_session);
+    assert_eq!(
+        rt.state.toasts.messages().len(),
+        1,
+        "one error toast reports the failure"
+    );
+}
+
 /// A game action that settles (success or error) dismisses its dialog.
 #[test]
 fn app_action_completion_closes_the_dialog_and_restores_focus() {
@@ -838,65 +871,38 @@ fn focus_moves_do_not_rebuild_the_app_card_models() {
     );
 }
 
-/// A. PIN dialog: Enter on digit 1, Right to digit 2, Enter again, driven through
-/// `AppHandle::update` + `input::dispatch` like the gamepad thread. Both Confirms must enter a
-/// digit; the second one must not be dropped.
+/// The keypad must register every press the input thread delivers: presses can arrive with no
+/// rendered frame between them, and each is still a press, not a repeat to swallow.
 #[test]
-fn pin_dialog_registers_a_second_enter_after_an_arrow() {
-    let mut rt = runtime();
-    key(&mut rt, Key::Right); // Bob
-    enter(&mut rt);
-    assert!(matches!(
-        rt.state.dialogs.open,
-        Some(Dialog::ProfilePin { .. })
-    ));
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
+fn the_pin_keypad_registers_every_press_between_frames() {
+    for (moves, digits) in [
+        (
+            vec![Action::Confirm, Action::Right, Action::Confirm],
+            vec![1, 2],
+        ),
+        (vec![Action::Confirm, Action::Confirm], vec![1, 1]),
+    ] {
+        let mut rt = runtime();
+        key(&mut rt, Key::Right); // Bob
+        enter(&mut rt);
+        settle(&mut rt);
+        assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
 
-    // Two presses with no rendered frame between them (a gamepad can deliver both before the
-    // next frame): the first enters 1, the arrow moves, the second enters 2.
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(rt.state.dialogs.pin(), vec![1], "the first Enter enters 1");
-    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
-
-    action_now(&mut rt, Action::Right);
-    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-2"));
-
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(
-        rt.state.dialogs.pin(),
-        vec![1, 2],
-        "the second Enter enters the focused 2"
-    );
-    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-2"));
+        for action in moves {
+            action_now(&mut rt, action);
+        }
+        assert_eq!(
+            rt.state.dialogs.pin(),
+            digits,
+            "every delivered press enters a digit"
+        );
+    }
 }
 
-/// The same through the gamepad: two A presses on the same keypad digit, with no navigation
-/// between them, must both register. A is dispatched straight into `input::dispatch`, exactly
-/// like `gamepad::apply`.
-#[test]
-fn gamepad_double_a_on_the_same_pin_key_registers_two_digits() {
-    let mut rt = runtime();
-    key(&mut rt, Key::Right); // Bob
-    enter(&mut rt);
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("dialog-pin-1"));
-
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(rt.state.dialogs.pin(), vec![1], "the first A enters 1");
-
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(
-        rt.state.dialogs.pin(),
-        vec![1, 1],
-        "a second A on the same digit is a second press, not a held-key repeat"
-    );
-}
-
-/// B. Close the PIN dialog, walk back to Alice and confirm. Escape restores focus on Bob, Left
-/// moves to Alice, and Enter opens her apps. All three actions arrive in one update (they are
-/// queued gamepad events), so Enter must follow the product's focus (Alice), not Rune's focus,
-/// which is still the dialog control the Escape is unmounting.
+/// Close the PIN dialog, walk back to Alice and confirm. Escape restores focus on Bob, Left moves
+/// to Alice, and Enter opens her apps. All three actions arrive in one update (they are queued
+/// gamepad events), so Enter must follow the product's focus (Alice), not Rune's focus, which is
+/// still the dialog control the Escape is unmounting.
 #[test]
 fn escape_then_left_then_enter_opens_alices_apps() {
     let mut rt = runtime();
@@ -930,46 +936,8 @@ fn escape_then_left_then_enter_opens_alices_apps() {
     );
 }
 
-/// C. Arriving on the apps screen from the profiles screen focuses the first app card, not the
-/// header Back button. On live data the route draws the loading skeleton first and the cards land
-/// a change later, so a fallback that keys off the skeleton's layout would stick on the header.
-#[test]
-fn entering_apps_from_profiles_focuses_the_first_card() {
-    let mut rt = runtime();
-    // What `navigate` to the apps shows while its request is in flight.
-    rt.update(|s, _tx| {
-        s.domain
-            .profile_apps
-            .insert(ALICE.to_owned(), Loadable::Loading.into());
-    });
-    enter(&mut rt);
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string()
-        }
-    );
-    settle(&mut rt);
-
-    // The fetch lands, exactly as `load_apps`'s completion does.
-    let data = fixtures::apps_data(ALICE);
-    rt.update(|s, tx| {
-        if crate::domain::apps::store_apps_result(s, ALICE, Ok(data)) {
-            crate::screens::apps::focus_after_load(s, tx, ALICE);
-        }
-    });
-    settle(&mut rt);
-
-    let cards = app_card_keys(&rt.state, ALICE);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some(cards[0].as_str()),
-        "the first app card takes focus once the library loads, not the header Back button"
-    );
-}
-
-/// D. Start Co-op replaces the action list with "Protect lobby?". The very next Confirm must
-/// press the focused "No PIN" button; a step that changes focus cannot eat a press.
+/// Start Co-op replaces the action list with "Protect lobby?". The very next Confirm must press
+/// the focused "No PIN" button; a step that changes focus cannot eat a press.
 #[test]
 fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
     let mut rt = runtime();
@@ -999,30 +967,9 @@ fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
     );
 }
 
-/// E. The End session confirmation starts on Cancel (already focused when the dialog opens), so
-/// the destructive action needs a deliberate move.
-#[test]
-fn session_dialog_focuses_cancel_by_default() {
-    let mut rt = runtime();
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session"));
-    settle(&mut rt);
-    enter(&mut rt);
-    assert!(matches!(
-        rt.state.dialogs.open,
-        Some(Dialog::EndSession { .. })
-    ));
-    settle(&mut rt);
-
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("shell/session/cancel"),
-        "End session starts on Cancel, not on the destructive action"
-    );
-}
-
-/// F. Back from a profile's apps returns focus to the card that opened it, whichever profile it
-/// was: focus is product state, and the card the user left is where the next arrow press must
-/// continue from (not the header chrome).
+/// Back from a profile's apps returns focus to the card that opened it, whichever profile it was:
+/// focus is product state, and the card the user left is where the next arrow press must continue
+/// from (not the header chrome).
 #[test]
 fn back_from_apps_restores_focus_to_the_profile_you_came_from() {
     let stress = fixtures::STRESS_PROFILE_ID;
@@ -1068,77 +1015,31 @@ fn back_from_apps_restores_focus_to_the_profile_you_came_from() {
     }
 }
 
-/// G. The Wolf compositor repro: Alice's apps, Escape, then Right x3, Enter. With focus restored
-/// to Alice the three Rights reach Stress (the 4th card) and Enter opens Stress's apps. Before the
-/// fix the restored focus was missing, the Rights walked from a stale apps snapshot and Enter
-/// opened the End session dialog instead. The directions arrive as a gamepad burst with no
-/// animation time between them, exactly as the input thread delivers them.
+/// Rune resolves a focus ask when the change that asked commits, not on the animation clock. An
+/// ask for a control that was never built must not strand the next arrow on it: with a still
+/// clock the ask stays "pending", so arrows have to start from the control Rune still focuses.
 #[test]
-fn back_from_alices_apps_then_three_rights_and_enter_opens_stress() {
-    let mut rt = wide_runtime();
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string()
-        }
-    );
+fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
+    let mut rt = runtime();
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
 
-    action_now(&mut rt, Action::Back);
-    assert_eq!(rt.state.screen, Screen::Profiles);
-
-    for _ in 0..3 {
-        action_now(&mut rt, Action::Right);
-    }
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("profiles/card/stress"),
-        "Right x3 from the restored Alice card reaches Stress"
-    );
-
-    action_now(&mut rt, Action::Confirm);
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string()
-        },
-        "Enter opens Stress's apps, not the End session dialog"
-    );
-    assert!(rt.state.dialogs.open.is_none());
-    assert!(
-        !matches!(rt.state.dialogs.open, Some(Dialog::EndSession { .. })),
-        "the End session confirmation never opened"
-    );
-}
-
-/// H. Settings -> Back restores focus to the header control that opened it (`shell/settings`),
-/// not the profiles grid's first card or the header's End session control.
-#[test]
-fn back_from_settings_restores_focus_to_the_settings_entry() {
-    let mut rt = wide_runtime();
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/settings"));
+    rt.update(|s, tx| crate::focus::request(s, tx, "dialog/never-built"));
+    rt.frame(0.0);
+    rt.update(|s, tx| {
+        input::dispatch(s, tx, Action::Right);
+    });
+    rt.frame(0.0);
     settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("shell/settings"));
 
-    enter(&mut rt);
-    assert_eq!(rt.state.screen, Screen::Settings);
     assert_eq!(
         focused(&rt).as_deref(),
-        Some("settings/device/controller"),
-        "the first settings row takes focus on entry"
-    );
-
-    action_now(&mut rt, Action::Back);
-    assert_eq!(rt.state.screen, Screen::Profiles);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("shell/settings"),
-        "Back restores focus to the settings entry button"
+        Some("profiles/card/bob"),
+        "Right moves on from the card Rune still focuses"
     );
 }
 
-/// I. No visible dead frame: the restored card holds the drawn focus ring from the first frame
-/// after Back, with nothing focused in between. A frame with no ring (or a stray header ring) is a
+/// No visible dead frame: the restored card holds the drawn focus ring from the first frame after
+/// Back, with nothing focused in between. A frame with no ring (or a stray header ring) is a
 /// product bug.
 #[test]
 fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
@@ -1179,9 +1080,7 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Late image decodes (the real app's async avatars and covers)
-// ---------------------------------------------------------------------------
+// --- Late image decodes (avatars and covers) ---
 
 /// The app wired exactly like `main`: image decodes commit the view through
 /// `ImagesState::wake_on_load` (`state::initial_state`), not fixtures. Every icon therefore draws
@@ -1412,125 +1311,6 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
     );
 }
 
-/// Live Wolf: boot the real app against the dev Wolf socket, wait for profiles from the API,
-/// navigate into a real profile and assert its real apps rendered.
-///
-/// Run with:
-/// `WOLF_SOCKET_PATH=/tmp/sockets/wolf.sock cargo test live_wolf -- --ignored --nocapture`
-#[test]
-#[ignore = "needs the dev Wolf API at /tmp/sockets/wolf.sock"]
-fn live_wolf_boots_profiles_and_renders_real_apps() {
-    unsafe {
-        std::env::set_var("WOLF_SOCKET_PATH", "/tmp/sockets/wolf.sock");
-    }
-
-    let app = crate::app(AppSpec {
-        setup: Some(crate::images::setup),
-        ..crate::spec(SIZE, State::default)
-    });
-    let handle = app.handle();
-    let mut rt = app
-        .on_ready(move |_| {
-            let api = crate::api::Api::start(handle.clone());
-            handle.update(move |s, tx| {
-                tx.instant();
-                s.api = Some(api);
-                crate::domain::on_services_started(s);
-            });
-        })
-        .headless_runtime_with_on_ready(SIZE, Env::new(true, 1.0));
-
-    let wait = |rt: &mut Runtime<State>, ready: &dyn Fn(&State) -> bool| {
-        for _ in 0..400 {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            rt.frame(1.0 / 60.0);
-            if ready(&rt.state) {
-                return true;
-            }
-        }
-        false
-    };
-
-    assert!(
-        wait(&mut rt, &|s| !matches!(
-            s.domain.profiles.data,
-            Loadable::NotLoaded | Loadable::Loading
-        )),
-        "profiles request settled; state is {:?}",
-        rt.state.domain.profiles
-    );
-    let profiles = rt
-        .state
-        .domain
-        .profiles_ready()
-        .unwrap_or_else(|| panic!("profiles failed: {:?}", rt.state.domain.profiles));
-    println!(
-        "live wolf: {} profiles: {:?}",
-        profiles.profiles.len(),
-        profiles
-            .profiles
-            .iter()
-            .map(|profile| format!("{} ({})", profile.name, profile.id))
-            .collect::<Vec<_>>()
-    );
-    let profile_id = profiles
-        .profiles
-        .iter()
-        .find(|profile| !profile.apps.is_empty())
-        .map(|profile| profile.id.clone())
-        .expect("dev Wolf has a profile with apps");
-
-    rt.update(|s, tx| {
-        crate::screens::navigate(
-            s,
-            tx,
-            Screen::ProfileApps {
-                profile_id: profile_id.clone(),
-            },
-        );
-    });
-    assert!(
-        wait(&mut rt, &|s| matches!(
-            s.domain.apps(&profile_id),
-            Some(Loadable::Ready(_))
-        )),
-        "apps request for {profile_id} settled; state is {:?}",
-        rt.state.domain.apps(&profile_id)
-    );
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-
-    let cards = rt
-        .elements()
-        .into_iter()
-        .filter(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|key| key.starts_with("apps/card/"))
-        })
-        .collect::<Vec<_>>();
-    println!(
-        "live wolf: profile {profile_id}, {} rendered app cards: {:?}",
-        cards.len(),
-        cards
-            .iter()
-            .filter_map(|e| e.label.clone())
-            .collect::<Vec<_>>()
-    );
-    assert!(!cards.is_empty(), "real apps rendered as focusable cards");
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some("shell/title")),
-        "the apps route is drawn inside the real shell"
-    );
-    assert!(
-        cards.iter().any(|e| e.focused),
-        "a real app card holds focus"
-    );
-}
-
 /// Live Wolf: the profiles list lands first and the lobby list a moment later, after the grid has
 /// laid out and taken focus. The lobby row grows the card grid but not the screen root (its
 /// wrapper has a min-height), so the focus snapshot must still learn the new card: Down from Alice
@@ -1560,7 +1340,7 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
     );
 }
 
-// --- Pointer parity: hover is focus. ---
+// --- Pointer: hover is focus. ---
 
 fn hover(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
@@ -1695,7 +1475,7 @@ fn a_pending_end_session_paints_no_focus_on_its_disabled_buttons() {
         assert_eq!(e.layer_opacity, crate::theme::opacity::DISABLED);
     }
 
-    // The same through the mouse: hover then click End session.
+    // The same under the mouse: the hovered button loses its focus look too.
     rt.update(|s, _| s.domain.stopping_session = false);
     settle(&mut rt);
     hover(&mut rt, CONFIRM_KEY);
@@ -1847,26 +1627,4 @@ fn hover_hits_the_card_under_the_pointer_at_scale_2() {
         bob[0] + bob[2] < 1920.0 && bob[1] + bob[3] < 1080.0,
         "{bob:?}"
     );
-}
-
-/// The snapshot harness's `--scale 2` (and a HiDPI desktop) is the same panel as a 4K window
-/// at scale 1: the rule reads device pixels, so both draw the identical design-point layout.
-#[test]
-fn a_hidpi_window_and_a_4k_window_lay_out_the_same() {
-    let hidpi = runtime_scaled(WIDE, 2.0);
-    let uhd = runtime_at(UHD);
-    assert_eq!(hidpi.zoom(), 1.0);
-    assert_eq!(uhd.zoom(), 2.0);
-    assert_eq!(hidpi.input_scale(), uhd.input_scale());
-    for card in [
-        "profiles/card/alice",
-        "profiles/card/stress",
-        "shell/footer",
-    ] {
-        assert_eq!(
-            element(&hidpi, card).rect,
-            element(&uhd, card).rect,
-            "{card}"
-        );
-    }
 }

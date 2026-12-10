@@ -19,8 +19,6 @@ mod integration_tests;
 mod live_tests;
 #[cfg(test)]
 mod mock_wolf;
-#[cfg(test)]
-mod parity_tests;
 mod permissions;
 mod preferences;
 mod screens;
@@ -89,7 +87,7 @@ pub(crate) fn app(spec: AppSpec<State>) -> App<State> {
 }
 
 /// The production root: the routed screens inside the root input tracker (pointer presses, hover
-/// focus, the mouse Back button). Tests that prove input parity build this exact view.
+/// focus, the mouse Back button). Headless tests drive this exact view.
 pub(crate) fn root_view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
     input::track_root(screens::view(s, cx))
 }
