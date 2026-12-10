@@ -232,3 +232,21 @@ fn pointer_and_touch_keep_the_keyboard_chips() {
         assert_eq!(glyph(mode, Kind::Menu), "F");
     }
 }
+
+/// Hints name the buttons printed on the player's pad; unknown pads use Xbox names.
+#[test]
+fn gamepad_families_use_their_own_button_names() {
+    for (family, names) in [
+        (GamepadFamily::Xbox, ["A", "B", "Y"]),
+        (GamepadFamily::Generic, ["A", "B", "Y"]),
+        (GamepadFamily::PlayStation, ["Cross", "Circle", "Triangle"]),
+        (GamepadFamily::Switch, ["A", "B", "X"]),
+    ] {
+        let mode = InputMode::Gamepad(family);
+        assert_eq!(
+            [Kind::Confirm, Kind::Cancel, Kind::Menu].map(|kind| glyph(mode, kind)),
+            names,
+            "{family:?}"
+        );
+    }
+}
