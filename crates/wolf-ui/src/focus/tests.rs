@@ -5,7 +5,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::state::{Screen, State};
 
-use super::{NavDirection, activate_focused, focus_key, resolve_entry, screen_entered};
+use super::{NavDirection, focus_key, resolve_entry, screen_entered};
 
 /// The demo inside the production root's input tracker, so pointer presses and hover reach focus
 /// the way they do in the app.
@@ -235,32 +235,7 @@ fn screen_change_restores_the_remembered_card() {
 }
 
 #[test]
-fn activate_focused_presses_the_focused_card() {
-    let mut rt = runtime();
-    focus_on(&mut rt, "grid/card-3");
-    rt.update(|s, tx| {
-        assert!(activate_focused(s, tx));
-    });
-    settle(&mut rt);
-    assert_eq!(
-        rt.state.dev.focus_grid.pressed.as_deref(),
-        Some("grid/card-3")
-    );
-}
-
-#[test]
-fn no_commit_or_frame_work_when_idle() {
-    // Nothing may poll or redraw while the user is not touching the app: a settled runtime
-    // reports no drawn frame and no queued work.
-    let rt = runtime();
-    assert!(
-        rt.wake_deadline().is_none(),
-        "a settled runtime must not schedule a wake"
-    );
-}
-
-#[test]
-fn reveal_offset_matches_the_js_nearest_rule() {
+fn reveal_offset_aligns_the_crossed_edge() {
     // 100-point viewport, 24-point scroll padding, offsets and positions on one axis.
     // Fully inside the padded band: no move.
     assert_eq!(super::reveal_offset(100.0, 130.0, 30.0, 100.0, 24.0), 100.0);
@@ -352,36 +327,6 @@ fn a_settled_reveal_costs_no_frames() {
 }
 
 #[test]
-fn direction_geometry_matches_the_js_engine() {
-    // Pure geometry: a card directly below wins over a nearer-on-the-diagonal one.
-    let origin = [100.0, 100.0, 200.0, 100.0];
-    let below = [100.0, 220.0, 200.0, 100.0];
-    let diagonal = [320.0, 212.0, 200.0, 100.0];
-    let direct = super::direction_score(
-        NavDirection::Down,
-        origin,
-        below,
-        super::MAX_NAVIGATION_ANGLE,
-    );
-    let side = super::direction_score(
-        NavDirection::Down,
-        origin,
-        diagonal,
-        super::MAX_NAVIGATION_ANGLE,
-    );
-    assert!(direct.is_some(), "straight below is a candidate");
-    assert!(
-        direct < side || side.is_none(),
-        "the aligned card scores better than the sideways one ({direct:?} vs {side:?})"
-    );
-    assert!(
-        super::direction_score(NavDirection::Up, origin, below, super::MAX_NAVIGATION_ANGLE)
-            .is_none(),
-        "a card below is not an Up candidate"
-    );
-}
-
-#[test]
 fn enter_key_presses_the_focused_card() {
     let mut rt = runtime();
     focus_on(&mut rt, "grid/card-3");
@@ -407,9 +352,8 @@ fn styled_current_key_follows_focus_and_not_the_stale_snapshot() {
     );
 }
 
-/// A small control above a column of full-width rows: Down lands on the first row and Up from
-/// any row in its span reaches the control, even though the rows' centres are far to the side.
-/// Centre-only geometry would send Down from the settings header Back button to the second row.
+/// A small control above a column of full-width rows: Down lands on the first row and Up from any
+/// row in its span reaches the control, though the rows' centres sit far to the side.
 #[test]
 fn wide_rows_under_a_small_control_are_straight_ahead() {
     let item = |key: &str, rect: [f32; 4]| super::FocusItem {

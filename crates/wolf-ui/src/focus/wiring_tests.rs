@@ -112,8 +112,6 @@ fn navigate(rt: &mut Runtime<State>, to: Screen) {
     settle(rt);
 }
 
-// --- #1: the snapshot after a commit that changes the focusable set ---
-
 /// Settings before any section loaded: device, pairing and update still loading.
 fn settings_loading() -> State {
     let mut s = fixture_state();
@@ -346,8 +344,6 @@ fn arrows_follow_a_library_that_re_sorted_in_place() {
     );
 }
 
-// --- #1: what the fresh-snapshot rule costs ---
-
 /// After settling, 120 idle frames draw nothing, build no view and read no elements.
 #[track_caller]
 fn assert_idle(rt: &mut Runtime<State>, where_: &str) {
@@ -406,7 +402,6 @@ fn a_press_reads_the_frame_at_most_once() {
         settle(&mut rt);
     }
 }
-// --- #3: Menu and Page belong to the dialog while one is open ---
 
 #[test]
 fn menu_and_page_do_nothing_behind_an_open_dialog() {
@@ -452,8 +447,6 @@ fn menu_and_page_do_nothing_behind_an_open_dialog() {
         "nothing happened, so nothing sounds"
     );
 }
-
-// --- #4: the control focus would return to is gone ---
 
 const COOP_LOBBY: &str = "fixture-lobby-coop";
 
@@ -550,8 +543,6 @@ fn a_lobby_stopped_event_moves_focus_off_the_removed_card() {
     assert_ne!(now, card);
     assert_eq!(rt.state.focus.current(), Some(now.as_str()), "one focus");
 }
-
-// --- #7: async results and dialogs that open with nothing to act on ---
 
 #[test]
 fn a_library_landing_behind_a_dialog_keeps_focus_in_the_dialog() {
@@ -685,8 +676,6 @@ fn an_unavailable_dialog_opens_on_cancel() {
     );
 }
 
-// --- #13: Back over a busy dialog ---
-
 #[test]
 fn back_over_a_busy_dialog_is_silent() {
     let (_listener, client) = MockWolf::unanswered();
@@ -739,14 +728,11 @@ fn back_over_a_busy_dialog_is_silent() {
     assert_eq!(rt.state.audio.take_requested(), Vec::<Sound>::new());
 }
 
-// --- The header row: Left / Right stay in it ---
-
 /// A laptop canvas: narrower than the TV, still above `sm`, so the apps header is one row.
 const LAPTOP: (f32, f32) = (1366.0, 768.0);
 
-/// Focus `start` in the header, then walk the row: Right (gamepad) through `row` and Left (arrow
-/// key) back to `start`. Each step must land on the neighbouring header control, never on the
-/// body below it.
+/// Focus `start` in the header, then walk the row: Right (gamepad) through `row`, Left (arrow
+/// key) back to `start`. Every step must land on a neighbouring header control, never on the body.
 fn walk_header_row(size: (f32, f32), screen: Option<Screen>, row: &[&str]) {
     let mut rt = runtime_at(size, || {
         let mut s = fixture_state();
@@ -796,9 +782,8 @@ fn left_and_right_walk_the_profiles_header_row() {
     walk_header_row(LAPTOP, None, &row);
 }
 
-/// Keeping arrows inside an area must not strand the end of a row: Down from the last profile
-/// card reaches the lobby that starts the short row below, far to the left, through the body's
-/// own 85° pass (there is no area below the body to cross into).
+/// Keeping arrows inside an area must not strand the end of a row: Down from the last profile card
+/// reaches the lobby that starts the short row below, far to the left.
 #[test]
 fn down_from_the_end_of_a_row_reaches_a_short_row_below() {
     let mut rt = runtime(fixture_state);
