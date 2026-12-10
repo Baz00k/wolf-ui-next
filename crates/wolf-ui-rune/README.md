@@ -139,7 +139,8 @@ env = [
 
 There is one focus state shared by every input. Focusable elements carry stable, screen-scoped
 keys (`apps/card/<id>`), and arrow/D-pad movement is a geometric nearest-neighbour search over
-their drawn rectangles. Focus is trapped inside an open modal. A pointer press, a touch tap and a
+their drawn rectangles, searched in the origin's area (header or body) before crossing to the
+other. Focus is trapped inside an open modal. A pointer press, a touch tap and a
 moving mouse all update the same focus, so the next direction continues from what the user last
 touched. Entering a screen restores the control the user left there, or its first entry control
 once the data has laid out.

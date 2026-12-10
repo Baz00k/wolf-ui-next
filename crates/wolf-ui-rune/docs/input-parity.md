@@ -81,8 +81,10 @@ do without being told.
 ## Focus
 
 There is one focus system for all inputs. Every visible focusable element is a candidate; movement
-picks the nearest neighbour in the pressed direction using its drawn rectangle. Focus does not
-wrap at an edge, and it is trapped inside an open modal.
+picks the nearest neighbour in the pressed direction using its drawn rectangle. The header and the
+body are separate areas: an arrow stays in its own area while that area has a control in the
+pressed direction, so Left/Right walk the header row instead of dropping to a card below. Focus
+does not wrap at an edge, and it is trapped inside an open modal.
 
 Focus is product state: the focused key styles the control, drives the footer's Confirm hint and
 is what the next arrow continues from. A screen restores the control the user left there, or its

@@ -12,17 +12,18 @@
 //! * A candidate must lie meaningfully in the pressed direction: its center must move by at
 //!   least a quarter of the smaller element's size, and the direction to it must be within 60°
 //!   of the arrow. Score is distance along the travel axis plus twice the perpendicular drift,
-//!   so the visually nearest card in the row below wins over the next index. With no candidate
-//!   in that cone, a second 85° pass connects explicitly ordered areas.
+//!   so the visually nearest card in the row below wins over the next index.
+//! * The frame has two ordered [`Area`]s, the header above the body (the old app's `top-bar` and
+//!   `main` focus scopes). An arrow searches the origin's own area first, so Left / Right along
+//!   the header reach the next header control even when a card below is nearer. Only when that
+//!   area has nothing in the cone does it cross into the next area that way (Down / Right: header
+//!   → body; Up / Left: body → header), with a wider 85° cone, and land on the nearest element
+//!   there. When nothing there qualifies either, a last 85° pass searches the origin's own area.
 //! * Focus is trapped in an open dialog. Rune does the trapping for us: `El::modal(true, ..)`
 //!   makes everything outside the dialog `inert`, and inert elements are not candidates while a
 //!   modal is open.
-//! * Arrow movement is geometric, so crossing out of an area (header → grid) lands on the
-//!   nearest element in the new area.
 //!
-//! Every non-inert focusable element is a candidate: the search is by geometry, with no separate
-//! focus scopes per area. Nearest neighbour in the direction, no wrapping at an edge, trapped in
-//! modals; nested scopes can be added later by tagging keys.
+//! Nearest neighbour in the direction, no wrapping at an edge, trapped in modals.
 //!
 //! # Rune API notes
 //!
@@ -78,12 +79,34 @@ const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
 /// 85°: the wider cone used when the 60° one finds nothing, to reach ordered areas across an edge.
 const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 
+/// Where a focusable sits in the frame, in reading order: arrows stay in the origin's area while
+/// it has a control that way, then cross to the next area in the pressed direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Area {
+    /// The shell's header layer (Back, settings, the apps filter, End session).
+    Header,
+    /// Everything else: the screen body, or an open dialog (the only candidates while it is).
+    Body,
+}
+
+impl Area {
+    /// The area an arrow crosses into when its own area has nothing in that direction.
+    fn next(self, dir: NavDirection) -> Option<Self> {
+        match (self, dir) {
+            (Self::Header, NavDirection::Down | NavDirection::Right) => Some(Self::Body),
+            (Self::Body, NavDirection::Up | NavDirection::Left) => Some(Self::Header),
+            _ => None,
+        }
+    }
+}
+
 /// One focusable element as of the last snapshot: its authored key, drawn rect, and the
 /// animated reveal (if any) its nearest scroll viewport needs for that rect.
 #[derive(Debug, Clone)]
 struct FocusItem {
     key: String,
     rect: [f32; 4],
+    area: Area,
     /// Rune reports `inert` for everything behind an open modal. Geometry is kept (the screen
     /// underneath does not move), but candidacy depends on the product's modal state at move
     /// time: the instant a dialog closes, its screen is reachable again even before the next
@@ -323,6 +346,10 @@ impl FocusState {
         if own_content.is_none() && !content_paths.is_empty() {
             return;
         }
+        let header = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(crate::shell::HEADER_KEY))
+            .map(|e| e.path.as_str());
         self.items.clear();
         // `ElementInfo::parent` indexes the tree, not this filtered slice, so ancestor walks go
         // by the unique element path instead.
@@ -348,9 +375,15 @@ impl FocusState {
             {
                 continue;
             }
+            let area = if header.is_some_and(|header| within_path(&e.path, header)) {
+                Area::Header
+            } else {
+                Area::Body
+            };
             self.items.push(FocusItem {
                 key: key.to_owned(),
                 rect: e.rect,
+                area,
                 inert: e.inert,
                 scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
                 confirm: e.description.clone(),
@@ -1197,17 +1230,25 @@ fn nearest_to(items: &[FocusItem], rect: [f32; 4], allow_inert: bool) -> Option<
 }
 
 /// Best candidate key in `dir` from `origin`, or `None` at an edge.
+///
+/// The origin's own [`Area`] is searched first, so a header control's neighbour in the header
+/// row wins over a nearer card below it. Only an area with nothing in the 60° cone hands the move
+/// to the next area that way, searched with the 85° cone (the old app's region fallback). When
+/// that finds nothing too (there is no area below the body, nor beside a dialog), the 85° cone
+/// searches the origin's own area last, so Down from the end of a full row still reaches a short
+/// row below.
 fn nearest<'a>(
     items: &'a [FocusItem],
     origin: &str,
     dir: NavDirection,
     allow_inert: bool,
 ) -> Option<&'a str> {
-    let origin_rect = items.iter().find(|i| i.key == origin)?.rect;
-    let pick = |max_angle: f32| {
+    let from = items.iter().find(|i| i.key == origin)?;
+    let origin_rect = from.rect;
+    let pick = |area: Area, max_angle: f32| {
         let mut best: Option<(f32, f32, &str)> = None;
         for item in items {
-            if item.key == origin || (item.inert && !allow_inert) {
+            if item.key == origin || item.area != area || (item.inert && !allow_inert) {
                 continue;
             }
             let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {
@@ -1220,8 +1261,12 @@ fn nearest<'a>(
         }
         best
     };
-    pick(MAX_NAVIGATION_ANGLE)
-        .or_else(|| pick(MAX_REGION_FALLBACK_ANGLE))
+    pick(from.area, MAX_NAVIGATION_ANGLE)
+        .or_else(|| {
+            let next = from.area.next(dir)?;
+            pick(next, MAX_REGION_FALLBACK_ANGLE)
+        })
+        .or_else(|| pick(from.area, MAX_REGION_FALLBACK_ANGLE))
         .map(|(_, _, key)| key)
 }
 

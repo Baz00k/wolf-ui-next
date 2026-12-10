@@ -70,7 +70,7 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
     // Painted above the body, after it in tree/focus order, but below dialogs so a scrim dims it
     // too.
     let header = header::view(s, cx)
-        .key("shell/header")
+        .key(HEADER_KEY)
         .absolute(0.0, 0.0)
         .w_full()
         .h(header_height)
@@ -91,6 +91,10 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
         .fill(rune::Color::BLACK)
         .child(inner)
 }
+
+/// Key of the header layer. The focus system keeps arrows inside it, as one area, before they
+/// cross into the body.
+pub(crate) const HEADER_KEY: &str = "shell/header";
 
 /// Key prefix of a route's content wrapper. The focus system also uses it to tell which screen a
 /// layout read belongs to (a read can land one change after the screen changed).
