@@ -45,7 +45,7 @@ pub fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
 fn dump_lines(s: &State) -> Vec<String> {
     let mut lines = Vec::new();
     lines.push(format!(
-        "wolf-ui-rune fixtures  profiles={}  settings={}  autoupdate={}",
+        "wolf-ui fixtures  profiles={}  settings={}  autoupdate={}",
         loadable_state(&s.domain.profiles.data),
         s.domain.permissions.names(),
         if s.domain.auto_update_enabled {

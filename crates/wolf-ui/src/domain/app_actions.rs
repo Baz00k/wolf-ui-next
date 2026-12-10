@@ -1,4 +1,9 @@
-use dioxus::prelude::*;
+//! Lobby actions behind the app and lobby dialogs: start / connect / stop an app, join or stop a
+//! lobby with an optional PIN, create co-op lobbies.
+//!
+//! Every operation sets `pending_*` in state, runs the request off the UI thread, then clears it
+//! and pushes a toast on failure. Success reloads the affected data instead of polling.
+
 use wolf_api::ApiError;
 use wolf_api::types::{
     AudioSettings, ClientSettings, ClientSettingsControllersOverrideItem,
@@ -7,47 +12,328 @@ use wolf_api::types::{
     Runner, VideoSettings,
 };
 
-use crate::api::ApiContext;
-use crate::components::{AppAction, AppCardData};
-use crate::domain::apps::is_app_lobby;
-use crate::domain::session::current_session_id;
+use crate::api::Update;
+use crate::domain::Outcome;
+use crate::domain::apps::{AppAction, AppCardData, docker_image, is_app_lobby};
+use crate::domain::image_pulls::start_image_pull;
+use crate::state::State;
 
-/// Runs a lobby action.
-pub(crate) async fn run_app_action(
-    profile_id: String,
-    app: AppCardData,
-    action: AppAction,
-    pin: Option<Vec<i64>>,
-) -> Result<(), String> {
-    match action {
-        AppAction::Start => start_app(profile_id, &app, false, None).await,
-        AppAction::Connect => connect_app(&profile_id, &app).await,
-        AppAction::StartCoop => start_app(profile_id, &app, true, pin).await,
-        AppAction::Stop => stop_app(&profile_id, &app).await,
-        AppAction::CheckUpdate | AppAction::Download => {
-            Err("Image pulls run in the background.".to_string())
+pub const INCORRECT_PIN_MESSAGE: &str = "Incorrect PIN. Try again.";
+
+/// Why a lobby action failed, as far as the player's message is concerned. Built once from
+/// [`ApiError`] ([`From`]) so every action words the same failure the same way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActionError {
+    /// The request (or Wolf's own wait on the lobby) ran out of time.
+    Timeout,
+    /// Wolf rejected the lobby PIN.
+    InvalidPin,
+    /// Wolf no longer knows the lobby or this session.
+    NotFound,
+    /// No `WOLF_SESSION_ID`: this UI is not running for a Moonlight session.
+    NoSession,
+    /// Connect/Stop found no lobby running the app.
+    NoRunningLobby,
+    /// Anything else: Wolf's message, or the transport failure for the log.
+    Other(String),
+}
+
+impl From<ApiError> for ActionError {
+    fn from(error: ApiError) -> Self {
+        match error {
+            ApiError::Timeout => Self::Timeout,
+            ApiError::Wolf { message, .. } | ApiError::Status { body: message, .. } => {
+                Self::from_wolf(message)
+            }
+            error => Self::Other(error.to_string()),
         }
     }
 }
 
-async fn start_app(
+impl ActionError {
+    /// Wolf answers lobby failures with a fixed message (`lobbies.cpp`, `endpoints.cpp`).
+    fn from_wolf(message: String) -> Self {
+        if message.eq_ignore_ascii_case("Invalid PIN") {
+            Self::InvalidPin
+        } else if message.eq_ignore_ascii_case("Lobby or session not found") {
+            Self::NotFound
+        } else {
+            Self::Other(message)
+        }
+    }
+}
+
+impl std::fmt::Display for ActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Timeout => f.write_str("Request timed out"),
+            Self::InvalidPin => f.write_str("Invalid PIN"),
+            Self::NotFound => f.write_str("Lobby or session not found"),
+            Self::NoSession => f.write_str("WOLF_SESSION_ID is not set."),
+            Self::NoRunningLobby => f.write_str("No running lobby found for this app."),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+/// A lobby action from the lobby dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LobbyAction {
+    Join,
+    Stop,
+}
+
+impl LobbyAction {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Join => "Lobby join",
+            Self::Stop => "Lobby stop",
+        }
+    }
+
+    pub const fn pin_description(self) -> &'static str {
+        match self {
+            Self::Join => "Enter the lobby PIN to join",
+            Self::Stop => "Enter the lobby PIN to stop it",
+        }
+    }
+
+    pub const fn submit_label(self) -> &'static str {
+        match self {
+            Self::Join => "Join",
+            Self::Stop => "Stop",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingAppAction {
+    pub profile_id: String,
+    pub app_id: String,
+    pub action: AppAction,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingLobbyAction {
+    pub lobby_id: String,
+    pub action: LobbyAction,
+}
+
+/// Runs an app dialog action. Pull actions start an image pull and return.
+pub fn run_app_action(
+    s: &mut State,
     profile_id: String,
+    app: AppCardData,
+    action: AppAction,
+    pin: Option<Vec<i64>>,
+) {
+    if action.is_pull() {
+        if let (Some(image), Some(kind)) = (docker_image(&app.source), action.pull_kind()) {
+            start_image_pull(s, image.to_string(), kind, app.title.clone());
+        }
+        return;
+    }
+    if s.domain.pending_app_action.is_some() {
+        return;
+    }
+    let Some(api) = s.api.clone() else {
+        return;
+    };
+
+    let app_id = app.id.clone();
+    let session_id = session_id(s);
+    s.domain.pending_app_action = Some(PendingAppAction {
+        profile_id: profile_id.clone(),
+        app_id: app_id.clone(),
+        action,
+    });
+
+    api.run(
+        {
+            let profile_id = profile_id.clone();
+            let app = app.clone();
+            move |client| async move {
+                let result = app_action(&client, &profile_id, &app, action, pin, session_id).await;
+                (profile_id, result)
+            }
+        },
+        move |s, _tx, (profile_id, result)| {
+            Update::Done(finish_app_action(s, action, profile_id, app_id, result))
+        },
+    );
+}
+
+/// The domain half of a finished app action: clear the busy state and reload the library on
+/// success. The UI reports a failure and dismisses the action menu either way.
+fn finish_app_action(
+    s: &mut State,
+    action: AppAction,
+    profile_id: String,
+    app_id: String,
+    result: Result<(), ActionError>,
+) -> Outcome {
+    s.domain.pending_app_action = None;
+    match &result {
+        Ok(()) => {
+            crate::domain::apps::refresh_apps(s, &profile_id);
+        }
+        Err(error) => {
+            tracing::warn!(%error, action = action.label(), "app action failed");
+        }
+    }
+    Outcome::AppAction {
+        profile_id,
+        app_id,
+        action,
+        result,
+    }
+}
+
+/// Joins an existing lobby (PIN optional).
+pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
+    if s.domain.pending_lobby_action.is_some() {
+        return;
+    }
+    let Some(api) = s.api.clone() else {
+        return;
+    };
+
+    let session_id = session_id(s);
+    s.domain.pending_lobby_action = Some(PendingLobbyAction {
+        lobby_id: lobby_id.clone(),
+        action: LobbyAction::Join,
+    });
+
+    api.run(
+        move |client| {
+            let lobby_id = lobby_id.clone();
+            async move {
+                let result = match session_id {
+                    Ok(session_id) => client
+                        .lobbies()
+                        .join(lobby_id.clone(), session_id, pin)
+                        .await
+                        .map(|_| ())
+                        .map_err(ActionError::from),
+                    Err(error) => Err(error),
+                };
+                (lobby_id, result)
+            }
+        },
+        move |s, _tx, (lobby_id, result)| {
+            s.domain.pending_lobby_action = None;
+            Update::Done(Outcome::LobbyAction {
+                lobby_id,
+                action: LobbyAction::Join,
+                result,
+            })
+        },
+    );
+}
+
+/// Stops a lobby (PIN optional). On success the lobby disappears from state immediately.
+pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
+    if s.domain.pending_lobby_action.is_some() {
+        return;
+    }
+    let Some(api) = s.api.clone() else {
+        return;
+    };
+
+    s.domain.pending_lobby_action = Some(PendingLobbyAction {
+        lobby_id: lobby_id.clone(),
+        action: LobbyAction::Stop,
+    });
+
+    api.run(
+        {
+            let lobby_id = lobby_id.clone();
+            move |client| {
+                let lobby_id = lobby_id.clone();
+                async move {
+                    let result = client
+                        .lobbies()
+                        .stop(lobby_id.clone(), pin)
+                        .await
+                        .map(|_| ())
+                        .map_err(ActionError::from);
+                    (lobby_id, result)
+                }
+            }
+        },
+        move |s, _tx, (lobby_id, result)| {
+            s.domain.pending_lobby_action = None;
+            if result.is_ok() {
+                remove_lobby(s, &lobby_id);
+            }
+            Update::Done(Outcome::LobbyAction {
+                lobby_id,
+                action: LobbyAction::Stop,
+                result,
+            })
+        },
+    );
+}
+
+/// Removes a lobby from every place it is listed after it stopped: the same change as Wolf's
+/// stop event, so the library's cached cards rebuild too.
+fn remove_lobby(s: &mut State, lobby_id: &str) {
+    crate::domain::events::apply_lobby_event(
+        s,
+        &wolf_api::events::WolfEvent::LobbyStopped(lobby_id.to_owned()),
+    );
+}
+
+/// The lobby dialog's local PIN check before stopping a profile's lobby.
+pub fn profile_pin_matches(expected: Option<&Vec<i64>>, entered: &[i64]) -> bool {
+    expected.is_some_and(|pin| pin.as_slice() == entered)
+}
+
+/// This UI's Moonlight session, read from state on the UI thread (never from the environment on
+/// a worker), ready to move into a request.
+fn session_id(s: &State) -> Result<String, ActionError> {
+    s.domain
+        .session_id
+        .clone()
+        .map_err(|_| ActionError::NoSession)
+}
+
+/// Runs the actual app action. Blocking network work happens here, off the UI thread.
+async fn app_action(
+    api: &wolf_api::WolfApi,
+    profile_id: &str,
+    app: &AppCardData,
+    action: AppAction,
+    pin: Option<Vec<i64>>,
+    session_id: Result<String, ActionError>,
+) -> Result<(), ActionError> {
+    match action {
+        AppAction::Start => start_app(api, profile_id, app, false, None, session_id?).await,
+        AppAction::Connect => connect_app(api, profile_id, app, session_id?).await,
+        AppAction::StartCoop => start_app(api, profile_id, app, true, pin, session_id?).await,
+        AppAction::Stop => stop_app(api, profile_id, app).await,
+        // `run_app_action` starts pulls before it gets here.
+        AppAction::CheckUpdate | AppAction::Download => Ok(()),
+    }
+}
+
+async fn start_app(
+    api: &wolf_api::WolfApi,
+    profile_id: &str,
     app: &AppCardData,
     multi_user: bool,
     pin: Option<Vec<i64>>,
-) -> Result<(), String> {
-    let api = ApiContext::consume();
-    let session_id = current_session_id()?;
+    session_id: String,
+) -> Result<(), ActionError> {
     let session = api
         .sessions()
         .by_client_id(&session_id)
-        .await
-        .map_err(api_error_message)?
+        .await?
         .unwrap_or_else(fallback_session);
     let lobby_id = if multi_user {
         None
     } else {
-        running_lobby(&api, &profile_id, app, false)
+        running_lobby(api, profile_id, app, false)
             .await?
             .map(|lobby| lobby.id)
     };
@@ -55,9 +341,9 @@ async fn start_app(
         Some(lobby_id) => lobby_id,
         None => {
             let lobby_name = if multi_user {
-                creator_lobby_name(&api, &profile_id)
+                creator_lobby_name(api, profile_id)
                     .await
-                    .unwrap_or_else(|_| app.title.clone())
+                    .unwrap_or_else(|| app.title.clone())
             } else {
                 app.title.clone()
             };
@@ -69,78 +355,36 @@ async fn start_app(
                 lobby_name,
                 pin.clone(),
             );
-            api.lobbies()
-                .create(&lobby)
-                .await
-                .map_err(api_error_message)?
-                .lobby_id
+            api.lobbies().create(&lobby).await?.lobby_id
         }
     };
 
-    api.lobbies()
-        .join(lobby_id, session_id, pin)
-        .await
-        .map_err(api_error_message)?;
+    api.lobbies().join(lobby_id, session_id, pin).await?;
     Ok(())
 }
 
-pub(crate) async fn join_lobby(
-    lobby_id: String,
-    pin: Option<Vec<i64>>,
-) -> Result<bool, std::io::Error> {
-    let api = ApiContext::consume();
-    let session_id = current_session_id().map_err(std::io::Error::other)?;
-
-    api.lobbies()
-        .join(lobby_id, session_id, pin)
-        .await
-        .map_err(|error| std::io::Error::other(api_error_message(error)))?;
-    Ok(true)
-}
-
-pub(crate) async fn stop_lobby(
-    lobby_id: String,
-    pin: Option<Vec<i64>>,
-) -> Result<bool, std::io::Error> {
-    ApiContext::consume()
-        .lobbies()
-        .stop(lobby_id, pin)
-        .await
-        .map_err(|error| std::io::Error::other(api_error_message(error)))?;
-    Ok(true)
-}
-
-fn api_error_message(error: ApiError) -> String {
-    match error {
-        ApiError::Timeout => "Request timed out".to_string(),
-        ApiError::Wolf { message, .. } => message,
-        ApiError::Status { body, .. } => body,
-        error => error.to_string(),
-    }
-}
-
-async fn connect_app(profile_id: &str, app: &AppCardData) -> Result<(), String> {
-    let api = ApiContext::consume();
-    let session_id = current_session_id()?;
-    let lobby = running_lobby(&api, profile_id, app, false)
+async fn connect_app(
+    api: &wolf_api::WolfApi,
+    profile_id: &str,
+    app: &AppCardData,
+    session_id: String,
+) -> Result<(), ActionError> {
+    let lobby = running_lobby(api, profile_id, app, false)
         .await?
-        .ok_or_else(|| "No running lobby found for this app.".to_string())?;
-    api.lobbies()
-        .join(lobby.id, session_id, None)
-        .await
-        .map_err(|error| error.to_string())?;
+        .ok_or(ActionError::NoRunningLobby)?;
+    api.lobbies().join(lobby.id, session_id, None).await?;
     Ok(())
 }
 
-async fn stop_app(profile_id: &str, app: &AppCardData) -> Result<(), String> {
-    let api = ApiContext::consume();
-    let lobby = running_lobby(&api, profile_id, app, false)
+async fn stop_app(
+    api: &wolf_api::WolfApi,
+    profile_id: &str,
+    app: &AppCardData,
+) -> Result<(), ActionError> {
+    let lobby = running_lobby(api, profile_id, app, false)
         .await?
-        .ok_or_else(|| "No running lobby found for this app.".to_string())?;
-    api.lobbies()
-        .stop(lobby.id, None)
-        .await
-        .map_err(|error| error.to_string())?;
+        .ok_or(ActionError::NoRunningLobby)?;
+    api.lobbies().stop(lobby.id, None).await?;
     Ok(())
 }
 
@@ -149,12 +393,8 @@ async fn running_lobby(
     profile_id: &str,
     app: &AppCardData,
     multi_user: bool,
-) -> Result<Option<Lobby>, String> {
-    let lobbies = api
-        .lobbies()
-        .list()
-        .await
-        .map_err(|error| error.to_string())?;
+) -> Result<Option<Lobby>, ActionError> {
+    let lobbies = api.lobbies().list().await?;
     Ok(lobbies
         .lobbies
         .into_iter()
@@ -162,7 +402,7 @@ async fn running_lobby(
 }
 
 fn build_lobby(
-    profile_id: String,
+    profile_id: &str,
     app: &AppCardData,
     session: &wolf_api::sessions::Session,
     multi_user: bool,
@@ -186,7 +426,7 @@ fn build_lobby(
         multi_user,
         name,
         pin,
-        profile_id: profile_id.clone(),
+        profile_id: profile_id.to_string(),
         runner: app.source.runner.clone(),
         runner_state_folder: format!("profile-data/{profile_id}/{runner_name}"),
         stop_when_everyone_leaves: false,
@@ -201,18 +441,18 @@ fn build_lobby(
     }
 }
 
-async fn creator_lobby_name(api: &wolf_api::WolfApi, profile_id: &str) -> Result<String, String> {
+/// "Alice's lobby", or `None` when the profile can't be read (the caller names it after the app).
+async fn creator_lobby_name(api: &wolf_api::WolfApi, profile_id: &str) -> Option<String> {
     let profile = api
         .profiles()
         .list()
         .await
-        .map_err(|error| error.to_string())?
+        .ok()?
         .profiles
         .into_iter()
-        .find(|profile| profile.id == profile_id)
-        .ok_or_else(|| "Profile not found.".to_string())?;
+        .find(|profile| profile.id == profile_id)?;
 
-    Ok(format!("{}'s lobby", profile.name))
+    Some(format!("{}'s lobby", profile.name))
 }
 
 fn partial_client_settings(settings: &ClientSettings) -> PartialClientSettings {
@@ -290,6 +530,27 @@ fn fallback_session() -> wolf_api::sessions::Session {
     }
 }
 
+/// App dialog error text.
+pub fn error_message(action: AppAction, error: &ActionError) -> String {
+    match error {
+        ActionError::Timeout => format!("{} timed out. Try again.", action.label()),
+        ActionError::NotFound if action == AppAction::StartCoop => {
+            "Lobby or session not found. Refresh and try again.".to_string()
+        }
+        _ => format!("{} failed. Try again.", action.label()),
+    }
+}
+
+/// Lobby dialog error text.
+pub fn lobby_error_message(action: LobbyAction, error: &ActionError) -> String {
+    match error {
+        ActionError::InvalidPin => INCORRECT_PIN_MESSAGE.to_string(),
+        ActionError::Timeout => format!("{} timed out. Try again.", action.label()),
+        ActionError::NotFound => "Lobby or session not found. Refresh and try again.".to_string(),
+        error => format!("{} failed: {error}", action.label()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +592,222 @@ mod tests {
                 Some(expected)
             );
         }
+    }
+
+    #[test]
+    fn controller_overrides_are_mapped_without_loss() {
+        let cases = [
+            (
+                ClientSettingsControllersOverrideItem::Xbox,
+                PartialClientSettingsControllersOverrideItem::Xbox,
+            ),
+            (
+                ClientSettingsControllersOverrideItem::Ps,
+                PartialClientSettingsControllersOverrideItem::Ps,
+            ),
+            (
+                ClientSettingsControllersOverrideItem::Nintendo,
+                PartialClientSettingsControllersOverrideItem::Nintendo,
+            ),
+            (
+                ClientSettingsControllersOverrideItem::Auto,
+                PartialClientSettingsControllersOverrideItem::Auto,
+            ),
+        ];
+
+        for (source, expected) in cases {
+            assert_eq!(partial_controller_override(source), expected);
+        }
+    }
+
+    #[test]
+    fn app_errors_use_player_facing_wording() {
+        assert_eq!(
+            error_message(AppAction::Start, &ActionError::Timeout),
+            "Start timed out. Try again."
+        );
+        assert_eq!(
+            error_message(AppAction::StartCoop, &ActionError::NotFound),
+            "Lobby or session not found. Refresh and try again."
+        );
+        assert_eq!(
+            error_message(AppAction::Start, &ActionError::Other("boom".into())),
+            "Start failed. Try again."
+        );
+    }
+
+    #[test]
+    fn lobby_errors_use_player_facing_wording() {
+        assert_eq!(
+            lobby_error_message(LobbyAction::Join, &ActionError::InvalidPin),
+            INCORRECT_PIN_MESSAGE
+        );
+        assert_eq!(
+            lobby_error_message(LobbyAction::Stop, &ActionError::Timeout),
+            "Lobby stop timed out. Try again."
+        );
+        assert_eq!(
+            lobby_error_message(LobbyAction::Join, &ActionError::NotFound),
+            "Lobby or session not found. Refresh and try again."
+        );
+        assert_eq!(
+            lobby_error_message(LobbyAction::Join, &ActionError::Other("boom".into())),
+            "Lobby join failed: boom"
+        );
+    }
+
+    #[test]
+    fn api_errors_convert_once_into_what_the_player_is_told() {
+        assert_eq!(ActionError::from(ApiError::Timeout), ActionError::Timeout);
+        let wolf = |message: &str| ActionError::from_wolf(message.to_string());
+        assert_eq!(wolf("Invalid PIN"), ActionError::InvalidPin);
+        assert_eq!(wolf("lobby or session NOT found"), ActionError::NotFound);
+        assert_eq!(
+            wolf("Lobby is full"),
+            ActionError::Other("Lobby is full".to_string())
+        );
+    }
+
+    /// Wolf accepts the connection and never answers. A timeout must read as one for every action,
+    /// instead of being stringified into a generic failure.
+    #[test]
+    fn a_stop_that_times_out_says_it_timed_out() {
+        let client = silent_wolf();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let data = crate::dev::fixtures::apps_data(crate::dev::fixtures::ALICE_PROFILE_ID);
+        let app = crate::dev::fixtures::app_cards(
+            &data,
+            crate::dev::fixtures::ALICE_PROFILE_ID,
+            crate::domain::apps::AppFilter::Available,
+        )
+        .remove(0);
+
+        for action in [AppAction::Stop, AppAction::Connect, AppAction::Start] {
+            let error = runtime
+                .block_on(app_action(
+                    &client,
+                    crate::dev::fixtures::ALICE_PROFILE_ID,
+                    &app,
+                    action,
+                    None,
+                    Ok("4242".to_string()),
+                ))
+                .expect_err("Wolf never answered");
+
+            assert_eq!(
+                error_message(action, &error),
+                format!("{} timed out. Try again.", action.label())
+            );
+        }
+    }
+
+    /// A Wolf API client whose server accepts connections and never answers.
+    fn silent_wolf() -> wolf_api::WolfApi {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                held.push(stream);
+            }
+        });
+        wolf_api::client_with_config(
+            wolf_api::ClientConfig::new()
+                .transport(wolf_api::ApiTransport::Tcp)
+                .base_url(format!("http://{addr}"))
+                .request_timeout(std::time::Duration::from_millis(200)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn actions_read_the_session_from_state() {
+        let mut s = crate::state::State::default();
+        s.domain.session_id = Ok("moonlight-7".to_string());
+        assert_eq!(session_id(&s), Ok("moonlight-7".to_string()));
+        s.domain.session_id = Err("WOLF_SESSION_ID is not set.".to_string());
+        assert_eq!(session_id(&s), Err(ActionError::NoSession));
+    }
+
+    /// The domain half: the busy flag clears and the failure goes back to the caller.
+    #[test]
+    fn a_finished_app_action_clears_the_busy_state_and_reports_the_result() {
+        let mut s = crate::state::State::default();
+        s.domain.pending_app_action = Some(PendingAppAction {
+            profile_id: "alice".to_owned(),
+            app_id: "254488297".to_owned(),
+            action: AppAction::Start,
+        });
+        let error = ActionError::Other("Wolf did not start the game.".to_owned());
+
+        let outcome = finish_app_action(
+            &mut s,
+            AppAction::Start,
+            "alice".to_owned(),
+            "254488297".to_owned(),
+            Err(error.clone()),
+        );
+
+        assert!(s.domain.pending_app_action.is_none());
+        assert!(matches!(
+            outcome,
+            Outcome::AppAction { result: Err(reported), .. } if reported == error
+        ));
+    }
+
+    #[test]
+    fn profile_pin_must_match_exactly() {
+        let pin = vec![1, 2, 3, 4];
+        assert!(profile_pin_matches(Some(&pin), &[1, 2, 3, 4]));
+        assert!(!profile_pin_matches(Some(&pin), &[1, 2, 3]));
+        assert!(!profile_pin_matches(None, &[1, 2, 3, 4]));
+    }
+
+    #[test]
+    fn removing_a_stopped_lobby_clears_it_from_every_list() {
+        let mut s = crate::state::State::default();
+        crate::dev::fixtures::fill(&mut s);
+        assert!(
+            s.domain
+                .lobbies
+                .iter()
+                .any(|lobby| lobby.id == "fixture-lobby-coop")
+        );
+        assert!(
+            s.domain
+                .apps_ready(crate::dev::fixtures::STRESS_PROFILE_ID)
+                .is_some_and(|data| data
+                    .lobbies
+                    .iter()
+                    .any(|lobby| lobby.id == "fixture-lobby-arcade"))
+        );
+
+        remove_lobby(&mut s, "fixture-lobby-coop");
+        remove_lobby(&mut s, "fixture-lobby-arcade");
+
+        assert!(s.domain.lobbies.is_empty());
+        for data in s.domain.loaded_apps() {
+            assert!(data.lobbies.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_stopped_lobby_rebuilds_the_app_cards() {
+        let mut s = State::default();
+        crate::dev::fixtures::fill(&mut s);
+        let revision = s.domain.apps_revision;
+
+        remove_lobby(&mut s, "fixture-lobby-arcade");
+
+        assert_ne!(
+            s.domain.apps_revision, revision,
+            "the card that showed Playing is rebuilt"
+        );
+        let revision = s.domain.apps_revision;
+        remove_lobby(&mut s, "fixture-lobby-arcade");
+        assert_eq!(s.domain.apps_revision, revision, "nothing left to rebuild");
     }
 }

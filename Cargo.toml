@@ -1,6 +1,5 @@
 [workspace]
 members = ["crates/*"]
-exclude = ["crates/wolf-ui-rune"]
 default-members = ["crates/wolf-ui"]
 resolver = "3"
 
@@ -25,21 +24,25 @@ needless_collect = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 
-[profile.desktop-release]
-inherits = "release"
-strip = false
-
 [workspace.dependencies]
-base64 = "0.23"
-dioxus = { version = "0.7.9", features = ["router"] }
-dioxus-free-icons = { version = "0.10", features = ["hero-icons-solid"] }
 futures-util = "0.3"
-gilrs = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["time"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tw_merge = "0.1.21"
 
 wolf-api = { path = "crates/wolf-api" }
+
+[patch.crates-io]
+# Rune's forks, at the same revision as `rune` and `rune-media` in crates/wolf-ui. Only the
+# patches the Wolf-only feature set pulls in (no accesskit, no sctk-adwaita CSD frame).
+winit = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
+
+# Keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

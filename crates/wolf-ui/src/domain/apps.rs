@@ -1,65 +1,274 @@
+//! Apps screen data: a profile's apps, their live status, the actions each offers, and the
+//! lobbies started from them.
+
 use std::collections::HashMap;
 
-use dioxus::prelude::*;
+use wolf_api::events::WolfEvent;
 use wolf_api::lobbies::Lobby;
 use wolf_api::profiles::App;
 use wolf_api::types::{AppDocker, Runner};
 
-use crate::api::ApiContext;
-use crate::components::{AppAction, AppCardData, AppStatus, AppStatusKind, AppStatusTone};
-use crate::domain::image_loader::load_image_src;
+use crate::api::Update;
+use crate::domain::{Loadable, Outcome};
+use crate::state::State;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AppFilter {
+/// Shown when a profile's apps cannot be fetched.
+pub const APPS_LOAD_ERROR: &str =
+    "Apps could not be loaded. Check that Wolf is running, then try again.";
+
+/// Shown when Wolf answers the apps request with `success: false`. That is a failure, not an
+/// empty library: the screen shows this and offers Retry.
+pub const APPS_UNSUCCESSFUL: &str =
+    "Wolf returned an unsuccessful app response. Try again once the service is ready.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppFilter {
+    #[default]
     Available,
     Alphabetical,
 }
 
-#[derive(Clone, PartialEq)]
-pub(crate) struct AppsState {
-    pub apps: Vec<App>,
-    pub lobbies: Vec<Lobby>,
-    pub images: HashMap<String, bool>,
-    pub covers: HashMap<String, String>,
+impl AppFilter {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Available => "Available",
+            Self::Alphabetical => "A-Z",
+        }
+    }
+
+    #[cfg(test)]
+    pub fn next(self) -> Self {
+        match self {
+            Self::Available => Self::Alphabetical,
+            Self::Alphabetical => Self::Available,
+        }
+    }
 }
 
-pub(crate) async fn load_apps_state(profile_id: String) -> Result<AppsState, String> {
-    let api = ApiContext::consume();
-    let response = api.profiles().apps(&profile_id).await.map_err(|_| {
-        "Apps could not be loaded. Check that Wolf is running, then try again.".to_string()
-    })?;
-    let lobby_response = api.lobbies().list().await.map_err(|_| {
-        "Apps could not be loaded. Check that Wolf is running, then try again.".to_string()
-    })?;
-    let images = image_availability(&api, &response.apps).await;
-    let covers = cover_images(&api, &response.apps).await;
+/// What the app card shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppStatusKind {
+    Ready,
+    Playing,
+    MissingImage,
+}
 
-    Ok(AppsState {
-        apps: response.apps,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppStatusTone {
+    Ready,
+    Warning,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppStatus {
+    pub kind: AppStatusKind,
+    pub label: String,
+    pub tone: AppStatusTone,
+}
+
+/// The dialog actions an app offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppAction {
+    Start,
+    Connect,
+    StartCoop,
+    Stop,
+    CheckUpdate,
+    Download,
+}
+
+impl AppAction {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Start => "Start",
+            Self::Connect => "Connect",
+            Self::StartCoop => "Start Co-op",
+            Self::Stop => "Stop",
+            Self::CheckUpdate => "Check for Update",
+            Self::Download => "Download",
+        }
+    }
+
+    /// Actions that start an image pull instead of a lobby request.
+    pub const fn is_pull(self) -> bool {
+        matches!(self, Self::CheckUpdate | Self::Download)
+    }
+
+    pub const fn pull_kind(self) -> Option<crate::domain::image_pulls::PullKind> {
+        match self {
+            Self::CheckUpdate => Some(crate::domain::image_pulls::PullKind::Update),
+            Self::Download => Some(crate::domain::image_pulls::PullKind::Download),
+            _ => None,
+        }
+    }
+}
+
+/// One app card, ready for a screen to render.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppCardData {
+    pub id: String,
+    pub title: String,
+    /// "Docker" or "Process".
+    pub runner: String,
+    pub source: App,
+    pub status: AppStatus,
+    pub supports_hdr: bool,
+}
+
+/// A profile's apps plus the lobbies and Docker image availability that decide their status.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AppsData {
+    pub apps: Vec<App>,
+    pub lobbies: Vec<Lobby>,
+    /// Whether each referenced Docker image exists locally. Missing entries count as present.
+    pub images: HashMap<String, bool>,
+}
+
+/// Fetch a profile's apps and lobbies and check every Docker image once.
+///
+/// Image inspection failures count as "present" so an unreachable Docker daemon never hides apps.
+pub async fn fetch_apps(api: &wolf_api::WolfApi, profile_id: &str) -> Result<AppsData, String> {
+    let response = api.profiles().apps(profile_id).await.map_err(|error| {
+        tracing::warn!(profile_id, %error, "failed to load profile apps");
+        APPS_LOAD_ERROR.to_string()
+    })?;
+    // Fail fast: an unsuccessful response is an error state, and there is no reason to inspect
+    // lobbies or Docker images to draw it.
+    let apps = checked_apps(response)?;
+    let lobby_response = api.lobbies().list().await.map_err(|error| {
+        tracing::warn!(profile_id, %error, "failed to load lobbies");
+        APPS_LOAD_ERROR.to_string()
+    })?;
+    let images = image_availability(api, &apps).await;
+
+    Ok(AppsData {
+        apps,
         lobbies: lobby_response.lobbies,
         images,
-        covers,
     })
 }
 
-pub(crate) async fn listen_for_lobby_events(profile_id: String, lobbies: Signal<Vec<Lobby>>) {
-    let _ = ApiContext::consume()
-        .events()
-        .listen(|event| apply_wolf_event(&profile_id, event, lobbies))
-        .await;
+/// The apps half of an apps response: `success: false` is a load failure, not an empty library.
+///
+/// Treating it as `Ok(vec![])` would tell the player "No apps found" when Wolf actually failed.
+pub fn checked_apps(response: wolf_api::profiles::AppListResponse) -> Result<Vec<App>, String> {
+    if response.success {
+        Ok(response.apps)
+    } else {
+        Err(APPS_UNSUCCESSFUL.to_string())
+    }
 }
 
-pub(crate) fn sorted_apps(
+/// Entering a profile's library, or Retry: the first visit (or a retry from the error) shows the
+/// loading skeleton; a library already loaded stays on screen while it refreshes. Returns whether
+/// a request was started: one per profile at a time, shared with [`refresh_apps`].
+pub fn load_apps(s: &mut State, profile_id: &str) -> bool {
+    let Some(api) = s.api.clone() else {
+        return false;
+    };
+    let remote = s
+        .domain
+        .profile_apps
+        .entry(profile_id.to_owned())
+        .or_default();
+    // The skeleton (or the error) was up: when this lands, its first card or Retry takes focus.
+    let first = !matches!(remote.data, Loadable::Ready(_));
+    if !remote.start() {
+        return false;
+    }
+    fetch_into_state(&api, profile_id, first);
+    true
+}
+
+/// Refresh after an action or on the apps screen's timer, without showing the loading state
+/// again (keeps the screen stable). Returns whether a request was started: none while one for this
+/// profile is already out.
+///
+/// A failed refresh becomes the error state: the user sees "Apps unavailable" with Retry rather
+/// than a stale library pretending Wolf is healthy. An identical result does not touch state, so a
+/// quiet library never redraws on the timer.
+pub fn refresh_apps(s: &mut State, profile_id: &str) -> bool {
+    let Some(api) = s.api.clone() else {
+        return false;
+    };
+    if !s
+        .domain
+        .profile_apps
+        .entry(profile_id.to_owned())
+        .or_default()
+        .refresh()
+    {
+        return false;
+    }
+    fetch_into_state(&api, profile_id, false);
+    true
+}
+
+fn fetch_into_state(api: &crate::api::Api, profile_id: &str, first: bool) {
+    let profile_id = profile_id.to_owned();
+    api.run(
+        move |client| async move {
+            let result = fetch_apps(&client, &profile_id).await;
+            (profile_id, result)
+        },
+        move |s, _tx, (profile_id, result)| {
+            let changed = store_apps_result(s, &profile_id, result);
+            Update::Done(Outcome::AppsLoaded {
+                profile_id,
+                first,
+                changed,
+            })
+        },
+    );
+}
+
+/// Land one apps fetch/refresh result, but only when it differs from what the screen already
+/// shows. Returns whether state changed.
+///
+/// This is what keeps the timer from redrawing an idle library: an unchanged response is dropped
+/// before it bumps `apps_revision`, so the cached card view models are not invalidated either.
+pub fn store_apps_result(
+    s: &mut State,
+    profile_id: &str,
+    result: Result<AppsData, String>,
+) -> bool {
+    if let Err(message) = &result {
+        tracing::warn!(profile_id, %message, "apps request failed");
+    }
+    let changed = s
+        .domain
+        .profile_apps
+        .entry(profile_id.to_owned())
+        .or_default()
+        .replace(result);
+    if changed {
+        s.domain.apps_revision = s.domain.apps_revision.wrapping_add(1);
+    }
+    changed
+}
+
+/// One app's card with its status, without building (or sorting) the rest of the library.
+pub fn app_card(data: &AppsData, profile_id: &str, app_id: &str) -> Option<AppCardData> {
+    let app = data.apps.iter().find(|app| app.id == app_id)?;
+    Some(app_card_data(
+        profile_id,
+        app.clone(),
+        &data.lobbies,
+        &data.images,
+    ))
+}
+
+/// Sorts apps for display and attaches status. Availability first, alphabetical option.
+pub fn sorted_apps(
     profile_id: &str,
     apps: Vec<App>,
     lobbies: &[Lobby],
     images: &HashMap<String, bool>,
-    covers: &HashMap<String, String>,
     filter: AppFilter,
 ) -> Vec<AppCardData> {
     let mut apps = apps
         .into_iter()
-        .map(|app| app_card_data(profile_id, app, lobbies, images, covers))
+        .map(|app| app_card_data(profile_id, app, lobbies, images))
         .collect::<Vec<_>>();
 
     match filter {
@@ -72,7 +281,8 @@ pub(crate) fn sorted_apps(
     apps
 }
 
-pub(crate) fn app_actions(app: &AppCardData) -> Vec<AppAction> {
+/// Which dialog actions an app offers.
+pub fn app_actions(app: &AppCardData) -> Vec<AppAction> {
     if app.status.kind == AppStatusKind::MissingImage {
         return vec![AppAction::Download];
     }
@@ -88,31 +298,29 @@ pub(crate) fn app_actions(app: &AppCardData) -> Vec<AppAction> {
     actions
 }
 
-pub(crate) fn filter_label(filter: AppFilter) -> &'static str {
-    match filter {
-        AppFilter::Available => "Available",
-        AppFilter::Alphabetical => "A-Z",
-    }
-}
-
-fn apply_wolf_event(
+/// Apply a live Wolf event to one profile's lobby list. Returns whether anything changed.
+pub fn apply_profile_lobby_event(
     profile_id: &str,
-    event: wolf_api::events::WolfEvent,
-    mut lobbies: Signal<Vec<Lobby>>,
-) {
+    lobbies: &mut Vec<Lobby>,
+    event: &WolfEvent,
+) -> bool {
     match event {
-        wolf_api::events::WolfEvent::LobbyCreated(lobby)
-            if lobby.started_by_profile_id == profile_id =>
-        {
-            lobbies.with_mut(|items| {
-                items.retain(|item| item.id != lobby.id);
-                items.push(*lobby);
-            });
+        WolfEvent::LobbyCreated(lobby) if lobby.started_by_profile_id == profile_id => {
+            // Wolf can re-announce a lobby that is already listed; that is not a change, and
+            // redrawing the library for it would be idle work.
+            if lobbies.iter().any(|item| item == lobby.as_ref()) {
+                return false;
+            }
+            lobbies.retain(|item| item.id != lobby.id);
+            lobbies.push((**lobby).clone());
+            true
         }
-        wolf_api::events::WolfEvent::LobbyStopped(lobby_id) => {
-            lobbies.with_mut(|items| items.retain(|item| item.id != lobby_id));
+        WolfEvent::LobbyStopped(lobby_id) => {
+            let before = lobbies.len();
+            lobbies.retain(|item| &item.id != lobby_id);
+            lobbies.len() != before
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -144,26 +352,11 @@ async fn image_availability(api: &wolf_api::WolfApi, apps: &[App]) -> HashMap<St
         .collect()
 }
 
-async fn cover_images(api: &wolf_api::WolfApi, apps: &[App]) -> HashMap<String, String> {
-    let checks = apps.iter().filter_map(|app| {
-        let app_id = app.id.clone();
-        cover_path(app)
-            .map(|path| async move { load_image_src(api, &path).await.map(|src| (app_id, src)) })
-    });
-
-    futures_util::future::join_all(checks)
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
-}
-
 fn app_card_data(
     profile_id: &str,
     app: App,
     lobbies: &[Lobby],
     images: &HashMap<String, bool>,
-    covers: &HashMap<String, String>,
 ) -> AppCardData {
     let image = docker_image(&app);
     let image_exists = image
@@ -197,14 +390,14 @@ fn app_card_data(
         id: app.id.clone(),
         title: app.title.clone(),
         runner: runner_label(&app.runner).to_string(),
-        source: app.clone(),
         status,
         supports_hdr: app.support_hdr,
-        cover_src: covers.get(&app.id).cloned(),
+        source: app,
     }
 }
 
-pub(crate) fn is_app_lobby(profile_id: &str, app: &App, lobby: &Lobby, multi_user: bool) -> bool {
+/// Whether a lobby was started for `app` by `profile_id` in the given mode.
+pub fn is_app_lobby(profile_id: &str, app: &App, lobby: &Lobby, multi_user: bool) -> bool {
     lobby.started_by_profile_id == profile_id
         && lobby.multi_user == multi_user
         && (lobby.name == app.title || runner_matches(&app.runner, &lobby.runner))
@@ -218,15 +411,8 @@ fn runner_matches(app_runner: &Runner, lobby_runner: &Runner) -> bool {
     }
 }
 
-pub(crate) fn docker_image(app: &App) -> Option<&str> {
+pub fn docker_image(app: &App) -> Option<&str> {
     docker_runner(app).map(|runner| runner.image.as_str())
-}
-
-fn cover_path(app: &App) -> Option<String> {
-    app.icon_png_path
-        .as_ref()
-        .filter(|path| !path.trim().is_empty())
-        .cloned()
 }
 
 fn docker_runner(app: &App) -> Option<&AppDocker> {
@@ -236,7 +422,7 @@ fn docker_runner(app: &App) -> Option<&AppDocker> {
     }
 }
 
-fn runner_label(runner: &Runner) -> &'static str {
+pub fn runner_label(runner: &Runner) -> &'static str {
     match runner {
         Runner::Docker(_) => "Docker",
         Runner::Cmd(_) => "Process",
@@ -244,203 +430,4 @@ fn runner_label(runner: &Runner) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use wolf_api::types::{AppCmd, AppCmdType, AppDockerType};
-
-    #[test]
-    fn sorted_apps_marks_running_and_missing_image_states() {
-        let apps = vec![
-            docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam"),
-            cmd_app("retroarch", "RetroArch", "retroarch"),
-        ];
-        let lobbies = vec![lobby(
-            "lobby-1",
-            "profile-1",
-            "Steam",
-            docker_lobby_runner("steam"),
-            false,
-        )];
-        let images = HashMap::from([("ghcr.io/wolf/steam".to_string(), false)]);
-        let apps = sorted_apps(
-            "profile-1",
-            apps,
-            &lobbies,
-            &images,
-            &HashMap::new(),
-            AppFilter::Available,
-        );
-
-        assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
-        assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
-    }
-
-    #[test]
-    fn unavailable_apps_only_offer_download_action() {
-        let apps = vec![docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam")];
-        let images = HashMap::from([("ghcr.io/wolf/steam".to_string(), false)]);
-        let app = sorted_apps(
-            "profile-1",
-            apps,
-            &[],
-            &images,
-            &HashMap::new(),
-            AppFilter::Available,
-        )
-        .into_iter()
-        .next()
-        .expect("app is present");
-
-        assert!(matches!(app.status.kind, AppStatusKind::MissingImage));
-        assert_eq!(app_actions(&app), vec![AppAction::Download]);
-    }
-
-    #[test]
-    fn only_docker_apps_offer_update_action() {
-        let apps = vec![
-            docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam"),
-            cmd_app("retroarch", "RetroArch", "retroarch"),
-        ];
-        let apps = sorted_apps(
-            "profile-1",
-            apps,
-            &[],
-            &HashMap::new(),
-            &HashMap::new(),
-            AppFilter::Alphabetical,
-        );
-
-        assert_eq!(
-            app_actions(&apps[0]),
-            vec![AppAction::Start, AppAction::StartCoop]
-        );
-        assert_eq!(
-            app_actions(&apps[1]),
-            vec![
-                AppAction::Start,
-                AppAction::StartCoop,
-                AppAction::CheckUpdate
-            ]
-        );
-    }
-
-    #[test]
-    fn lobbies_match_by_profile_mode_and_runner_identity() {
-        let app = docker_app("steam", "Steam Big Picture", "steam", "ghcr.io/wolf/steam");
-        let lobby = lobby(
-            "lobby-1",
-            "profile-1",
-            "Different title",
-            docker_lobby_runner("steam"),
-            false,
-        );
-
-        assert!(is_app_lobby("profile-1", &app, &lobby, false));
-        assert!(!is_app_lobby("other-profile", &app, &lobby, false));
-        assert!(!is_app_lobby("profile-1", &app, &lobby, true));
-    }
-
-    #[test]
-    fn process_lobby_only_marks_the_named_app_as_playing() {
-        let run_cmd = "sh -c \"while :; do sleep 10; done\"";
-        let apps = vec![
-            cmd_app("process-1", "Process One", run_cmd),
-            cmd_app("process-2", "Process Two", run_cmd),
-        ];
-        let lobbies = vec![lobby(
-            "lobby-1",
-            "profile-1",
-            "Process One",
-            Runner::Cmd(AppCmd {
-                run_cmd: run_cmd.to_string(),
-                type_: AppCmdType::Process,
-            }),
-            false,
-        )];
-
-        let apps = sorted_apps(
-            "profile-1",
-            apps,
-            &lobbies,
-            &HashMap::new(),
-            &HashMap::new(),
-            AppFilter::Alphabetical,
-        );
-
-        assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
-        assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
-    }
-
-    fn docker_app(id: &str, title: &str, name: &str, image: &str) -> App {
-        App {
-            av1_gst_pipeline: String::new(),
-            h264_gst_pipeline: String::new(),
-            hevc_gst_pipeline: String::new(),
-            icon_png_path: None,
-            id: id.to_string(),
-            opus_gst_pipeline: String::new(),
-            render_node: String::new(),
-            runner: Runner::Docker(AppDocker {
-                base_create_json: None,
-                devices: Vec::new(),
-                env: Vec::new(),
-                image: image.to_string(),
-                mounts: Vec::new(),
-                name: name.to_string(),
-                ports: Vec::new(),
-                type_: AppDockerType::Docker,
-            }),
-            start_audio_server: false,
-            start_virtual_compositor: false,
-            support_hdr: false,
-            title: title.to_string(),
-        }
-    }
-
-    fn cmd_app(id: &str, title: &str, run_cmd: &str) -> App {
-        App {
-            av1_gst_pipeline: String::new(),
-            h264_gst_pipeline: String::new(),
-            hevc_gst_pipeline: String::new(),
-            icon_png_path: None,
-            id: id.to_string(),
-            opus_gst_pipeline: String::new(),
-            render_node: String::new(),
-            runner: Runner::Cmd(AppCmd {
-                run_cmd: run_cmd.to_string(),
-                type_: AppCmdType::Process,
-            }),
-            start_audio_server: false,
-            start_virtual_compositor: false,
-            support_hdr: false,
-            title: title.to_string(),
-        }
-    }
-
-    fn lobby(id: &str, profile_id: &str, name: &str, runner: Runner, multi_user: bool) -> Lobby {
-        Lobby {
-            connected_sessions: Vec::new(),
-            icon_png_path: None,
-            id: id.to_string(),
-            multi_user,
-            name: name.to_string(),
-            pin_required: false,
-            runner,
-            started_by_profile_id: profile_id.to_string(),
-            stop_when_everyone_leaves: false,
-        }
-    }
-
-    fn docker_lobby_runner(name: &str) -> Runner {
-        Runner::Docker(AppDocker {
-            base_create_json: None,
-            devices: Vec::new(),
-            env: Vec::new(),
-            image: String::new(),
-            mounts: Vec::new(),
-            name: name.to_string(),
-            ports: Vec::new(),
-            type_: AppDockerType::Docker,
-        })
-    }
-}
+mod tests;

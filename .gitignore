@@ -95,10 +95,6 @@ $RECYCLE.BIN/
 
 !Cargo.lock
 
-# Auto generated assets
-crates/wolf-ui/assets/dist
-/assets/
-
 # Mutable local Wolf development state
 dev/.state/
 
