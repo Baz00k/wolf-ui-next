@@ -2,8 +2,6 @@
 //!
 //! Keys are `<prefix>-1` … `<prefix>-0`, `<prefix>-backspace`, `<prefix>-clear`, so two keypads
 //! never collide and the focus system can target digits by key.
-//!
-//! A 3-column grid, digits 1–9 then Delete / 0 / Clear as Ghost buttons. Digit `1` autofocuses.
 
 use rune::{El, col, row, text};
 

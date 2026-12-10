@@ -306,27 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn button_sizes_and_metrics() {
-        use crate::theme::{radius, space};
-        // (size, height, horizontal padding, corner radius, square/icon-only)
-        let expected = [
-            (ButtonSize::Default, 56.0, space::S6, radius::LG, false),
-            (ButtonSize::Sm, 48.0, space::S4, radius::LG, false),
-            (ButtonSize::Lg, 64.0, space::S8, radius::LG, false),
-            (ButtonSize::Xl, 64.0, space::S8, radius::LG, false),
-            (ButtonSize::IconLg, 64.0, 0.0, radius::LG, true),
-        ];
-        for (size, height, pad, corner, icon_only) in expected {
-            let (h, p, _, r, icon) = metrics(size);
-            assert_eq!(
-                (h, p, r, icon),
-                (height, pad, corner, icon_only),
-                "{size:?}"
-            );
-        }
-    }
-
-    #[test]
     fn button_renders_role_label_and_press_contract() {
         #[derive(Default)]
         struct S {

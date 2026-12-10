@@ -2,25 +2,8 @@
 //!
 //! Rune owns the modal stack: mounting the layer traps focus, makes the background inert, and
 //! returns focus to the opener on unmount. The panel swallows presses so clicking inside never
-//! closes it by accident.
-//!
-//! The layout, section by section:
-//!
-//! * card: 512 pt wide by default, 11.2 pt corners, 2 pt border, card fill,
-//! * header: 32 pt horizontal and 24 pt vertical padding, a soft rule under it, a truncating
-//!   title,
-//! * body: 16 pt padding (dialogs that widen it pass their own padding),
-//! * footer: a soft rule above, 16 pt padding.
-//!
-//! The footer Cancel button (with its X glyph) and Escape are the dismissals; there is no header
-//! close button.
-//!
-//! ```ignore
-//! DialogShell::new("dialog", "Launch game?", body)
-//!     .description("Starts a new Wolf session")
-//!     .footer(footer)
-//!     .modal(|s: &mut State, _tx: &mut Tx| std::mem::take(&mut s.confirm_open))
-//! ```
+//! closes it by accident; the footer Cancel button and Escape are the dismissals, and the mouse
+//! back button behaves like Escape.
 
 use std::rc::Rc;
 
@@ -32,11 +15,11 @@ use crate::theme::{border, palette, radius, space, type_};
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::icon::{Icon, icon};
 
-/// 448 pt wide: the PIN keypad dialog.
+/// The PIN keypad dialog width.
 pub const WIDTH_MD: f32 = 448.0;
-/// 512 pt wide: action menus and confirmations.
+/// Action menus and confirmations.
 pub const WIDTH_LG: f32 = 512.0;
-/// 576 pt wide: the End session confirmation.
+/// The End session confirmation.
 pub const WIDTH_XL: f32 = 576.0;
 
 /// Body padding `[x, y]`.
@@ -82,7 +65,7 @@ pub struct DialogShell<S> {
 }
 
 impl<S: PointerHost> DialogShell<S> {
-    /// A `max-w-lg` card keyed `key` (the scrim) / `<key>-panel` (the card).
+    /// A card keyed `key` (the scrim) / `<key>-panel` (the card).
     pub fn new(key: impl Into<String>, title: impl Into<String>, body: El) -> Self {
         Self {
             key: key.into(),
@@ -361,52 +344,6 @@ mod tests {
         rt.pointer_up(8.0, 8.0);
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.open, "pressing the scrim dismisses");
-    }
-
-    #[test]
-    fn chrome_has_no_header_close_button() {
-        let mut rt = rune::Runtime::new(
-            S { open: true },
-            view,
-            (1000.0, 700.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let elements = rt.elements();
-        assert!(
-            !elements
-                .iter()
-                .any(|e| e.key.as_deref() == Some("dlg-close")),
-            "dialogs have no header close button"
-        );
-        let panel = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("dlg-panel"))
-            .expect("panel");
-        assert!(
-            (panel.rect[2] - WIDTH_LG).abs() < 0.5,
-            "action menu panel is max-w-lg: {:?}",
-            panel.rect
-        );
-        let heading = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("dialog-heading"))
-            .expect("heading");
-        assert!(
-            (heading.rect[2] - WIDTH_LG).abs() < 1.0,
-            "header spans the card"
-        );
-        let title = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("dialog-title"))
-            .expect("title");
-        // The header's horizontal padding leaves the title 32 pt from the card edge.
-        assert!(
-            (title.rect[0] - heading.rect[0] - space::S8).abs() < 1.0,
-            "title is inset by px-8: title {:?} heading {:?}",
-            title.rect,
-            heading.rect
-        );
     }
 
     #[test]

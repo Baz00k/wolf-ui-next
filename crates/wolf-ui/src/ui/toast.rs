@@ -1,22 +1,18 @@
 //! Toast notifications.
 //!
-//! Auto-dismiss is a real Rune timer: each toast mounts, records a deadline from `Tx::clock()`
-//! and asks `Tx::wake_at` for that one wake. `poll` fires the dismissal when the clock reaches
-//! the deadline and asks for the next remaining deadline. No polling wakes happen while no toast
-//! is on screen.
+//! Auto-dismiss is a real Rune timer: each toast mounts, records a deadline from `Tx::clock()` and
+//! asks `Tx::wake_at` for that one wake; `poll` dismisses at the deadline and asks for the next.
+//! No polls run while no toast is on screen.
 //!
-//! Look: a bottom-centre stack 64 pt above the bottom edge, 448 pt max width, 12 pt gap, 16/12
-//! padding, `rounded-lg`, one 14 pt semibold title line. There is no separate success tone, so
-//! [`ToastKind::Success`] renders exactly like [`ToastKind::Info`]. The optional description is
-//! a second, smaller line.
+//! There is no separate success tone: [`ToastKind::Success`] renders exactly like
+//! [`ToastKind::Info`].
 //!
 //! Motion: a toast rises 12 pt and fades in over 200 ms; a dismissal fades it back down over
-//! 160 ms while the stack glides into the freed slot over 200 ms. Most toasts are pushed by an
-//! async result (a network reply, an image update), which is a commit no input caused; Rune would
-//! mount such a toast in its final state, so [`Toasts::push`] asks the commit to animate. The
-//! toast also enters in an instant commit, so the update that reports a result can still snap
-//! everything else it changes (close a dialog, reload a library) without cutting the entrance.
-//! [`Toasts::poll`] does the same for the exit, because a deadline wake is not an input either.
+//! 160 ms while the stack glides into the freed slot. Most toasts come from an async result (a
+//! network reply, an image update), which is a commit no input caused; Rune would mount such a
+//! toast in its final state, so [`Toasts::push`] asks the commit to animate. The toast also enters
+//! in an instant commit, so the update that reports a result can still snap everything else it
+//! changes without cutting the entrance. [`Toasts::poll`] does the same for the exit.
 
 use std::time::Duration;
 
@@ -36,7 +32,6 @@ pub enum ToastKind {
     Error,
 }
 
-/// One visible toast.
 #[derive(Debug, Clone)]
 pub struct ToastMessage {
     pub id: u64,
@@ -82,9 +77,9 @@ impl Toasts {
     ) -> u64 {
         // A toast is authored feedback even when a network reply or an image update brings it,
         // and those commits are unprompted: Rune would mount it at its final opacity and place.
-        // Ask for the entrance here, the one place every toast passes through. `asked_motion`
-        // survives a later `tx.instant()` in the same update, and the toast's `enter_in_instant`
-        // then keeps the 200 ms rise and fade while the rest of that update snaps.
+        // `asked_motion` survives a later `tx.instant()` in the same update, and the toast's
+        // `enter_in_instant` then keeps the 200 ms rise and fade while the rest of that update
+        // snaps.
         tx.animated();
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);

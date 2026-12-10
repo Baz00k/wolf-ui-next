@@ -1,12 +1,7 @@
 //! The top bar: Back, the screen title, the settings entry and the End session control.
 //!
-//! Header heights at 1920×1080:
-//! - profiles: 48 pt top padding + the 72 pt title line box = 120;
-//! - apps: 40 pt top padding + the 64 pt icon-button row = 104;
-//! - settings: 40 pt + 64 pt row + 24 pt header bottom padding = 128.
-//!
-//! The titles are top-aligned (profiles) or centred in the 64 pt row, and their line height is 1
-//! so the ink sits at the top of its box.
+//! Titles keep line height 1 so their ink sits at the top of the box; profiles top-aligns them,
+//! the other screens centre them in the 64 pt control row.
 //!
 //! Below `sm` the header tightens its side padding and gaps, the profiles title drops to the
 //! section size, and the apps filter wraps onto its own row under the Back / title / End session
@@ -23,10 +18,10 @@ use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::session;
 
-/// Header icon button: a 64 pt square, the header row's height. Never scaled.
+/// The header row's 64 pt square control; never scaled.
 const CONTROL: f32 = 64.0;
 
-/// The apps filter pill: 4 pt padding around a 48 pt button row.
+/// The apps filter pill: a 48 pt button row plus 4 pt padding.
 const FILTER: f32 = 56.0;
 
 /// Height of the header for a screen.
@@ -50,7 +45,7 @@ pub fn height(screen: &Screen, width: f32) -> f32 {
     }
 }
 
-/// Top padding: 32 → 48 pt on profiles, 24 → 40 pt elsewhere.
+/// Top padding, tighter below `sm`.
 fn pad_top(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => bp::at(width, 32.0, 48.0, 48.0, 48.0),
@@ -58,8 +53,7 @@ fn pad_top(screen: &Screen, width: f32) -> f32 {
     }
 }
 
-/// Side padding: 16 → 64 pt on profiles, 16 → 48 pt on apps. The settings header follows the
-/// edge of the centred settings column.
+/// Side padding; the settings header follows the edge of the centred settings column.
 fn pad(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles => bp::at(width, 16.0, 64.0, 64.0, 64.0),
@@ -68,7 +62,7 @@ fn pad(screen: &Screen, width: f32) -> f32 {
     }
 }
 
-/// 8 pt below `sm` so the narrow header gives its controls more room; 16 pt from `sm` up.
+/// Tighter below `sm` so the narrow header gives its controls more room.
 fn gap(screen: &Screen, width: f32) -> f32 {
     match screen {
         Screen::Profiles | Screen::ProfileApps { .. } => bp::at(width, 8.0, 16.0, 16.0, 16.0),
@@ -211,8 +205,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 }
 
-/// The shared header control: a 64 pt rounded square with a hairline border, so the header looks,
-/// focuses and hovers exactly like every other button.
+/// The shared header control, styled so the header looks, focuses and hovers exactly like every
+/// other button.
 pub(super) fn icon_button(
     key: &'static str,
     label: &'static str,
@@ -231,8 +225,7 @@ pub(super) fn icon_button(
         .on_press_tx(on_press)
 }
 
-/// The back button: an outline-styled icon button that goes back one level, with a 28 → 32 pt
-/// arrow inside the 64 pt button.
+/// Goes back one level; the arrow is 28 → 32 pt by breakpoint.
 fn back_button(width: f32) -> El {
     let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(
@@ -247,8 +240,7 @@ fn back_button(width: f32) -> El {
     )
 }
 
-/// The app-level settings entry on the profiles screen: a cog 28 → 32 pt wide inside the 64 pt
-/// button.
+/// The app-level settings entry on the profiles screen; the cog is 28 → 32 pt by breakpoint.
 fn settings_button(width: f32) -> El {
     let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
     icon_button(

@@ -1,24 +1,15 @@
 //! The bottom action-hint bar: what Navigate / Back / Sort / Confirm do right now, with glyphs
 //! that match the device the user last touched.
 //!
-//! The hint list is derived from [`State`], one scope per source:
-//!
-//! * the root scope always offers `Navigate`, plus `Cancel "Back"` once history exists;
-//! * the apps grid scope adds `Menu "Sort"`;
-//! * an open dialog's scope offers `Cancel "Cancel"`;
-//! * the focused control offers `Accept` with its own action label, the Confirm verb it declared
-//!   through [`crate::ui::interactive::Confirm`] (captured by [`crate::focus`] with every element
-//!   snapshot).
-//!
+//! The hints come from [`State`]: the root scope, then an open dialog's scope, then the focused
+//! control's own Confirm verb ([`crate::ui::interactive::Confirm`], captured by [`crate::focus`]).
 //! Nothing polls.
 //!
-//! Geometry is fixed, not scaled per breakpoint: a 56 pt bar with 32 pt keycaps and 14 pt mono
-//! labels at every window size. Those are design points, so the global UI scale
-//! ([`crate::theme::ui_scale`]) draws them at 2× the pixels on a 4K stream and the bar keeps its
-//! share of the screen.
+//! Geometry is fixed design points at every window size, so the global UI scale
+//! ([`crate::theme::ui_scale`]) keeps the bar's share of the screen on a 4K stream.
 //!
-//! The hints are informational and take no pointer input, so touch and pointer users go back
-//! through the header button. A mouse and a touch screen both show the keyboard chips.
+//! The hints take no pointer input, so touch and pointer users go back through the header button;
+//! both show the keyboard chips.
 
 use rune::{Cx, El, Shadow, TextStyle, el, row, text};
 
@@ -26,14 +17,12 @@ use crate::input::{GamepadFamily, InputMode, input_mode};
 use crate::state::State;
 use crate::theme::{palette, radius, space, type_};
 
-/// Bar height: 56 pt at every window size.
+/// Bar height; never scaled by a breakpoint.
 const HEIGHT: f32 = 56.0;
-/// Keycap minimum height and width: 32 pt.
+/// Keycap minimum height and width.
 const KEY_HEIGHT: f32 = 32.0;
-/// Horizontal keycap padding: 10 pt plus the 1 pt border, which Rune paints inside the element's
-/// box.
+/// 10 pt of padding plus the border, which Rune paints inside the element's box.
 const KEY_PAD: f32 = 11.0;
-/// Keycap label: 14 pt bold monospace.
 const KEY_FONT: TextStyle = TextStyle::new(14.0, 700.0).lh(14.0).mono();
 
 /// What a footer entry does, so the glyph follows the input source.
@@ -155,7 +144,7 @@ fn hint_el(hint: Hint, mode: InputMode) -> El {
         )
 }
 
-/// A keycap: 32 pt tall, card fill, hairline border and a 1 px inset highlight along the bottom.
+/// A keycap, with a 1 px inset highlight along the bottom edge.
 fn keycap(label: &'static str) -> El {
     let c = palette();
 

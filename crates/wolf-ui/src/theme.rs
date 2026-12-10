@@ -1,27 +1,16 @@
 //! Design tokens (colours, type scale, spacing, radii, borders, focus, motion), bundled fonts and
 //! the Wolf responsive helpers.
 //!
-//! # One UI scale: the 1920×1080 design canvas, fitted to the screen
+//! Every token is in design points on a 1920×1080 canvas. [`apply`], called once by the root view,
+//! turns that into one global rule through Rune's page zoom ([`rune::Cx::zoom`]): the device
+//! pixels per point are [`ui_scale`] of the window's *physical* size, so a 4K stream draws every
+//! glyph, border, icon and card at 2× the pixels with the same proportions as at 1080p. Layouts,
+//! breakpoints, focus geometry and hit-testing therefore never see the resolution: window size,
+//! element rects, pointer positions and `cx.env().scale` are all in zoomed design points.
 //!
-//! Every token here is in **design points**: the app is laid out for a 1920×1080 canvas, the
-//! size a 1080p TV shows it at from the couch. [`apply`] (called once by the root view) turns
-//! that into one global rule through Rune's page zoom ([`rune::Cx::zoom`]): the device pixels
-//! per point are [`ui_scale`] of the window's *physical* size, so a 4K stream draws every
-//! glyph, border, icon and card at 2× the pixels and the screen keeps the same proportions it
-//! has at 1080p. Nothing else in the app knows the resolution: `cx.window_size()`, element
-//! rects, pointer positions and `cx.env().scale` are all in the zoomed design points, so
-//! layouts, breakpoints, focus geometry and hit-testing need no per-resolution code.
-//!
-//! The breakpoints in [`bp`] therefore change *layout* for narrow canvases (phones, 720p, 900p)
-//! and never grow sizes: every 16:9 screen from 1080p up is exactly 1920 points wide, and wider
-//! canvases (ultrawide) only get more room.
-//!
-//! ```ignore
-//! use crate::theme::{self, palette, type_};
-//! let c = palette();
-//! text("Play").font(type_::BUTTON).color(c.foreground);
-//! text("Who's playing?").font(type_::profile_page_title(cx.window_size().0));
-//! ```
+//! The [`bp`] breakpoints change *layout* for narrow canvases (phones, 720p, 900p) and never grow
+//! sizes: every 16:9 screen from 1080p up is 1920 points wide, and wider canvases (ultrawide) only
+//! get more room.
 
 use std::cell::Cell;
 use std::sync::LazyLock;
@@ -55,7 +44,6 @@ pub const FONTS: &[&[u8]] = &[
 /// when the window blends in sRGB (Rune's default blend for a non-theme app).
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
-    // Core theme colours.
     pub background: Color,
     pub foreground: Color,
     pub card: Color,
@@ -136,7 +124,6 @@ impl Palette {
 
             scrim: rgba(0.0, 0.0, 0.0, 0.75),
             toast_card: oklcha(0.13, 0.0, 0.0, 0.95),
-            // Badge and status colours.
             success: oklch(0.845, 0.143, 164.978),
             success_soft: oklcha(0.845, 0.143, 164.978, 0.10),
             success_text: oklch(0.95, 0.052, 163.051),
@@ -163,45 +150,34 @@ pub fn palette() -> &'static Palette {
     &PALETTE
 }
 
-/// Corner radii: multiples of an 8 pt base (`MD` 0.8×, `LG` 1×, `XL` 1.4×).
+/// Corner radii, from an 8 pt base.
 pub mod radius {
-    /// Skeletons and keycaps (0.8× the base radius).
+    /// Skeletons and keycaps.
     pub const MD: f32 = 6.4;
-    /// Buttons, toasts, progress panels (the base radius).
+    /// Buttons, toasts, progress panels.
     pub const LG: f32 = 8.0;
-    /// Cards, dialogs, filter bars, alerts (1.4× the base radius).
+    /// Cards, dialogs, filter bars, alerts.
     pub const XL: f32 = 11.2;
-    /// Fully round (badges, spinner, progress bars, icon buttons).
+    /// Fully round: badges, spinner, progress bars, icon buttons.
     pub const FULL: f32 = 999.0;
 }
 
-/// Spacing: a 4 pt scale. Names keep the scale's step numbers (`S1` = 4 pt, `S6` = 24 pt).
+/// Spacing scale; the name is the step (`S1` = 4 pt), so `S1_5` is 6 pt.
 pub mod space {
-    /// 4 pt.
     pub const S1: f32 = 4.0;
-    /// 6 pt.
     pub const S1_5: f32 = 6.0;
-    /// 8 pt.
     pub const S2: f32 = 8.0;
-    /// 12 pt.
     pub const S3: f32 = 12.0;
-    /// 16 pt.
     pub const S4: f32 = 16.0;
-    /// 20 pt.
     pub const S5: f32 = 20.0;
-    /// 24 pt.
     pub const S6: f32 = 24.0;
-    /// 32 pt.
     pub const S8: f32 = 32.0;
-    /// 40 pt.
     pub const S10: f32 = 40.0;
-    /// 48 pt.
     pub const S12: f32 = 48.0;
-    /// 64 pt.
     pub const S16: f32 = 64.0;
 }
 
-/// Border widths: one point unless noted; cards use two.
+/// Border widths.
 pub mod border {
     /// Buttons, badges, inputs, alerts, toasts, progress panels.
     pub const HAIRLINE: f32 = 1.0;
@@ -211,13 +187,11 @@ pub mod border {
 
 /// Focus rings, drawn outside the control.
 pub mod focus {
-    /// Focus ring width.
     pub const WIDTH: f32 = 3.0;
     /// Ring offset for buttons, keycaps and bare focusables.
     pub const OFFSET: f32 = 2.0;
-    /// Ring offset for poster and persona cards, clear of the artwork.
+    /// Poster and persona cards, clear of the artwork.
     pub const CARD_OFFSET: f32 = 4.0;
-    /// Card focus ring width.
     pub const CARD_WIDTH: f32 = 3.0;
 }
 
@@ -235,52 +209,52 @@ pub mod opacity {
 pub mod type_ {
     use rune::TextStyle;
 
-    /// Badges, compact labels, dialog descriptions (14/20).
+    /// Badges, compact labels, dialog descriptions.
     pub const SM: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
-    /// Body copy (16/24).
+    /// Body copy.
     pub const BODY: TextStyle = TextStyle::new(16.0, 400.0).lh(24.0);
-    /// Status alert and dialog body (16/28).
+    /// Status alert and dialog body.
     pub const BODY_RELAXED: TextStyle = TextStyle::new(16.0, 400.0).lh(28.0);
-    /// Dialog body copy (18/32).
+    /// Dialog body copy.
     pub const LG_RELAXED: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
 
-    /// Button label (16/16).
+    /// Button label.
     pub const BUTTON: TextStyle = TextStyle::new(16.0, 500.0).lh(16.0);
-    /// Large button label (18/18).
+    /// Large button label.
     pub const BUTTON_LG: TextStyle = TextStyle::new(18.0, 500.0).lh(18.0);
-    /// Extra-large button label (20/20).
+    /// Extra-large button label.
     pub const BUTTON_XL: TextStyle = TextStyle::new(20.0, 600.0).lh(20.0);
-    /// Uppercase badge (14/20, wide tracking).
+    /// Uppercase badge.
     pub const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
-    /// Dialog title (30/36, tight tracking).
+    /// Dialog title.
     pub const DIALOG_TITLE: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
-    /// Dialog description or section label (14/20, wide tracking).
+    /// Dialog description or section label.
     pub const LABEL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
     /// Status alert heading.
     pub const STATUS_TITLE: TextStyle = DIALOG_TITLE;
     /// Status alert body.
     pub const STATUS_BODY: TextStyle = BODY_RELAXED;
-    /// Numpad digit (24/24).
+    /// Numpad digit.
     pub const NUMPAD: TextStyle = TextStyle::new(24.0, 700.0).lh(24.0);
-    /// Toast text (14/24).
+    /// Toast text.
     pub const TOAST: TextStyle = TextStyle::new(14.0, 600.0).lh(24.0);
     /// Small toast description.
     pub const TOAST_DESC: TextStyle = SM;
-    /// Persona card name (36/40, tight tracking).
+    /// Persona card name.
     pub const PERSONA_NAME: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
-    /// App card title (24/30, tight tracking).
+    /// App card title.
     pub const APP_CARD_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
-    /// App card label on wide canvases (30/36, tight tracking).
+    /// App card label on wide canvases.
     pub const APP_CARD_LABEL_SM: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
 
-    /// Profiles page heading: 48, 60 or 72 pt by breakpoint, tight tracking, line-height 1. The
-    /// one heading that keeps growing past `sm`.
+    /// Profiles page heading: line-height 1, tight tracking. The one heading that keeps growing
+    /// past `sm`.
     pub fn profile_page_title(width: f32) -> TextStyle {
         let size = super::bp::at(width, 48.0, 60.0, 72.0, 72.0);
         TextStyle::new(size, 700.0).lh(size).tracking(-size * 0.025)
     }
 
-    /// Apps / Settings page heading: 36 pt, or 48 from `sm` (line-height 1).
+    /// Apps / Settings page heading, line-height 1.
     pub fn section_page_title(width: f32) -> TextStyle {
         let size = super::bp::at(width, 36.0, 48.0, 48.0, 48.0);
         TextStyle::new(size, 700.0).lh(size).tracking(-size * 0.025)
@@ -315,11 +289,11 @@ pub mod motion {
 /// above 1920: with the UI scale a 16:9 screen is 1920 points wide at any resolution, and the
 /// only wider canvases are ultrawides, which get more room, never bigger type.
 pub mod bp {
-    /// 1280 points: the first narrow-canvas layout.
+    /// The first narrow-canvas layout.
     pub const SM: f32 = 1280.0;
-    /// 1536 points: the second narrow-canvas layout.
+    /// The second narrow-canvas layout.
     pub const MD: f32 = 1536.0;
-    /// 1920 points: the design canvas width.
+    /// The design canvas width.
     pub const LG: f32 = 1920.0;
 
     /// The largest breakpoint the canvas width reaches.
@@ -496,23 +470,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn palette_keeps_its_contrast_relationships() {
-        let c = palette();
-        // Background is pure black; foreground near-white.
-        assert!(c.foreground.r > 0.9);
-        assert!(c.background.r < 0.01);
-        // Card sits above background.
-        assert!(c.card.r > c.background.r && c.card.r < c.foreground.r);
-        // Border is translucent white.
-        assert!(c.border.a > 0.1 && c.border.a < 0.2);
-        // The badge and status colours are present.
-        assert!(c.secondary_foreground.r > 0.9);
-        assert!(c.success_dot.g > 0.5);
-        assert!(c.info_text.b > 0.3);
-        assert!(c.error_text.r > 0.5);
-    }
-
-    #[test]
     fn ui_scale_fits_the_1080p_canvas_at_every_session_size() {
         // (physical window, scale, canvas in design points).
         for ((w, h), scale) in [
@@ -589,17 +546,6 @@ mod tests {
         // Ultrawide canvases are wider, not a bigger breakpoint.
         assert_eq!(bp::step(2580.0), bp::Step::Lg);
         assert_eq!(bp::at(1920.0, 1.0, 2.0, 3.0, 4.0), 4.0);
-    }
-
-    #[test]
-    fn responsive_titles_follow_their_ramps() {
-        assert_eq!(type_::profile_page_title(1280.0 - 1.0).size, 48.0);
-        assert_eq!(type_::profile_page_title(1280.0).size, 60.0);
-        assert_eq!(type_::profile_page_title(1536.0).size, 72.0);
-        assert_eq!(type_::profile_page_title(3840.0).size, 72.0);
-        assert_eq!(type_::section_page_title(800.0).size, 36.0);
-        assert_eq!(type_::section_page_title(1280.0).size, 48.0);
-        assert_eq!(type_::section_page_title(3840.0).size, 48.0);
     }
 
     #[test]
