@@ -9,15 +9,11 @@ use crate::state::State;
 
 use super::DevScreen;
 
-/// `--scene images`: loaded icons at the sizes the cards use, a loading placeholder and the
-/// monogram fallback, plus the decoded-bytes footer. Reads fixtures, never the network.
 pub fn scene(s: &mut State) {
     super::show(s, DevScreen::Images);
     s.images.fixtures = true;
     // A path that stays "in flight" forever: the loading placeholder.
     s.images.mark_pending(LOADING);
-    // A path that fails: the monogram fallback. (A miss in fixture mode fails on demand, but mark
-    // it so the scene is explicit about what it is proving.)
     s.images.mark_failed(MISSING);
 }
 

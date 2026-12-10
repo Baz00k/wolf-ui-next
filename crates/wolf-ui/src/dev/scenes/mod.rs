@@ -16,8 +16,6 @@ pub type Scene = (&'static str, fn(&mut State));
 
 pub const SCENES: &[Scene] = &[
     ("empty", |_| {}),
-    // Shell-owned rows: the app frame around the real routes.
-    // Profiles with fixture data, Xbox glyphs in the footer.
     ("shell-profiles", |s| {
         fixtures::fill(s);
         s.screen = Screen::Profiles;
@@ -25,7 +23,6 @@ pub const SCENES: &[Scene] = &[
         // Seed a focus origin so the Select hint shows.
         s.focus.seed("profiles/card/alice");
     }),
-    // Apps route with the keyboard footer (Enter / Esc / Arrows), on its entry card.
     ("shell-apps-keyboard", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
@@ -53,7 +50,6 @@ pub const SCENES: &[Scene] = &[
     ("footer-nintendo", |s| {
         footer_apps(s, InputMode::Gamepad(GamepadFamily::Switch))
     }),
-    // The End session confirmation, for a static proof of the dialog.
     ("shell-session-dialog", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
@@ -61,7 +57,6 @@ pub const SCENES: &[Scene] = &[
         };
         open_end_session(s, false);
     }),
-    // The same confirmation after a failed stop: inline alert, confirm reads Retry.
     ("shell-session-failed", |s| {
         fixtures::fill(s);
         s.screen = Screen::ProfileApps {
@@ -88,7 +83,6 @@ pub const SCENES: &[Scene] = &[
             profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
         };
     }),
-    // Domain-owned rows: fixtures as plain text, and the screens they feed.
     ("fixtures-dump", super::fixtures_dump::scene),
     ("fixtures-profiles", |s| {
         fixtures::fill(s);
@@ -101,13 +95,11 @@ pub const SCENES: &[Scene] = &[
         };
     }),
     ("images", super::images::scene),
-    // Profiles screen: every load state plus the live lobby list.
     ("profiles", profiles::profiles),
     ("profiles-loading", profiles::loading),
     ("profiles-error", profiles::error),
     ("profiles-empty", profiles::empty),
     ("profiles-lobby", profiles::lobby),
-    // Spatial focus proof: header buttons over a wrapped, scrolling card grid.
     // No seed: boot focuses the screen's first focusable, exactly like the app's first frame.
     ("focus-grid", |s| show(s, DevScreen::FocusGrid)),
     // Same screen with the modal dialog open: focus must stay inside it.
@@ -121,13 +113,10 @@ pub const SCENES: &[Scene] = &[
         show(s, DevScreen::FocusGrid);
         s.focus.seed("grid/card-12");
     }),
-    // Icon set: every `ui::icon::Icon` at 32 and 64 pt on the app background.
     ("icons", |s| show(s, DevScreen::Icons)),
     ("primitives", super::primitives::showcase),
     ("primitives-plain", super::primitives::showcase_plain),
     ("primitives-button", super::primitives::showcase_button),
-    // Feedback/loading family stills: toast corner + order, both alert severities, the
-    // loading-skeleton grid, determinate progress + spinners.
     ("primitives-toasts", super::primitives::showcase_toasts),
     ("primitives-status", super::primitives::showcase_status),
     (
@@ -135,8 +124,7 @@ pub const SCENES: &[Scene] = &[
         super::primitives::showcase_skeletons,
     ),
     ("primitives-progress", super::primitives::showcase_progress),
-    // Settings: one column of sections. `settings` is what the cog
-    // opens (Controller type focused); the rest are its states.
+    // `settings` is what the cog opens; the rest are its states.
     ("settings", settings::settings),
     // Permissions: the default (no cog on profiles) and one capability on its own.
     ("settings-off", settings::off),
@@ -155,8 +143,6 @@ pub const SCENES: &[Scene] = &[
     ("settings-update-pulling", settings::update_pulling),
     ("settings-update-downloaded", settings::update_downloaded),
     ("settings-update-failed", settings::update_lookup_failed),
-    // Apps library: the stress profile's 12 apps plus every loadable state and a seeded scrolled
-    // grid. `apps-covers` proves the cover-image path with real fixture icons.
     ("apps", apps::stress),
     ("apps-loading", apps::loading),
     ("apps-error", apps::error),
@@ -166,7 +152,6 @@ pub const SCENES: &[Scene] = &[
     ("apps-covers", apps::covers),
     ("apps-sort-scroll", apps::sort_scroll),
     ("apps-sort-action", apps::sort_action),
-    // Dialogs: app actions (idle/running/busy), lobby PIN, profile PIN (right/wrong).
     ("dialog-app", dialogs::app),
     ("dialog-app-playing", dialogs::app_playing),
     ("dialog-app-missing", dialogs::app_missing),

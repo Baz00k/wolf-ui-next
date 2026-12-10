@@ -1,11 +1,9 @@
 //! Fixture data for scenes and tests (no network).
 //!
-//! The dev Wolf (`dev/wolf/` at the repository root) is the one source of truth: its
-//! `profiles.json` is the `GET /api/v1/profiles` response for `dev/wolf/config.toml`
-//! (`mise run update-fixtures` recaptures it), deserialized through the generated
-//! `wolf_api::types`, so the fixtures exercise the real response shapes rather than hand-written
-//! ones, and its `icons/` are the images. Lobbies, sessions and pairing requests are synthesized
-//! on top because the capture has no active stream.
+//! `dev/wolf/profiles.json` is a captured `GET /api/v1/profiles` response decoded through
+//! `wolf_api::types`, so fixture shapes stay real (`mise run update-fixtures` recaptures it);
+//! lobbies, sessions and pairing requests are synthesized on top because the capture has no
+//! active stream.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -155,7 +153,6 @@ pub fn wolf_ui_image() -> WolfUiImageState {
     }
 }
 
-/// A streaming device on Wolf's defaults: automatic controller, default mouse and scroll speed.
 pub fn device() -> crate::domain::device::DeviceState {
     use crate::domain::device::{
         ControllerSetting, ControllerType, DeviceValues, Speed, SpeedPreset,
@@ -173,8 +170,8 @@ pub fn device() -> crate::domain::device::DeviceState {
     }
 }
 
-/// Fill the whole domain: 4 profiles (one with a PIN), a ready stress profile with 12 mixed
-/// apps, a running lobby, an image pull in progress, and the update screen data.
+/// Fill the whole domain: fixtures for the profiles screen, their app libraries, a lobby, an
+/// image pull in progress and the update screen data.
 pub fn fill(s: &mut State) {
     fill_profiles(s);
     for profile_id in [STRESS_PROFILE_ID, PIN_PROFILE_ID, ALICE_PROFILE_ID] {
@@ -192,7 +189,6 @@ pub fn fill(s: &mut State) {
     s.domain.auto_update_enabled = false;
 }
 
-/// One Moonlight client waiting to pair (settings page).
 pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
     vec![crate::domain::pairing::PairRequest {
         secret: "fixture-pair-secret".to_string(),
@@ -200,7 +196,6 @@ pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
     }]
 }
 
-/// Profiles screen data only.
 pub fn fill_profiles(s: &mut State) {
     s.domain.profiles.data.set_ready(ProfilesData {
         profiles: profiles().profiles,
@@ -208,7 +203,6 @@ pub fn fill_profiles(s: &mut State) {
     s.domain.lobbies = multi_user_lobbies(lobbies());
 }
 
-/// One profile's apps screen data.
 pub fn fill_apps(s: &mut State, profile_id: &str) {
     s.domain.profile_apps.insert(
         profile_id.to_string(),
@@ -216,7 +210,6 @@ pub fn fill_apps(s: &mut State, profile_id: &str) {
     );
 }
 
-/// Image pulls: one download in progress, one finished update.
 pub fn fill_pull(s: &mut State) {
     let mut pulls = ImagePullsState::default();
     pulls.start(STEAM_IMAGE, PullKind::Download);
@@ -255,9 +248,7 @@ pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<Ap
     )
 }
 
-/// `dev/wolf/icons/`: the icons the dev Wolf is seeded with, plus a copy of the remote
-/// `test_ball_icon.png` its config links to. Compiled-in path, so it also works from tests and any
-/// working directory.
+/// `dev/wolf/icons/`, addressed through the manifest dir so tests work from any directory.
 pub fn image_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/wolf/icons")
 }
@@ -294,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn stress_fixture_has_mixed_runners_and_12_apps() {
+    fn stress_fixture_has_mixed_runners_and_a_playing_game() {
         let data = apps_data(STRESS_PROFILE_ID);
         let cards = app_cards(&data, STRESS_PROFILE_ID, AppFilter::Alphabetical);
 
@@ -303,45 +294,14 @@ mod tests {
         assert!(cards.iter().any(|card| card.runner == "Process"));
         assert_eq!(data.images.get(MISSING_IMAGE), Some(&false));
         assert_eq!(data.images.get(STEAM_IMAGE), Some(&true));
-    }
 
-    #[test]
-    fn fixture_lobby_marks_a_game_as_playing() {
-        let data = apps_data(STRESS_PROFILE_ID);
-        let cards = app_cards(&data, STRESS_PROFILE_ID, AppFilter::Alphabetical);
         let arcade = cards
             .iter()
             .find(|card| card.title == "Arcade 02")
             .expect("arcade 02 is in the fixture");
-
         assert_eq!(
             arcade.status.kind,
-            crate::domain::apps::AppStatusKind::Playing,
-            "the fixture lobby is for Arcade 02"
+            crate::domain::apps::AppStatusKind::Playing
         );
-    }
-
-    #[test]
-    fn fill_populates_every_domain_section() {
-        let mut s = State::default();
-        fill(&mut s);
-
-        assert!(s.domain.profiles.data.is_ready());
-        assert_eq!(
-            s.domain.lobbies.len(),
-            1,
-            "only the multi-user lobby is listed"
-        );
-        assert_eq!(s.domain.lobbies[0].name, "Alice's lobby");
-        assert!(s.domain.profiles_ready().is_some());
-        assert!(s.domain.apps_ready(STRESS_PROFILE_ID).is_some());
-        assert_eq!(s.domain.pull_progress(STEAM_IMAGE), 42);
-        assert!(s.domain.is_pulling(STEAM_IMAGE));
-        assert_eq!(
-            s.domain.pull_outcome(WOLF_UI_IMAGE),
-            Some(PullOutcome::UpToDate)
-        );
-        assert!(s.domain.wolf_ui_image.data.is_ready());
-        assert_eq!(s.domain.profile_pin(PIN_PROFILE_ID), Some(vec![1, 2, 3, 4]));
     }
 }

@@ -129,7 +129,7 @@ fn decorate_covers(s: &mut State, profile_id: &str) {
     decorate_icons(data);
 }
 
-/// The checked-in fixture icons, cycled across the stress apps (which have no icon paths).
+/// The checked-in fixture icons, cycled across the stress apps.
 fn decorate_icons(data: &mut AppsData) {
     const ICONS: [&str; 4] = [
         "icons/blue.png",

@@ -6,10 +6,8 @@ use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, te
 use crate::focus::{NavDirection, move_focus, refresh_snapshot, resolve_entry, set_scroll_margin};
 use crate::state::State;
 
-/// What the `focus-grid` screen shows besides focus.
 #[derive(Default)]
 pub struct FocusGridState {
-    /// Whether the sample modal dialog is open.
     pub dialog: bool,
     /// The last card/button pressed through `activate_focused`, shown in the header.
     pub pressed: Option<String>,
@@ -39,8 +37,8 @@ const DEMO_CARDS: [&str; 14] = [
 const CARD_WIDTHS: [f32; 4] = [216.0, 228.0, 204.0, 240.0];
 const CARD_HEIGHT: f32 = 220.0;
 
-// Linear sRGB literals (Rune's `Color` channels are linear), converted from the sRGB hex in
-// the comments so the demo reads like the rest of the launcher's dark surface.
+// Rune's `Color` channels are linear sRGB; each doc comment gives the sRGB hex it was converted
+// from.
 const fn lin(r: f32, g: f32, b: f32, a: f32) -> Color {
     Color { r, g, b, a }
 }
@@ -224,8 +222,8 @@ fn demo_dialog(s: &State) -> Option<El> {
     )
 }
 
-/// The `focus-grid` proof scene: two header buttons over a wrapped grid of 14 cards inside a
-/// scroll viewport shorter than the grid, plus an optional modal dialog.
+/// The `focus-grid` scene: two header buttons over a wrapped, scrolling card grid, plus an
+/// optional modal.
 pub fn view(s: &State) -> El {
     s.focus.committing();
     let status = match &s.dev.focus_grid.pressed {

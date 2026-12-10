@@ -1,8 +1,5 @@
 //! The `primitives*` headless scenes: every shared primitive in one frame plus focused stills
 //! for each feedback/loading family (toasts, status alerts, skeletons, progress/spinners).
-//!
-//! Snapshot with:
-//! `mise run scene -- --snap out.png --scene primitives --size 1920x1080`
 
 use rune::{Cx, El, col, el, row, text};
 
@@ -20,11 +17,9 @@ use crate::ui::{
 
 use super::{DevScreen, show};
 
-/// The showcase's captions.
 const CAPTION: rune::TextStyle = rune::TextStyle::new(14.0, 400.0).lh(24.0);
 
-/// Scene setup: switch the router to the showcase, seed one toast of each kind and place focus
-/// and hover so both states are visible in a single still.
+/// One toast of each kind plus a focus and a hover target, so both states show in a single still.
 pub fn showcase(s: &mut State) {
     show(s, DevScreen::Primitives);
     let mut tx = rune::Tx::default();
@@ -216,8 +211,7 @@ fn scene_root(cx: &mut Cx<State>, title: &str, hint: &str, body: El) -> El {
         )
 }
 
-/// `--scene primitives-toasts`: the toast stack over a 64 pt footer mock, showing the corner,
-/// width cap, gap and newest-above-oldest order.
+/// The toast stack over a 64 pt footer mock.
 pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
     let c = palette();
     col()
@@ -263,7 +257,6 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
         )
 }
 
-/// `--scene primitives-status`: both status-alert severities at the 672 pt width cap.
 pub fn view_status(_s: &State, cx: &mut Cx<State>) -> El {
     let error = status_alert(
         Some("Update settings unavailable".into()),
@@ -304,7 +297,6 @@ fn alert_slot(alert: El) -> El {
     col().grow(1.0).min_w(0.0).max_w(672.0).child(alert)
 }
 
-/// `--scene primitives-skeletons`: persona and app card placeholders at real sizes.
 pub fn view_skeletons(_s: &State, cx: &mut Cx<State>) -> El {
     let body = row()
         .key("primitives-skeletons/body")
@@ -407,7 +399,6 @@ fn app_skeleton() -> El {
         .child(el().key("app-skeleton/caption").h(36.0))
 }
 
-/// `--scene primitives-progress`: determinate bars and panels in both tones, plus the spinner.
 pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
     let c = palette();
     let bare = |value: u8, tone: ProgressTone| {
@@ -557,7 +548,7 @@ fn right_column() -> El {
         .w(380.0)
         .gap(space::S4)
         .child(
-            // 0.9 rem, a little larger than the panel's own radius.
+            // Slightly larger than the panel's own radius.
             el().key("showcase-dialog").radius(14.4).child(
                 DialogShell::<State>::new(
                     "showcase-panel",
@@ -646,9 +637,6 @@ fn card(key: &str, title: &str, hue: usize) -> El {
     ))
 }
 
-/// `--scene icons`: every [`Icon`] at 32 and 64 pt on the app background, five to a row. The
-/// 64 pt still is the flat "TV at a glance" check; the 32 pt one is what the header and dialog
-/// rows actually use.
 pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
     let c = palette();
     let mut rows = col().gap(space::S8).w_full();
@@ -695,7 +683,6 @@ pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
         .child(rows)
 }
 
-/// A pulsing placeholder block, as the product's loading skeletons draw them.
 fn skeleton_block(width: f32, height: f32) -> El {
     pulse(skeleton_still(width, height))
 }
