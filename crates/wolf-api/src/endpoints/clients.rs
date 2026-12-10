@@ -1,6 +1,5 @@
 use crate::{ApiError, WolfApi, types};
 
-pub type PairedClient = types::PairedClient;
 pub type PairedClientsResponse = types::PairedClientsResponse;
 pub type ClientSettings = types::ClientSettings;
 pub type PartialClientSettings = types::PartialClientSettings;
@@ -20,15 +19,6 @@ impl<'api> Clients<'api> {
 
     pub async fn list(&self) -> Result<PairedClientsResponse, ApiError> {
         self.api.get_json("/api/v1/clients").await
-    }
-
-    pub async fn by_id(&self, client_id: &str) -> Result<Option<PairedClient>, ApiError> {
-        Ok(self
-            .list()
-            .await?
-            .clients
-            .into_iter()
-            .find(|client| client.client_id == client_id))
     }
 
     /// Update only the given fields of a client's settings. Wolf saves them to its config; a

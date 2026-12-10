@@ -20,7 +20,7 @@ pub use config::{
     WOLF_SOCKET_PATH_ENV,
 };
 pub use error::{ApiError, ClientBuildError};
-pub use transport::reqwest_client;
+use transport::reqwest_client;
 
 pub fn client() -> Result<WolfApi, ClientBuildError> {
     client_with_config(ClientConfig::default())

@@ -63,32 +63,8 @@ impl ClientConfig {
     }
 
     #[must_use]
-    pub fn unix_socket_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.unix_socket_path = path.into();
-        self
-    }
-
-    #[must_use]
-    pub fn connect_timeout(mut self, timeout: Duration) -> Self {
-        self.connect_timeout = timeout;
-        self
-    }
-
-    #[must_use]
     pub fn request_timeout(mut self, timeout: Duration) -> Self {
         self.request_timeout = timeout;
-        self
-    }
-
-    #[must_use]
-    pub fn read_timeout(mut self, timeout: Duration) -> Self {
-        self.read_timeout = timeout;
-        self
-    }
-
-    #[must_use]
-    pub fn max_retries(mut self, retries: u32) -> Self {
-        self.max_retries = retries;
         self
     }
 

@@ -22,16 +22,6 @@ pub struct WolfApi {
 }
 
 impl WolfApi {
-    #[must_use]
-    pub fn new(base_url: impl Into<String>, http_client: reqwest::Client) -> Self {
-        Self {
-            base_url: base_url.into(),
-            http_client,
-            transport: ApiTransport::Tcp,
-            unix_socket_path: None,
-        }
-    }
-
     pub(crate) fn with_transport(
         base_url: impl Into<String>,
         http_client: reqwest::Client,
@@ -44,11 +34,6 @@ impl WolfApi {
             transport,
             unix_socket_path,
         }
-    }
-
-    #[must_use]
-    pub fn base_url(&self) -> &str {
-        &self.base_url
     }
 
     pub fn profiles(&self) -> endpoints::Profiles<'_> {
@@ -351,7 +336,12 @@ mod tests {
 
     #[test]
     fn raw_query_url_keeps_local_paths_unescaped() {
-        let api = WolfApi::new("http://wolf.local", reqwest::Client::new());
+        let api = WolfApi::with_transport(
+            "http://wolf.local",
+            reqwest::Client::new(),
+            ApiTransport::Tcp,
+            None,
+        );
 
         assert_eq!(
             api.url_with_raw_query(

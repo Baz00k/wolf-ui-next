@@ -44,15 +44,8 @@ impl<'api> Events<'api> {
         Self { api }
     }
 
-    pub async fn listen<F>(&self, on_event: F) -> Result<(), ApiError>
-    where
-        F: FnMut(WolfEvent),
-    {
-        self.listen_with_open(|| {}, on_event).await
-    }
-
-    /// [`Events::listen`], calling `on_open` once the stream is connected and before any event
-    /// arrives. Wolf does not replay events: whatever happened while a previous stream was down
+    /// Listen to Wolf's event stream, calling `on_open` once the stream is connected and before
+    /// any event arrives, then `on_event` for each event until the stream ends. Wolf does not replay events: whatever happened while a previous stream was down
     /// has to be fetched from that moment on, not heard.
     pub async fn listen_with_open<O, F>(&self, on_open: O, mut on_event: F) -> Result<(), ApiError>
     where
