@@ -1,6 +1,4 @@
-//! The auto-repeating track math the profiles and apps grids share: tracks from
-//! `minmax(14rem, 18rem)`, from `minmax(18rem, 22rem)` above `sm:`, with the grid's gap and
-//! padding following the breakpoints.
+//! The auto-repeating track math the profiles and apps grids share.
 //!
 //! Every size is a plain rem (16 pt), so the grid does not follow the couch scale. Each screen
 //! builds its own rows from these numbers: profiles collapses the tracks no card occupies
@@ -45,9 +43,9 @@ impl CardGrid {
     /// How many tracks the auto-repeat creates in `content` points (the grid's content box), at
     /// most `max_columns`.
     ///
-    /// CSS counts auto-repeated tracks at their **maximum** size when that size is definite:
-    /// `floor((content + gap) / (max + gap))`, not the minimum. `minmax(288px, 352px)` therefore
-    /// fits four tracks in 1752 pt (not five) at 1920.
+    /// Tracks are counted at their **maximum** size, not their minimum:
+    /// `floor((content + gap) / (max + gap))`. A 352 pt maximum therefore fits four tracks in
+    /// 1752 pt (not five) at 1920.
     pub fn capacity(&self, content: f32, max_columns: usize) -> usize {
         let content = content.max(80.0);
         (((content + self.gap) / (self.max_track + self.gap)).floor() as usize)

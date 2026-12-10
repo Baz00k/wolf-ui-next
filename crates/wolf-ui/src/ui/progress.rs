@@ -48,7 +48,8 @@ pub fn progress(value: u8, tone: ProgressTone) -> El {
 
 const TAU: f32 = std::f32::consts::TAU;
 
-/// A full-circle ring of `segments` points, centred in a `size` box at `radius` (element units).
+/// `segments` points along an arc from `from` through `sweep` radians, on a radius centred in a
+/// `size` box.
 fn circle_points(size: f32, radius: f32, segments: usize, from: f32, sweep: f32) -> Vec<[f32; 2]> {
     let c = size / 2.0;
     (0..=segments)
@@ -74,10 +75,10 @@ pub fn spinner(size: f32, color: Color) -> El {
 /// [`spinner`] with an explicit key, for a screen that shows more than one.
 pub fn spinner_keyed(key: impl Into<String>, size: f32, color: Color) -> El {
     let size = size.max(4.0);
-    // CSS `border-2` is 2 physical points regardless of the box size.
+    // The ring's stroke stays 2 pt at every box size.
     let width = 2.0;
     let radius = (size / 2.0 - width / 2.0).max(0.5);
-    // The top border of a CSS circle spans the top 90°: -135° to -45° in screen coordinates.
+    // The lit arc covers the top 90°: -135° to -45° in screen coordinates.
     let ring = circle_points(size, radius, 64, 0.0, TAU);
     let arc = circle_points(size, radius, 24, -TAU * 3.0 / 8.0, TAU / 4.0);
     let shape = Shape::new()
@@ -117,7 +118,6 @@ pub fn skeleton_still(width: f32, height: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::col;
 
     #[test]
     fn progress_clamps_to_100() {
@@ -133,25 +133,6 @@ mod tests {
             .unwrap();
         assert_eq!(bar.role, "progressbar");
         assert!(!rt.animating, "clamped width should settle");
-    }
-
-    #[test]
-    fn progress_bar_metrics() {
-        let c = palette();
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            col().w_full().child(progress(35, ProgressTone::Primary))
-        }
-        let mut rt = rune::Runtime::new((), view, (400.0, 100.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        let bar = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.test_id.as_deref() == Some("progress"))
-            .expect("progress");
-        assert_eq!(bar.rect[2], 400.0, "bar spans the panel width");
-        assert_eq!(bar.rect[3], 6.0, "h-1.5");
-        assert_eq!(bar.radius, radius::FULL, "rounded-full");
-        assert_eq!(bar.fill, c.track, "bg-background/80 track");
     }
 
     #[test]

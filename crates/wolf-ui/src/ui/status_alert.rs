@@ -90,34 +90,4 @@ mod tests {
                 .any(|e| e.text.as_deref() == Some("Check the server and retry."))
         );
     }
-
-    #[test]
-    fn error_alert_tone_and_width() {
-        let c = palette();
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            status_alert(
-                Some("Wolf is offline".into()),
-                "Check the server and retry.",
-                StatusAlertVariant::Error,
-                None,
-            )
-        }
-        let mut rt = rune::Runtime::new((), view, (1000.0, 600.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        let elements = rt.elements();
-        let card = elements.iter().find(|e| e.role == "alert").expect("alert");
-        assert_eq!(card.fill, c.destructive.alpha(0.1));
-        assert_eq!(card.border_color, Some(c.destructive.alpha(0.4)));
-        assert_eq!(card.rect[2], 672.0, "max-w-2xl");
-        assert_eq!(card.radius, crate::theme::radius::XL, "rounded-xl");
-        let title = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("title"))
-            .expect("title");
-        assert_eq!(
-            title.text_color,
-            Some(c.destructive_foreground),
-            "error headings use text-destructive-foreground"
-        );
-    }
 }

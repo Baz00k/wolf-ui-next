@@ -45,7 +45,7 @@ pub enum Ring {
     /// The standard ring, offset 2 pt from the control: buttons, rows, icon buttons, bare
     /// focusables.
     Control,
-    /// Offset 4 pt on a rounded-xl card, so the ring clears the poster.
+    /// Offset 4 pt on a card, so the ring clears the poster.
     Card,
     /// A child draws this control's ring (`El::focus_ring_for`), e.g. the app card's poster.
     Child,

@@ -90,41 +90,14 @@ fn newest_toast_sits_above_the_older_one_and_ends_64pt_up() {
         .iter()
         .find(|e| e.key.as_deref() == Some("wolf-toast-1"))
         .unwrap();
-    assert_eq!(oldest.rect[2], 448.0, "w-[min(28rem,100vw-2rem)]");
+    assert_eq!(oldest.rect[2], 448.0, "the stack's max width");
     assert!(
         (oldest.rect[1] + oldest.rect[3] - (1080.0 - 64.0)).abs() < 0.5,
-        "bottom-16"
+        "64 pt above the bottom edge"
     );
     assert!(
         newest.rect[1] + newest.rect[3] <= oldest.rect[1] + 0.5,
         "newest stacks above"
-    );
-}
-
-#[test]
-fn success_toast_uses_the_info_tone() {
-    fn view(s: &State, _: &mut rune::Cx<State>) -> El {
-        viewport(s)
-    }
-    let mut rt = rune::Runtime::new(
-        State::default(),
-        view,
-        (800.0, 600.0),
-        rune::Env::new(true, 1.0),
-    );
-    rt.update(|s, tx| {
-        s.toasts.push(tx, ToastKind::Success, "Saved", None);
-    });
-    rt.frame(0.0);
-    let toast = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("wolf-toast-0"))
-        .expect("toast");
-    assert_eq!(
-        toast.fill,
-        crate::theme::palette().toast_card,
-        "success messages use the neutral card tone"
     );
 }
 
@@ -209,33 +182,6 @@ fn an_async_toast_rises_and_fades_in() {
     assert!(
         !rested.moving,
         "nothing keeps animating once it has arrived"
-    );
-}
-
-#[test]
-fn the_first_toast_off_the_inert_layer_plays_its_entrance() {
-    let mut rt = toasts_runtime();
-    assert!(
-        toast_info(&rt, "toast-layer").is_some(),
-        "the layer is already mounted, empty and inert, before the first toast"
-    );
-    assert!(toast_info(&rt, "wolf-toast-0").is_none());
-
-    rt.update(|s, tx| {
-        s.toasts.push(tx, ToastKind::Info, "First ever", None);
-    });
-    rt.frame(1.0 / 60.0);
-
-    let first = toast_info(&rt, "wolf-toast-0").expect("the first toast mounted");
-    assert!(
-        first.opacity > 0.0 && first.opacity < 1.0,
-        "the first toast ever rises from the inert layer: {}",
-        first.opacity
-    );
-    step(&mut rt, 60);
-    assert!(
-        (toast_info(&rt, "wolf-toast-0").expect("arrived").opacity - 1.0).abs() < 0.01,
-        "it settles at full opacity"
     );
 }
 

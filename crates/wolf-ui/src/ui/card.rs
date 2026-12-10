@@ -1,8 +1,8 @@
 //! Card shell, its parts, the focusable grid trigger and the responsive card grid.
 //!
 //! The trigger is the product-critical one: a poster card must read as focused from a couch. It
-//! gets a 3 pt ring at a 4 pt offset, the accent fill, a spring press scale, and one press path
-//! shared by keyboard, gamepad and pointer.
+//! gets the card ring clear of the poster, the accent fill, a spring press scale, and one press
+//! path shared by keyboard, gamepad and pointer.
 
 use rune::{El, Tx, el};
 
