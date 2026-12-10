@@ -738,3 +738,81 @@ fn back_over_a_busy_dialog_is_silent() {
     );
     assert_eq!(rt.state.audio.take_requested(), Vec::<Sound>::new());
 }
+
+// --- The header row: Left / Right stay in it ---
+
+/// A laptop canvas: narrower than the TV, still above `sm`, so the apps header is one row.
+const LAPTOP: (f32, f32) = (1366.0, 768.0);
+
+/// Focus `start` in the header, then walk the row: Right (gamepad) through `row` and Left (arrow
+/// key) back to `start`. Each step must land on the neighbouring header control, never on the
+/// body below it.
+fn walk_header_row(size: (f32, f32), screen: Option<Screen>, row: &[&str]) {
+    let mut rt = runtime_at(size, || {
+        let mut s = fixture_state();
+        s.domain.permissions = Permissions::all();
+        s
+    });
+    if let Some(screen) = screen {
+        navigate(&mut rt, screen);
+    }
+    let start = row[0];
+    rt.update(move |s, tx| crate::focus::focus_key(s, tx, start));
+    settle(&mut rt);
+    assert_focus(&rt, start, "the walk starts on the header's first control");
+    let at = format!("{}x{}", size.0, size.1);
+    for next in &row[1..] {
+        pad(&mut rt, Action::Right);
+        assert_focus(&rt, next, &format!("Right along the header at {at}"));
+    }
+    for previous in row[..row.len() - 1].iter().rev() {
+        key(&mut rt, Key::Left);
+        assert_focus(&rt, previous, &format!("Left along the header at {at}"));
+    }
+}
+
+/// Right from the apps header's Back reaches the filter, not the first card below it.
+#[test]
+fn left_and_right_walk_the_apps_header_row() {
+    let apps = || Screen::ProfileApps {
+        profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
+    };
+    let row = [
+        "shell/back",
+        "apps/filter/available",
+        "apps/filter/alphabetical",
+        "shell/session",
+    ];
+    walk_header_row(TV, Some(apps()), &row);
+    walk_header_row(LAPTOP, Some(apps()), &row);
+}
+
+/// The profiles header: Settings and End session sit at the two ends of the row, with the cards
+/// nearer than End session below.
+#[test]
+fn left_and_right_walk_the_profiles_header_row() {
+    let row = ["shell/settings", "shell/session"];
+    walk_header_row(TV, None, &row);
+    walk_header_row(LAPTOP, None, &row);
+}
+
+/// Keeping arrows inside an area must not strand the end of a row: Down from the last profile
+/// card reaches the lobby that starts the short row below, far to the left, through the body's
+/// own 85° pass (there is no area below the body to cross into).
+#[test]
+fn down_from_the_end_of_a_row_reaches_a_short_row_below() {
+    let mut rt = runtime(fixture_state);
+    rt.update(|s, tx| crate::focus::focus_key(s, tx, "profiles/card/stress"));
+    settle(&mut rt);
+    assert_focus(
+        &rt,
+        "profiles/card/stress",
+        "the last card of the first row",
+    );
+    pad(&mut rt, Action::Down);
+    assert_focus(
+        &rt,
+        &format!("profiles/lobby/{COOP_LOBBY}"),
+        "Down from the end of the row",
+    );
+}

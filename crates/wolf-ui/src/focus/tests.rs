@@ -415,6 +415,11 @@ fn wide_rows_under_a_small_control_are_straight_ahead() {
     let item = |key: &str, rect: [f32; 4]| super::FocusItem {
         key: key.to_owned(),
         rect,
+        area: if key == "back" {
+            super::Area::Header
+        } else {
+            super::Area::Body
+        },
         inert: false,
         scroll: None,
         confirm: None,
