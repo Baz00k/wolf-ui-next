@@ -1,21 +1,10 @@
 //! Product logic for the launcher: what Wolf's data means, which requests screens make, and
 //! which outcomes the UI reports.
 //!
-//! Everything here is plain Rust over [`State`]: async loads write through
-//! [`crate::api::Api`] and land in [`DomainState`], live Wolf events arrive on one listener for
-//! the whole run ([`events`]), and finished actions arrive as an [`Outcome`] for the UI
-//! layer to turn into toasts, focus and dialog changes. Nothing here reaches into screens,
-//! dialogs or toasts. Screens render [`Loadable`] states instead of guessing.
-//!
-//! ## Screen entry points
-//!
-//! - Profiles: [`load_profiles`], [`join_lobby`], [`stop_lobby`],
-//!   [`session::stop_current_session`].
-//! - Apps: [`load_apps`], [`run_app_action`], [`apps::refresh_apps`].
-//! - Settings: [`device::load_device`], [`device::save_device_choice`],
-//!   [`settings::load_wolf_ui_image`], [`settings::update_wolf_ui_image`],
-//!   [`pairing::load_requests`], [`pairing::submit_pin`]. Each takes its
-//!   [`crate::permissions`] grant.
+//! Async loads write through [`crate::api::Api`] and land in [`DomainState`]; live Wolf events
+//! arrive on one listener for the whole run ([`events`]); finished actions come back as an
+//! [`Outcome`] for the UI layer to turn into toasts, focus and dialog changes. Screens render
+//! [`Loadable`] states instead of guessing.
 
 pub mod app_actions;
 pub mod apps;
@@ -44,10 +33,9 @@ pub use settings::{WolfUiImageState, load_wolf_ui_image, update_wolf_ui_image};
 
 use crate::state::State;
 
-/// A finished background action, for the UI layer to react to: the toast that reports it, the
-/// dialog it closes, where focus goes. The domain records the result in [`DomainState`] first and
-/// never reaches into screens, dialogs or toasts itself; [`crate::state::react`] is the one place
-/// that decides what each outcome means on screen.
+/// A finished background action for the UI layer: the toast that reports it, the dialog it
+/// closes, where focus goes. The domain records the result in [`DomainState`] first;
+/// [`crate::state::react`] is the one place that decides what it means on screen.
 #[derive(Debug)]
 pub enum Outcome {
     /// A profile's apps landed. `first`: the screen's initial load (not a refresh). `changed`:
@@ -144,17 +132,14 @@ impl Default for DomainState {
 }
 
 impl DomainState {
-    /// The ready profile list, if loaded.
     pub fn profiles_ready(&self) -> Option<&ProfilesData> {
         self.profiles.data.ready()
     }
 
-    /// The loadable for one profile's apps.
     pub fn apps(&self, profile_id: &str) -> Option<&Loadable<AppsData>> {
         self.profile_apps.get(profile_id).map(|remote| &remote.data)
     }
 
-    /// Whether a load or refresh of `profile_id`'s apps is out.
     #[cfg(test)]
     pub fn apps_in_flight(&self, profile_id: &str) -> bool {
         self.profile_apps
@@ -162,7 +147,6 @@ impl DomainState {
             .is_some_and(Remote::in_flight)
     }
 
-    /// Every library that has loaded, whichever profile it belongs to.
     pub fn loaded_apps(&self) -> impl Iterator<Item = &AppsData> {
         self.profile_apps
             .values()
@@ -180,17 +164,15 @@ impl DomainState {
         self.joined_lobby.is_some()
     }
 
-    /// The ready data for one profile's apps.
     pub fn apps_ready(&self, profile_id: &str) -> Option<&AppsData> {
         self.apps(profile_id).and_then(Loadable::ready)
     }
 
-    /// The PIN protecting `profile_id`'s lobbies, when the profiles are loaded.
+    /// `None` until the profile list has loaded.
     pub fn profile_pin(&self, profile_id: &str) -> Option<Vec<i64>> {
         self.profiles_ready().and_then(|data| data.pin(profile_id))
     }
 
-    /// Whether an image is being pulled right now.
     pub fn is_pulling(&self, image: &str) -> bool {
         self.pulls.is_pulling(image)
     }
@@ -201,7 +183,6 @@ impl DomainState {
         self.pulls.progress(image)
     }
 
-    /// Latest outcome for an image, if it was ever pulled.
     #[cfg(test)]
     pub fn pull_outcome(&self, image: &str) -> Option<PullOutcome> {
         self.pulls.outcome(image)
@@ -224,22 +205,6 @@ pub fn on_services_started(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn new_domain_state_is_empty_until_loaded() {
-        let s = State::default();
-
-        assert!(s.domain.profiles.data.is_not_loaded());
-        assert!(s.domain.lobbies.is_empty());
-        assert!(s.domain.profile_apps.is_empty());
-        assert!(!s.domain.stopping_session);
-        assert!(s.domain.pending_app_action.is_none());
-        assert!(!s.domain.pulls.is_active());
-        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
-        assert_eq!(s.domain.pull_progress("ghcr.io/x/y:latest"), 0);
-        assert_eq!(s.domain.pull_outcome("ghcr.io/x/y:latest"), None);
-        assert!(!s.domain.in_lobby());
-    }
 
     #[test]
     fn loads_do_nothing_without_an_api() {

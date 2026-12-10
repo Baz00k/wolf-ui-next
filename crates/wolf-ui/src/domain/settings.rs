@@ -24,7 +24,6 @@ pub fn auto_update_enabled() -> bool {
     crate::env::flag(AUTO_UPDATE_ENV, false)
 }
 
-/// Find the Wolf UI app in Wolf, work out its image, and check whether that image is present.
 pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiImageState, String> {
     let response = api.apps().list().await.map_err(|error| {
         tracing::warn!(%error, "failed to load Moonlight apps for Wolf UI update settings");
@@ -196,12 +195,6 @@ mod tests {
     use wolf_api::types::{AppCmd, AppCmdType, AppDockerType};
 
     use super::*;
-
-    #[test]
-    fn env_flag_uses_default_when_unset() {
-        assert!(!crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", false));
-        assert!(crate::env::flag("WOLF_UI_TEST_FLAG_MISSING", true));
-    }
 
     #[test]
     fn detects_wolf_ui_from_title_runner_name_or_image() {

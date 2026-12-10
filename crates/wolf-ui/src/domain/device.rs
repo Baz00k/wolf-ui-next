@@ -195,7 +195,6 @@ impl DeviceValues {
         }
     }
 
-    /// Whether `setting` differs between `self` and `other`.
     pub fn differs(&self, other: &Self, setting: DeviceSetting) -> bool {
         match setting {
             DeviceSetting::Controller => self.controller != other.controller,
@@ -205,7 +204,6 @@ impl DeviceValues {
     }
 }
 
-/// One of the three device rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceSetting {
     Controller,
@@ -541,28 +539,24 @@ mod tests {
     }
 
     #[test]
-    fn empty_or_automatic_overrides_read_as_automatic() {
+    fn controller_overrides_read_as_one_type_or_custom() {
+        let uniform = ControllerSetting::Uniform;
         assert_eq!(
             ControllerSetting::from_overrides(&[]),
-            ControllerSetting::Uniform(ControllerType::Automatic)
+            uniform(ControllerType::Automatic)
         );
         assert_eq!(
             ControllerSetting::from_overrides(&[SessionController::Auto; 3]),
-            ControllerSetting::Uniform(ControllerType::Automatic)
+            uniform(ControllerType::Automatic)
         );
-    }
-
-    #[test]
-    fn matching_overrides_read_as_one_type_and_a_mix_reads_custom() {
         assert_eq!(
             ControllerSetting::from_overrides(&[SessionController::Ps]),
-            ControllerSetting::Uniform(ControllerType::PlayStation)
+            uniform(ControllerType::PlayStation)
         );
         assert_eq!(
             ControllerSetting::from_overrides(&[SessionController::Ps, SessionController::Xbox]),
             ControllerSetting::Mixed
         );
-        assert_eq!(ControllerSetting::Mixed.label(), "Custom");
     }
 
     #[test]

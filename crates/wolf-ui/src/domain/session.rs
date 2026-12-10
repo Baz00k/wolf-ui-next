@@ -77,17 +77,11 @@ mod tests {
     }
 
     #[test]
-    fn session_id_from_env_rejects_empty_values() {
-        let error = session_id_from_env(|_| Some("   ".to_string()))
-            .expect_err("blank session id is rejected");
-
-        assert_eq!(error, "WOLF_SESSION_ID is not set.");
-    }
-
-    #[test]
-    fn session_id_from_env_rejects_missing_values() {
-        let error = session_id_from_env(|_| None).expect_err("missing session id is rejected");
-
-        assert_eq!(error, "WOLF_SESSION_ID is not set.");
+    fn session_id_from_env_rejects_blank_or_missing_values() {
+        for value in [Some("   ".to_string()), None] {
+            let error = session_id_from_env(move |_| value)
+                .expect_err("a blank or missing session id is rejected");
+            assert_eq!(error, "WOLF_SESSION_ID is not set.");
+        }
     }
 }

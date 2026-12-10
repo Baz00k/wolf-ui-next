@@ -35,17 +35,8 @@ impl AppFilter {
             Self::Alphabetical => "A-Z",
         }
     }
-
-    #[cfg(test)]
-    pub fn next(self) -> Self {
-        match self {
-            Self::Available => Self::Alphabetical,
-            Self::Alphabetical => Self::Available,
-        }
-    }
 }
 
-/// What the app card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppStatusKind {
     Ready,
@@ -66,7 +57,6 @@ pub struct AppStatus {
     pub tone: AppStatusTone,
 }
 
-/// The dialog actions an app offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppAction {
     Start,
@@ -103,7 +93,6 @@ impl AppAction {
     }
 }
 
-/// One app card, ready for a screen to render.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppCardData {
     pub id: String,
@@ -281,7 +270,6 @@ pub fn sorted_apps(
     apps
 }
 
-/// Which dialog actions an app offers.
 pub fn app_actions(app: &AppCardData) -> Vec<AppAction> {
     if app.status.kind == AppStatusKind::MissingImage {
         return vec![AppAction::Download];
