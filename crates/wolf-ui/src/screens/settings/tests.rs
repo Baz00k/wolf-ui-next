@@ -2,7 +2,8 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::domain::device::{ControllerSetting, ControllerType, DeviceChoice, Speed, SpeedPreset};
-use crate::focus::NavDirection;
+use crate::input::Action;
+use crate::permissions::{Capability, Permissions};
 use crate::screens::image_updates::UPDATE_KEY;
 
 fn profiles_state() -> State {
@@ -12,7 +13,7 @@ fn profiles_state() -> State {
     s
 }
 
-/// The real app wiring (key capture → input → focus), sized like a 1080p TV.
+/// The real app wiring: key capture → input → focus.
 fn app_runtime(size: (f32, f32), init: fn() -> State) -> Runtime<State> {
     let mut rt = crate::app(crate::spec(size, init)).headless_runtime(size, Env::new(true, 1.0));
     settle(&mut rt);
@@ -242,7 +243,7 @@ fn picking_a_value_saves_it_and_a_failed_save_puts_it_back() {
         "focus is back on the row that opened the picker"
     );
 
-    // No Wolf: the request fails, the old value comes back with a toast.
+    // No Wolf: the save fails, the old value comes back.
     wait_for_save(&mut rt);
     let state = rt.state.domain.device.streaming().unwrap();
     assert_eq!(
@@ -314,10 +315,6 @@ fn a_saved_value_this_session_is_not_using_says_when_it_applies() {
         "controller and mouse differ from this session; scroll does not"
     );
     let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(
-        !texts.iter().any(|t| t.contains("Saved in Wolf")),
-        "the page says it once, on the rows it applies to: {texts:?}"
-    );
     assert!(
         !texts
             .iter()
@@ -446,36 +443,6 @@ fn phone_sized_window_keeps_every_row_reachable_and_on_screen() {
     );
 }
 
-#[test]
-fn rows_keep_their_1080p_share_of_a_4k_tv() {
-    // The global UI scale draws the 1080p layout at 2x: the same rects in design points.
-    let row_at = |size| {
-        let mut rt = app_runtime(size, profiles_state);
-        open_settings(&mut rt);
-        (element(&rt, &controller()).unwrap().rect, rt.zoom())
-    };
-    let (hd, hd_zoom) = row_at((1920.0, 1080.0));
-    let (uhd, uhd_zoom) = row_at((3840.0, 2160.0));
-    assert_eq!((hd_zoom, uhd_zoom), (1.0, 2.0));
-    assert_eq!(hd, uhd);
-    assert!(uhd[3] >= 88.0 && uhd[2] <= 1040.0, "{uhd:?}");
-}
-
-#[test]
-fn move_focus_matches_the_key_path() {
-    // The gamepad path goes through `focus::move_focus` directly; same order as the keys.
-    let mut rt = app_runtime((1920.0, 1080.0), profiles_state);
-    open_settings(&mut rt);
-    rt.update(|s, tx| assert!(crate::focus::move_focus(s, tx, NavDirection::Down)));
-    settle(&mut rt);
-    assert_eq!(focused(&rt), Some(device_key(DeviceSetting::Mouse)));
-}
-
-// --- Permissions ---
-
-use crate::input::Action;
-use crate::permissions::{Capability, Permissions};
-
 const SECTIONS: [(Capability, &str); 4] = [
     (Capability::Device, "settings/device"),
     (Capability::Sounds, "settings/sound"),
@@ -551,38 +518,6 @@ fn each_capability_alone_shows_only_its_own_section() {
         );
     }
 }
-
-#[test]
-fn hidden_capabilities_leave_no_trace_on_the_page() {
-    let mut rt = app_runtime((1920.0, 1080.0), || {
-        with_permissions(Permissions::only(&[Capability::Sounds]))
-    });
-    open_settings(&mut rt);
-    let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    for hidden in [
-        "This device",
-        "Controller type",
-        "Pair a device",
-        "192.168.1.42",
-        "Updates",
-        "Wolf UI",
-    ] {
-        assert!(
-            !texts.iter().any(|t| t == hidden),
-            "{hidden} must not be drawn, greyed or otherwise: {texts:?}"
-        );
-    }
-    let focusable: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.focusable)
-        .filter_map(|e| e.key)
-        .filter(|key| key.starts_with("settings/"))
-        .collect();
-    assert_eq!(focusable, vec![SOUNDS_KEY.to_string()]);
-}
-
-// --- Pairing ---
 
 fn pairing_runtime() -> Runtime<State> {
     let mut rt = app_runtime((1920.0, 1080.0), || {

@@ -1,20 +1,12 @@
-//! Profiles screen body: pick who's playing, plus the live multi-user lobby list. The app shell
-//! draws the page header, footer and back chrome around this view.
+//! Profiles screen body: the profile cards, followed by the live multi-user lobby cards. The
+//! shell draws the page header, footer and back chrome around it.
 //!
-//! States, all from one [`Loadable`]:
-//! - loading / not loaded → persona-card skeletons,
-//! - load failed (Wolf unreachable, or `success: false`) → error alert with Retry
-//!   (`crate::domain::load_profiles`),
-//! - ready and empty → info alert telling the admin to create a profile,
-//! - ready → the persona grid: every profile card (avatar + name, PIN badge when protected)
-//!   followed by every multi-user lobby card (group glyph, connected-player badge, PIN badge).
+//! One [`Loadable`] picks the state: skeletons while loading, an error alert with Retry on
+//! failure, an info alert when there is nothing to show, otherwise the card grid.
 //!
-//! Pressing a profile opens its PIN dialog or enters its apps; pressing a lobby opens the lobby
-//! actions dialog. Focus is the shared geometric system: every card is one stable keyed
-//! focusable (`profiles/card/<id>`, `profiles/lobby/<id>`), so D-pad/arrows/pointer all work with
-//! no navigation code here. The first profile is focused on first show.
-//!
-//! Scenes prove every state; see `crate::dev::scenes::profiles` for the `profiles*` rows.
+//! Every card is one keyed focusable (`profiles/card/<id>`, `profiles/lobby/<id>`), so the
+//! shared geometric focus system handles D-pad, pointer and keyboard without navigation code
+//! here. A profile enters its apps or opens its PIN dialog; a lobby opens its actions dialog.
 
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 use wolf_api::lobbies::Lobby;
@@ -36,21 +28,18 @@ use crate::ui::{
 /// Per-screen state owned by this view.
 #[derive(Default)]
 pub struct ProfilesState {
-    /// Height of the scroll viewport, measured on layout. The grid wrapper uses it as a minimum
-    /// so a short list is centered vertically (`min-h-full`) while a long list still scrolls.
-    /// `0.0` until the first layout.
+    /// Scroll viewport height, measured on layout: the grid wrapper's minimum, so a short list
+    /// centers vertically in it and a long list still scrolls. `0.0` before the first layout.
     pub body_height: f32,
     /// Retry was pressed: the button unmounted while the list reloads, so whatever replaces it
     /// (the first card, or Retry again) takes focus when it lays out.
     retried: bool,
 }
 
-/// The grid caps at five tracks: its `max-width` of `22rem * 5 + 2rem * 4` bounds the track
-/// count. Narrow windows fit fewer (`auto-fit, minmax(18rem, 22rem)`).
+/// The grid never draws more than five 22 rem tracks; narrow windows fit fewer.
 const COLUMNS: usize = 5;
 
-/// The grid's `max-width: min(100%, 22rem * 5 + 2rem * 4)` at the 16 pt root: `352 * 5 + 32 * 4`.
-/// The grid never gets wider than this, even on ultra-wide screens.
+/// At the 16 pt root: `352 * 5 + 32 * 4` points, the widest the grid gets even on ultra-wides.
 const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
 
 /// Focus key of the error-state retry button.
@@ -64,10 +53,6 @@ pub(crate) fn lobby_key(id: &str) -> String {
     format!("profiles/lobby/{id}")
 }
 
-// ---------------------------------------------------------------------------
-// View
-// ---------------------------------------------------------------------------
-
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Until the first layout reports the real body height, assume the screen is the body (no
     // shell chrome): close enough that a centered short list does not visibly jump.
@@ -76,7 +61,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         cx.window_size().1
     };
-    // The section padding (`px-6 sm:px-16`) and the grid's own `p-2 sm:p-4 md:p-5`.
     let window_width = cx.window_size().0;
     let page_pad = if window_width >= 1280.0 {
         space::S16
@@ -84,10 +68,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         space::S6
     };
     let grid = CardGrid::at(window_width);
-    // CSS Grid sizes its auto-repeat tracks from the grid container's *content* box: the window
-    // minus the section's page padding (`px-6 sm:px-16`), clamped by `CardGrid`'s inline
-    // `max-width: min(100%, 22rem * 5 + 2rem * 4)`, then minus its own padding
-    // (`p-2 sm:p-4 md:p-5`). The scroll viewport hides its scrollbar, so no gutter is reserved.
+    // The track count comes from the grid container's content box: the window minus the page
+    // padding, capped at the grid's max width, minus the grid's own padding. The scroll viewport
+    // hides its scrollbar, so no gutter is reserved.
     let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
     let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
     let body = match &s.domain.profiles.data {
@@ -98,13 +81,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 message.clone(),
                 Some(retry_button()),
             )
-            // Like the grid: the failure lands after the shell's first layout, so Retry takes
-            // over from the header chrome that stood in for it. On the alert, not the body: the
-            // body keeps the loading body's key and rect, so it never reports a new layout.
+            // The failure lands after the shell's first layout, so Retry takes over from the
+            // header chrome. On the alert, not the body: the body keeps the loading body's key
+            // and rect, so it never reports a new layout.
             .on_layout_tx(body_ready),
         ),
-        // `NotLoaded` is the first frame before services start: the same skeleton state as a
-        // loading fetch.
+        // The first frame before services start: the same skeletons as a loading fetch.
         Loadable::NotLoaded | Loadable::Loading => {
             loading_body(window_width, min_height, page_pad, grid, grid_width)
         }
@@ -119,7 +101,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
 }
 
-/// The ready-data body: grid or empty alert.
 fn ready_body(
     s: &State,
     window_width: f32,
@@ -166,8 +147,7 @@ fn ready_body(
                 .px(page_pad)
                 .py(space::S10)
                 // The laid-out grid is the entry focus arriving: with live data the profiles
-                // arrive after the shell's first layout, so the shell could only have focused
-                // header chrome (or Retry). The first card takes over once it mounts.
+                // mount after the shell's first layout, so the first card takes over now.
                 .on_layout_tx(body_ready)
                 .child(persona_grid(grid_width, grid, cards)),
         )
@@ -203,15 +183,12 @@ fn loading_body(
 
 /// The persona card grid, centered and wrapping like `repeat(auto-fit, minmax(18rem, 22rem))`.
 ///
-/// The track count comes from the repeat's **maximum** track size (`22rem`) when that bound is
-/// definite, and tracks no card occupies collapse. `justify-content: center` centers the whole
-/// track block, and every card keeps its column, so a short last row is left-aligned inside that
-/// block rather than centered under the row. Building explicit rows around one centered block
-/// reproduces both behaviours; `flex-wrap` would center each row independently.
+/// Track count comes from the repeat's maximum track size; tracks no card occupies collapse.
+/// The whole track block is centered, and every card keeps its column, so a short last row is
+/// left-aligned inside that block rather than centered under it. Building explicit rows around
+/// one centered block reproduces both behaviours; `flex-wrap` would center each row separately.
 fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item = El>) -> El {
     let cards: Vec<El> = cards.into_iter().collect();
-    // The track count comes from the available width; the block width comes from the tracks
-    // cards actually occupy (`auto-fit` collapses the rest).
     let columns = grid.capacity(grid_width, COLUMNS);
     let occupied = cards.len().clamp(1, columns);
     let column = grid.track_width(grid_width, occupied);
@@ -253,7 +230,6 @@ fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item =
         )
 }
 
-/// Center an alert in the body area.
 fn alert_body(alert: El) -> El {
     col()
         .key("profiles-body")
@@ -282,10 +258,6 @@ fn retry_button() -> El {
             tx.instant();
         })
 }
-
-// ---------------------------------------------------------------------------
-// Persona cards
-// ---------------------------------------------------------------------------
 
 fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
     let c = palette();
@@ -405,14 +377,12 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     .offset(0.0, lift)
 }
 
-/// The default avatar: the solid person glyph on the muted 176 pt circle, 96 pt wide and raised
-/// 4 pt above the circle's centre.
+/// The default avatar: the person glyph on the muted 176 pt circle, 96 pt wide and raised 4 pt.
 fn person_avatar() -> El {
     let c = palette();
     avatar(icon(Icon::User, 96.0, c.muted_foreground))
 }
 
-/// The PIN badge: the neutral pill plus the lock mark before the label.
 fn pin_badge() -> El {
     badge(
         BadgeVariant::Neutral,
@@ -435,8 +405,8 @@ fn lobby_name(lobby: &Lobby, profiles: &[Profile]) -> String {
     }
 }
 
-/// The avatar area above the name: `flex-1` centered with `pt-8 sm:pt-12 md:pt-16`. The `pb-6`
-/// reserves the avatar's `mb-6`, lifting the circle 12 pt inside the growing row.
+/// The avatar area above the name, growing to fill the card. The bottom padding lifts the circle
+/// 12 pt off the name row.
 fn persona_media(window_width: f32, content: El) -> El {
     col()
         .key("persona-media")
@@ -450,7 +420,6 @@ fn persona_media(window_width: f32, content: El) -> El {
         .child(content)
 }
 
-/// The name row: `px-6 pb-12 sm:px-8`.
 fn persona_label(window_width: f32, content: El) -> El {
     col()
         .key("persona-label")
@@ -461,11 +430,10 @@ fn persona_label(window_width: f32, content: El) -> El {
         .child(content)
 }
 
-/// A pinned placeholder card standing in for one profile while the list loads.
-///
-/// The avatar and name blocks sit at the exact boxes the loaded card puts them in, so nothing
-/// jumps when the profiles arrive. One pulse runs on the whole card, not on each block: the
-/// surface fades as one, avoiding the nested-opacity flicker a per-piece pulse would add.
+/// A placeholder card standing in for one profile while the list loads. Its avatar and name
+/// blocks sit at the boxes the loaded card uses, so nothing jumps when the profiles arrive. One
+/// pulse runs on the whole card: the surface fades as one, avoiding the nested-opacity flicker a
+/// per-piece pulse would add.
 fn skeleton_card(index: usize, window_width: f32) -> El {
     let c = palette();
     pulse(
@@ -497,7 +465,7 @@ fn group_avatar() -> El {
     avatar(icon(Icon::UserGroup, 96.0, c.muted_foreground))
 }
 
-/// The 176 pt muted avatar circle that holds a fallback icon (`mb-2` on the icon lifts it 4 pt).
+/// The 176 pt muted circle behind a fallback icon; its 8 pt bottom padding raises the glyph 4 pt.
 fn avatar(content: El) -> El {
     col()
         .size(crate::images::AVATAR, crate::images::AVATAR)
@@ -509,13 +477,8 @@ fn avatar(content: El) -> El {
         .child(content)
 }
 
-// ---------------------------------------------------------------------------
-// Focus boot and body measurement
-// ---------------------------------------------------------------------------
-
-/// Remember the scroll viewport height so the next commit can center a short grid in it
-/// (`min-h-full`). Only commits when the height actually changed, so an idle screen stays at
-/// zero frames.
+/// Remember the scroll viewport height so the next commit can center a short grid in it. Only
+/// commits when the height actually changed, so an idle screen stays at zero frames.
 fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.screen != Screen::Profiles {
         return;
@@ -533,7 +496,6 @@ fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.screen != Screen::Profiles {
         return;
     }
-    // The profile viewport padding (`scroll-py-8 sm:scroll-py-12`).
     let margin = if rect[2] >= 1280.0 {
         space::S12
     } else {
@@ -543,10 +505,9 @@ fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     crate::focus::refresh_on_layout(s, rect, tx);
 }
 
-/// The ready grid or the error alert laid out. With live data the profiles arrive after the
-/// shell's first layout, so the header chrome stood in for the first card (or the error state's
-/// Retry); that control takes over now. Focus already placed (Back-restored, a scene's seed) is
-/// left alone, unless Retry handed it on.
+/// The ready grid or the error alert laid out: the control that stood in for entry focus
+/// (header chrome, or the error state's Retry) takes over now. Focus already placed by a back
+/// restore or a scene seed is left alone, unless Retry handed it on.
 fn body_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
     if s.screen != Screen::Profiles {
         return;

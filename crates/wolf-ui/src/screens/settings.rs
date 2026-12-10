@@ -1,18 +1,9 @@
 //! Settings: one centred, scrolling column of sections, built for a controller at TV distance.
 //!
-//! Every section exists only with the admin's grant for it ([`crate::permissions`]); with none,
-//! the profiles screen has no cog and this page can't be reached.
-//!
-//! * **This device** (`device`): controller type, mouse speed and scroll speed, Wolf's settings
-//!   for this Moonlight client. Each opens a picker ([`crate::dialogs::Dialog::DeviceSetting`]).
-//! * **Sound** (`sounds`): interface sounds on/off ([`crate::preferences`]).
-//! * **Pair a device** (`pairing`): Moonlight clients waiting to pair; each opens the PIN pad
-//!   ([`crate::dialogs::Dialog::PairDevice`]).
-//! * **Updates** (`update`): update the launcher image ([`crate::screens::image_updates`]).
-//!
-//! Focus is the shared geometric system over one column: Up/Down walk the rows, Up from the
-//! first row reaches the header Back button, Left/Right do nothing, Back leaves for Profiles.
-//! Entering focuses the first row that can act, every visit.
+//! A section is drawn only with the admin's grant for it ([`crate::permissions`]); with none,
+//! the profiles header has no cog and this page can't be reached. Focus is the shared geometric
+//! system over the column: every visit enters on the first row that can act ([`entry_key`]), Up
+//! from it reaches the header Back button, and Left/Right have no target.
 
 use rune::{Cx, El, ScrollSpec, Tx, col};
 
@@ -87,9 +78,9 @@ pub fn entry_key(s: &State) -> Option<String> {
     None
 }
 
-/// Entering settings (from `screens::navigate`): load what the granted sections show (a refresh
-/// keeps rows that are already on screen). Every visit opens on its entry row ([`entry_key`]),
-/// never on the row of the previous visit.
+/// Entering settings (from `screens::navigate`): load what the granted sections show, keeping
+/// rows that are already on screen. Every visit opens on its entry row ([`entry_key`]), never on
+/// the row of the previous visit.
 pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
     let permissions = s.domain.permissions;
@@ -105,14 +96,14 @@ pub fn on_enter(s: &mut State, _tx: &mut Tx) {
     crate::focus::forget_screen(s);
 }
 
-/// The page's side padding: the column never comes closer to the window edge than this.
+/// The page's side padding: the column never comes closer to the window edge.
 fn side_pad(width: f32) -> f32 {
     bp::at(width, 24.0, 48.0, 48.0, 48.0)
 }
 
-/// Where the centred column starts. The shell header uses it too, so Back and the title sit
-/// on the column's edge: the page reads as one column, and Down from Back lands on the first
-/// row straight below it instead of on whatever row the geometric search finds first.
+/// Where the centred column starts. The shell header uses it too, so Back and the title sit on
+/// the column's edge: Down from Back then lands on the first row below it rather than on
+/// whatever row the geometric search finds first.
 pub fn column_left(width: f32) -> f32 {
     let pad = side_pad(width);
     match ui::list::column_max_width(width) {
@@ -216,8 +207,8 @@ fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
 }
 
 /// A device row. Its second line is the help text, or, once a saved value differs from what
-/// this session started with, when the change takes effect: the one place that fact matters,
-/// shown only while it is true.
+/// this session started with, when the change takes effect: shown only while it is true, in the
+/// help line's place so the row doesn't grow.
 fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     let value = match setting {
         DeviceSetting::Controller => state.saved.controller.label().to_string(),
@@ -241,7 +232,7 @@ fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
     row.on_press_tx(move |s: &mut State, tx: &mut Tx| open_picker(s, tx, setting))
 }
 
-/// Open the picker for `setting`, unless a save for this device is still in flight.
+/// Open the picker, unless a save for this device is still in flight.
 fn open_picker(s: &mut State, tx: &mut Tx, setting: DeviceSetting) {
     let Some(state) = s.domain.device.streaming() else {
         return;
