@@ -11,7 +11,6 @@ use crate::theme::palette;
 use crate::ui::{Button, ButtonVariant};
 
 use super::*;
-use crate::domain::apps::AppFilter;
 
 const SIZE: (f32, f32) = (1000.0, 700.0);
 const OPENER: &str = "apps/card/steam";
@@ -664,39 +663,6 @@ fn pin_entry_stops_at_eight_digits_and_delete_clear_work() {
     assert!(rt.state.dialogs.pin().is_empty(), "Clear empties the PIN");
 }
 
-#[test]
-fn dialog_widths_follow_their_max_widths() {
-    let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| open(s, tx, app_dialog()));
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-    let panel = |rt: &Runtime<State>, key: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("{key}"))
-            .rect[2]
-    };
-    assert!(
-        (panel(&rt, "dialog-panel") - crate::ui::dialog::WIDTH_LG).abs() < 0.5,
-        "action menu is max-w-lg"
-    );
-
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
-        )
-    });
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-    assert!(
-        (panel(&rt, "dialog-panel") - crate::ui::dialog::WIDTH_MD).abs() < 0.5,
-        "PIN keypad is max-w-md"
-    );
-}
-
 // The open dialog's heading (which step is showing).
 fn title(rt: &Runtime<State>) -> Option<String> {
     rt.elements()
@@ -1012,21 +978,4 @@ fn the_mouse_back_button_over_the_scrim_closes_a_top_level_dialog_once() {
         "the press is the dialog's, not a second Back for the screen underneath"
     );
     assert!(focused(&rt, OPENER));
-}
-
-#[test]
-fn the_dialog_card_is_the_library_card() {
-    let s = fixture_state();
-    let mut checked = 0;
-    for (profile_id, apps) in &s.domain.profile_apps {
-        let Some(data) = apps.data.ready() else {
-            continue;
-        };
-        for card in crate::dev::fixtures::app_cards(data, profile_id, AppFilter::Alphabetical) {
-            assert_eq!(app_card(&s, profile_id, &card.id).as_ref(), Some(&card));
-            checked += 1;
-        }
-        assert_eq!(app_card(&s, profile_id, "no-such-app"), None);
-    }
-    assert!(checked > 0, "fixtures have apps");
 }

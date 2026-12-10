@@ -46,7 +46,6 @@ pub(super) fn view(s: &State, setting: DeviceSetting) -> El {
             action_row(
                 choice_key(choice),
                 &label,
-                // Every choice row picks its value.
                 Confirm::Verb("Select"),
                 check(current),
                 RowState {

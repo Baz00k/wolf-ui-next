@@ -1,10 +1,8 @@
 //! App action dialog: Start / Start Co-op / Connect / Stop / Check for Update / Download.
 //!
-//! The co-op PIN question and the keypad replace the action list inside the same modal.
-//!
-//! The card is just title + "Select action" + one row per action + Cancel: no cover, badge or
-//! runner line. A running action shows its row's spinner, disables every other row and holds the
-//! menu open until Wolf answers.
+//! The co-op PIN question and the keypad replace the action list inside the same modal. A running
+//! action shows its row's spinner, disables every other row and holds the menu open until Wolf
+//! answers.
 
 use rune::{El, Tx, col, row, text, tok::TextStyle};
 
@@ -22,7 +20,6 @@ use crate::ui::interactive::Confirm;
 /// "No PIN": where "Protect lobby?" opens, and where its keypad backs out to.
 const PROTECT_NO: &str = "dialog/protect/no";
 
-/// The "Protect lobby?" copy: 16 pt medium with a 28 pt line height.
 const PROTECT_BODY: TextStyle = TextStyle::new(16.0, 500.0).lh(28.0);
 
 pub(super) fn view(s: &State, profile_id: &str, app_id: &str, step: &AppStep) -> El {
@@ -251,7 +248,6 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 }
 
 fn action_icon(action: AppAction) -> El {
-    // Green for play, blue for co-op, red for stop, amber for updates.
     let c = palette();
     let (mark, color) = match action {
         AppAction::Start | AppAction::Connect => (Icon::Play, c.success_dot),

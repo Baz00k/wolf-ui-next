@@ -4,27 +4,9 @@
 //! The shell draws [`view`] above the current screen; the modal layer itself (scrim, focus trap,
 //! focus return, Escape) comes from [`crate::ui::dialog::DialogShell`].
 //!
-//! Flow:
-//!
-//! * **App actions** — title + "Select action", one full-width row per action from
-//!   [`crate::domain::apps::app_actions`]. Start Co-op first asks "Protect lobby?" (No PIN / Add
-//!   PIN); Add PIN opens the keypad and creates the lobby with that PIN. Actions run through
-//!   [`crate::domain::run_app_action`]; the menu stays open with the running row's spinner and
-//!   every other row disabled until Wolf answers, then the completion closes it (the list
-//!   refreshes to Connect/Stop on success, a toast reports failure).
-//! * **Lobby actions** — Join / Stop. A PIN-protected lobby asks for the lobby PIN first; stopping
-//!   a PIN-protected profile's lobby asks for the owner PIN and checks it locally before
-//!   [`crate::domain::stop_lobby`] runs. The same busy-row rule applies: the request completion
-//!   closes the menu, a failure toasts.
-//! * **Profile PIN** — the keypad gate in front of a PIN-protected profile. Digits work from the
-//!   on-screen pad and from keyboard number keys; a wrong PIN closes the prompt with an error
-//!   toast and a right one clears it and calls `screens::navigate(.., Screen::ProfileApps)`.
-//! * **Steps inside an action menu** — Cancel, Escape, gamepad B, mouse Back or a scrim press
-//!   ([`back`]) returns to where the step came from: keypad → "Protect lobby?" → the action list
-//!   (focus back on Start Co-op), a lobby PIN prompt → the action list (focus on its action).
-//!   Only the top level closes.
-//!
-//! Everything interactive is a stable key, so one focus system drives gamepad, arrows, keyboard,
+//! A dialog waiting on Wolf stays open with a busy row and refuses to close. Nested steps (the
+//! co-op PIN question, a PIN prompt inside an action menu) back out one level at a time; only the
+//! top level closes. Every control is a stable key, so one focus system drives gamepad, keyboard,
 //! mouse and touch: `dialog/app/<action>`, `dialog/lobby/<action>`, `dialog-pin-1` … `-0`.
 
 mod app_actions;
@@ -178,7 +160,6 @@ impl DialogState {
             .unwrap_or_default()
     }
 
-    /// The open app menu's step.
     pub fn app_step(&self) -> Option<&AppStep> {
         match &self.open {
             Some(Dialog::AppActions { step, .. }) => Some(step),
@@ -186,7 +167,6 @@ impl DialogState {
         }
     }
 
-    /// The open lobby menu's step.
     pub fn lobby_step(&self) -> Option<&LobbyStep> {
         match &self.open {
             Some(Dialog::LobbyActions { step, .. }) => Some(step),

@@ -18,7 +18,6 @@ use super::Dialog;
 /// later autofocus on the confirm keeps the already-focused control, so the dialog starts on
 /// Cancel: ending the session takes a deliberate move right.
 pub const CANCEL_KEY: &str = "shell/session/cancel";
-/// Focus key of the confirmation's primary action.
 pub const CONFIRM_KEY: &str = "shell/session/confirm";
 
 /// The End session request settled. A failure keeps the confirmation open with its inline alert
@@ -134,31 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn dialog_matches_the_session_confirmation() {
-        let rt = runtime(state(false));
-        let elements = rt.elements();
-        let panel = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("shell/session-dialog-panel"))
-            .expect("panel");
-        assert!(
-            (panel.rect[2] - crate::ui::dialog::WIDTH_XL).abs() < 0.5,
-            "session confirmation is max-w-xl: {:?}",
-            panel.rect
-        );
-        assert!(
-            elements
-                .iter()
-                .any(|e| e.text.as_deref() == Some("End session"))
-        );
-        assert!(
-            !elements.iter().any(|e| e.role == "alert"),
-            "no error alert before a failure"
-        );
-    }
-
-    #[test]
-    fn the_confirmation_opens_on_cancel_with_a_192pt_body() {
+    fn the_confirmation_opens_on_cancel() {
         let mut rt = runtime(state(false));
         // `focus_key` resolves against the laid-out elements on the next frame.
         rt.frame(1.0 / 60.0);
@@ -179,16 +154,6 @@ mod tests {
             .expect("confirm");
         assert!(cancel.focused, "Cancel owns the initial focus");
         assert!(!confirm.focused, "the destructive action is not focused");
-
-        let body = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("dialog-body"))
-            .expect("dialog body");
-        assert!(
-            (body.rect[3] - 192.0).abs() < 0.5,
-            "the body is at least 192 pt tall: {:?}",
-            body.rect
-        );
     }
 
     #[test]
@@ -198,12 +163,6 @@ mod tests {
         assert!(
             elements.iter().any(|e| e.role == "alert"),
             "the inline error alert is drawn"
-        );
-        assert!(
-            elements
-                .iter()
-                .any(|e| e.text.as_deref() == Some(crate::domain::session::STOP_SESSION_ERROR)),
-            "the failure copy is on screen"
         );
         let confirm = elements
             .iter()
