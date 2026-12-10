@@ -1,14 +1,12 @@
-//! Live integration test against a running dev Wolf.
+//! Live tests against a running dev Wolf:
 //!
 //! ```sh
 //! WOLF_SOCKET_PATH=/tmp/sockets/wolf.sock cargo test -- --ignored
 //! ```
 //!
-//! The `State` entry points (`load_profiles`, `load_apps`) need a running Rune runtime because
-//! they push results back through `AppHandle::update`. This test instead drives the tokio runtime
-//! directly and calls the same `fetch_profiles` / `fetch_apps` functions those loaders run off the
-//! UI thread, which is where all the HTTP, JSON parsing and image-inspection logic lives. The
-//! state transitions on top of the fetched data are covered by the unit tests.
+//! The app-level test needs a Rune runtime because results land through `AppHandle::update`; the
+//! loader test drives tokio directly and calls the same `fetch_profiles` / `fetch_apps` the
+//! loaders run off the UI thread, where all the HTTP, JSON parsing and image inspection lives.
 
 #[test]
 #[ignore = "needs the dev Wolf API; takes ~16 s"]

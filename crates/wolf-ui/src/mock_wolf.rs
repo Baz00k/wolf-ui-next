@@ -53,7 +53,6 @@ impl MockWolf {
         Self { addr, shared }
     }
 
-    /// A Wolf API client pointed at this server.
     pub fn client(&self) -> wolf_api::WolfApi {
         wolf_api::client_with_config(
             wolf_api::ClientConfig::new()

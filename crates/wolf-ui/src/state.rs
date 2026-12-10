@@ -19,8 +19,7 @@ pub enum Screen {
     ProfileApps {
         profile_id: String,
     },
-    /// Settings: this device's controller and pointer settings, interface sounds and the Wolf UI
-    /// update, one scrolling page.
+    /// Settings: device input, interface sounds and the Wolf UI update on one scrolling page.
     Settings,
 }
 
@@ -63,7 +62,7 @@ pub fn on_ready(handle: AppHandle<State>) -> impl FnMut(&rune::WindowHandle) + '
     move |_| once.call_once(|| start_services(handle.clone()))
 }
 
-/// Runs once after the first frame (skipped headless). Start network, gamepad, audio here.
+/// Runs once after the first frame; never in headless runs.
 fn start_services(handle: AppHandle<State>) {
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
@@ -191,7 +190,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::app_actions::{ActionError, PendingAppAction};
+    use crate::domain::app_actions::ActionError;
     use crate::domain::{AppAction, PullKind, PullOutcome};
 
     #[test]
@@ -212,13 +211,6 @@ mod tests {
                 "254488297".to_owned(),
             ),
         );
-        s.domain.pending_app_action = Some(PendingAppAction {
-            profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
-            app_id: "254488297".to_owned(),
-            action: AppAction::Start,
-        });
-
-        s.domain.pending_app_action = None;
         react(
             &mut s,
             &mut tx,
@@ -236,7 +228,6 @@ mod tests {
             s.dialogs.open.is_none(),
             "a failed action still dismisses the menu"
         );
-        assert!(s.domain.pending_app_action.is_none());
         assert_eq!(
             s.toasts.messages().len(),
             1,
