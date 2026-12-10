@@ -1,4 +1,4 @@
-//! Headless scenes: `scripts/run.sh --snap out.png --scene <name>`.
+//! Headless scenes: `mise run scene -- --snap out.png --scene <name>`.
 //! Each scene fills `State` with fixture data (no network). Add one row per screen/state you build.
 
 pub mod apps;
@@ -135,7 +135,7 @@ pub const SCENES: &[Scene] = &[
         super::primitives::showcase_skeletons,
     ),
     ("primitives-progress", super::primitives::showcase_progress),
-    // Settings: one column of sections (`docs/settings-design.md`). `settings` is what the cog
+    // Settings: one column of sections. `settings` is what the cog
     // opens (Controller type focused); the rest are its states.
     ("settings", settings::settings),
     // Permissions: the default (no cog on profiles) and one capability on its own.

@@ -1,16 +1,19 @@
-[tools]
-rust = "latest"
+# The Rust toolchain comes from rust-toolchain.toml through rustup.
 
 [tasks.dev]
-description = "Start seeded Wolf and serve Wolf UI with hot reload"
+description = "Start seeded Wolf and run Wolf UI against it"
 depends = ["wolf-up"]
 env = { WOLF_SOCKET_PATH = "/tmp/sockets/wolf.sock", WOLF_UI_SETTINGS_ENABLED = "true", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
-run = "bash dev/scripts/serve.sh"
+run = "cargo run --locked"
 
 [tasks.serve]
-description = "Serve Wolf UI against caller-provided Wolf transport settings"
+description = "Run Wolf UI against caller-provided Wolf transport settings"
 env = { WOLF_UI_SETTINGS_ENABLED = "true", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
-run = "bash dev/scripts/serve.sh"
+run = "cargo run --locked"
+
+[tasks.scene]
+description = "Run a headless dev scene, e.g. mise run scene -- --snap out.png --scene profiles --settle"
+run = "bash dev/scripts/scene.sh"
 
 [tasks.wolf-up]
 description = "Start the seeded Wolf development API"
@@ -29,14 +32,14 @@ description = "Stop Wolf and restore pristine seeded state on next start"
 run = "bash dev/scripts/wolf-reset.sh"
 
 [tasks.check]
-description = "Run the same formatting, lint, and test checks as CI"
-run = """
-mkdir -p crates/wolf-ui/assets/dist
-touch crates/wolf-ui/assets/dist/styles.css
-cargo fmt --all -- --check
-cargo clippy --workspace --no-default-features --features desktop --locked -- -D warnings
-cargo test --workspace --no-default-features --features desktop --locked
-"""
+description = "Run the formatting, lint, test and doc checks (CI runs this task)"
+run = [
+  "cargo fmt --all -- --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo clippy --package wolf-ui --all-targets --locked --features dev-scenes -- -D warnings",
+  "cargo test --workspace --locked",
+  "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked",
+]
 
 [tasks.image]
 description = "Build the production Wolf UI image as wolf-ui-next:dev"
@@ -50,3 +53,8 @@ run = "bash dev/scripts/prod.sh"
 description = "Update the Wolf API schema and generated Rust types"
 depends = ["wolf-up"]
 run = "bash dev/scripts/update-schema.sh"
+
+[tasks.update-fixtures]
+description = "Capture the dev Wolf's profiles into dev/wolf/profiles.json for scenes and tests"
+depends = ["wolf-up"]
+run = "bash dev/scripts/update-fixtures.sh"

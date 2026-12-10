@@ -1,6 +1,6 @@
 //! Development-only code: the headless scenes (`--scene <name>`), the fixture data they and the
 //! tests load, and the showcase screens that exist only for snapshots. Compiled for tests and for
-//! `--features dev-scenes` (`scripts/run.sh`); the release image never contains it.
+//! `--features dev-scenes` (`mise run scene`); the release image never contains it.
 
 pub mod fixtures;
 mod fixtures_dump;

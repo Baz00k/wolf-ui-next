@@ -36,18 +36,6 @@ jobs:
           docker compose -f dev/compose.yml -f dev/compose.prod.yml config -q
           mise tasks ls
 
-  fmt:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Rust
-        run: rustup show
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
   check:
     runs-on: ubuntu-latest
     steps:
@@ -55,7 +43,12 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Rust
-        run: rustup show
+        run: rustup toolchain install
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5
+        with:
+          install: false
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -65,16 +58,6 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends build-essential libudev-dev pkg-config
 
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Clippy (dev scenes)
-        run: cargo clippy --package wolf-ui --all-targets --locked --features dev-scenes -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace --locked
-
-      - name: Docs
-        run: cargo doc --workspace --no-deps --document-private-items --locked
-        env:
-          RUSTDOCFLAGS: -D warnings
+      # fmt, clippy with and without dev-scenes, tests and rustdoc, exactly as run locally.
+      - name: Check
+        run: mise run check

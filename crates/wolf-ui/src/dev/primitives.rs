@@ -2,7 +2,7 @@
 //! for each feedback/loading family (toasts, status alerts, skeletons, progress/spinners).
 //!
 //! Snapshot with:
-//! `scripts/run.sh --snap out.png --scene primitives --size 1920x1080`
+//! `mise run scene -- --snap out.png --scene primitives --size 1920x1080`
 
 use rune::{Cx, El, col, el, row, text};
 
