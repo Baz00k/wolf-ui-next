@@ -46,17 +46,6 @@ fn press(rt: &mut Runtime<State>, key: Key) {
 }
 
 #[test]
-fn a_key_press_reaches_dispatch() {
-    let mut rt = runtime();
-
-    press(&mut rt, Key::Down);
-
-    assert_eq!(rt.state.input.dispatched, 1);
-    assert_eq!(rt.state.input.last_action, Some(Action::Down));
-    assert_eq!(input_mode(&rt.state), InputMode::Keyboard);
-}
-
-#[test]
 fn every_mapped_key_reaches_dispatch() {
     let mut rt = runtime();
 
@@ -146,19 +135,6 @@ fn every_navigation_key_is_mapped_and_nothing_else_is() {
 }
 
 #[test]
-fn a_repeated_key_does_not_reach_dispatch_twice() {
-    let mut rt = runtime();
-
-    rt.repeat_key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::default(),
-    });
-    rt.frame(0.0);
-
-    assert_eq!(rt.state.input.dispatched, 0, "auto-repeat is swallowed");
-}
-
-#[test]
 fn os_auto_repeat_pages_and_sorts_but_never_accepts_or_goes_back() {
     let mut rt = runtime();
 
@@ -200,23 +176,6 @@ fn os_auto_repeat_pages_and_sorts_but_never_accepts_or_goes_back() {
     });
     rt.frame(0.0);
     assert_eq!(rt.state.input.dispatched, 2);
-}
-
-#[test]
-fn shift_tab_and_tab_stay_rune_focus_traversal() {
-    let mut rt = runtime();
-
-    press(&mut rt, Key::Tab);
-    rt.key(KeyEvent {
-        key: Key::Tab,
-        mods: Mods {
-            shift: true,
-            ..Mods::default()
-        },
-    });
-    rt.frame(0.0);
-
-    assert_eq!(rt.state.input.dispatched, 0);
 }
 
 fn two_targets(_s: &State, _cx: &mut Cx<State>) -> El {
