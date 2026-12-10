@@ -1,39 +1,12 @@
-//! Icon / cover image loading from the Wolf API with caching.
+//! Icon / cover image loading from the Wolf API, decoded at draw size and cached.
 //!
-//! A path (a relative icon path or an absolute http(s) URL) is turned into bytes by
-//! `wolf_api::utils().icon(path)` and decoded into drawable pixels, at the size it will be drawn.
-//!
-//! How it works:
-//!
-//! - `ImageCache` (created lazily with the [`rune::Waker`] that `AppSpec::setup` hands us) decodes
-//!   on Rune's decoder threads and wakes the window when the pixels are ready. The UI thread never
-//!   decodes or blocks. The bytes are fetched by `Api::run` on the tokio runtime.
-//!   The waker is installed by [`ImagesState::wake_on_load`] (before `setup`): it applies an
-//!   `AppHandle::update` that commits the view, because a bare window wake on a settled screen is
-//!   only a poll and would leave the placeholder drawn. One decode, one commit; nothing polls.
-//! - `ImagesState` keeps one entry per path: `Ready { image, .. }`, `Failed`, or nothing plus an
-//!   in-flight marker. `icon()` is called from `view` and may only touch `&State`, so all of that
-//!   lives behind interior mutability; the first `icon()` call for a path spawns its fetch, and a
-//!   second concurrent request for the same path only draws the loading placeholder (dedupe).
-//! - Once an entry exists it is never fetched again, and decoded once per display size (a later,
-//!   larger request re-decodes from the bytes it kept). Rune's `ImageCache` is also
-//!   content-addressed, so two paths that return the same bytes share one decode. While a
-//!   re-decode runs, the entry keeps drawing its previous pixels: no placeholder flash.
-//! - Bytes persist across sessions in [`crate::image_cache`] (Wolf's per-client app state mount,
-//!   see that module for where, how to turn it off, and the size cap). The first request for a
-//!   path reads the disk off the UI thread; a hit decodes and draws without the network, then one
-//!   background `get-icon` per path and process revalidates it (Wolf sends no ETag or
-//!   Last-Modified, so the check is the bytes' BLAKE3 hash). Unchanged: nothing else happens.
-//!   Changed: the new bytes decode while the cached image stays drawn, then swap in, and the disk
-//!   entry is replaced. Gone (404 for a local icon path): the entry is dropped and the monogram
-//!   shows. A 404 for a URL keeps the cached copy, because Wolf answers 404 when it is offline.
-//! - Headless dev runs (`--scene`, tests) have no API: `ImagesState::fixtures` reads
-//!   `dev/wolf/icons/<file name of path>` instead, and waits for the decode so a snapshot is
-//!   deterministic. Release builds have no fixture mode.
-//! - A missing icon, an API error, a corrupt payload, or an empty path renders the fallback: a
-//!   monogram tile in the element's size, never a blank hole.
-//! - Nothing polls. A resting window costs zero frames; it keeps the decoded pixels (~277 KiB per
-//!   200×266 icon, mips included) and drops its atlas pages as Rune normally does.
+//! One entry per path behind interior mutability: the first request starts the fetch, concurrent
+//! requests draw the placeholder, and a later, larger request re-decodes from the bytes it kept.
+//! Decodes run on Rune's decoder threads and wake the app with a commit (see
+//! [`ImagesState::wake_on_load`]) because a bare window wake on a settled screen only polls.
+//! Bytes persist across sessions in [`crate::image_cache`]; headless runs read the
+//! `dev/wolf/icons` fixtures instead. A missing or broken icon draws a monogram. Nothing polls
+//! while idle.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -293,17 +266,6 @@ pub fn stats(s: &State) -> Stats {
         }
     }
     stats
-}
-
-/// Warm the cache for `paths` before they are drawn (a profile list's avatars, say), at `scale`
-/// device pixels per point (`UiZoom::device_scale`). In fixture mode this loads and decodes
-/// synchronously, so a headless scene is complete before its first frame. In API mode it starts
-/// each fetch exactly once.
-#[cfg(test)]
-fn preload(s: &State, paths: &[&str], scale: f32) {
-    for path in paths {
-        let _ = resolve(s, Some(path), AVATAR.max(COVER.1), scale);
-    }
 }
 
 /// Draws an icon or cover at `size` points with 8 pt corners.

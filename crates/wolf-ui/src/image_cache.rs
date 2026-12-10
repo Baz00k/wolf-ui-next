@@ -1,34 +1,18 @@
 //! Persistent icon/cover cache: the raw bytes Wolf's `get-icon` returned, kept across sessions so
-//! a reopened Wolf UI draws covers without waiting on the network.
+//! a reopened Wolf UI draws covers without the network.
 //!
-//! Where it lives (first match wins):
+//! The directory is `WOLF_UI_CACHE_DIR`, else `$XDG_CACHE_HOME/wolf-ui`, else Wolf's persistent
+//! `/home/retro/.cache/wolf-ui` mount ([`crate::env::persistent_dir`], the same rule the
+//! preferences file follows); `WOLF_UI_IMAGE_CACHE=false` turns it off. Source bytes are stored,
+//! not pixels: fetching is the slow part, and their hash is what revalidation compares.
 //!
-//! 1. `WOLF_UI_CACHE_DIR` — an explicit directory (images go in `<dir>/images`).
-//! 2. `XDG_CACHE_HOME/wolf-ui`.
-//! 3. `/home/retro/.cache/wolf-ui`, Wolf's persistent mount ([`crate::env::persistent_dir`], the
-//!    same rule the preferences file follows).
+//! One file per path, named by the path's BLAKE3 hash, holds the payload's hash and the path. A
+//! file whose header, path, length or hash does not check out is deleted and treated as a miss;
+//! writes go through a temp file and a rename. The directory is capped at [`MAX_BYTES`]: a running
+//! total, learned once by scanning, is kept in step on writes, and only crossing the cap triggers
+//! an LRU scan (mtime, bumped on every read).
 //!
-//! `WOLF_UI_IMAGE_CACHE=false` (or `0`/`no`/`off`) turns it off.
-//!
-//! What is stored: the source bytes, not decoded pixels. Fetching is the slow part (Wolf downloads
-//! every `http(s)` icon again on every request) while decoding runs off the UI thread in
-//! milliseconds. Bytes also don't depend on the session's resolution, and they are what
-//! revalidation compares.
-//!
-//! File format (one file per icon path, named by the path's BLAKE3 hash):
-//! `WUIC` + version byte + 3 zero bytes, the payload's BLAKE3 hash (32 bytes), the icon path's
-//! length (u32 LE) and bytes, the payload length (u64 LE), the payload. A file whose header,
-//! path, length or hash does not check out is deleted and treated as a miss, so a torn or
-//! corrupt file never draws garbage. Writes go to a temp file renamed into place.
-//!
-//! Size: the whole directory is capped at [`MAX_BYTES`]. A running total of the stored bytes is
-//! learned once by scanning the directory, then kept in step on writes and deletes; only when it
-//! exceeds the cap is the directory scanned again and the least recently used files (by mtime,
-//! bumped on every hit) deleted until it fits. Filling a cold cache is O(1) stats per write, not
-//! a full rescan per cover.
-//!
-//! Every method does blocking file IO: call them from `tokio::task::spawn_blocking`, never from
-//! the UI thread.
+//! Every method does blocking IO: call it from `tokio::task::spawn_blocking`, never the UI thread.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
