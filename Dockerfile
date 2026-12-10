@@ -1,19 +1,18 @@
 # syntax=docker/dockerfile:1
 
 ARG BASE_APP_IMAGE=ghcr.io/games-on-whales/base-app:edge
-# Keep the Dioxus CLI version in sync with mise.toml.
-ARG DIOXUS_CLI_VERSION=0.7.10
 
 # Build on the runtime image so linked library versions match at runtime.
 FROM ${BASE_APP_IMAGE} AS chef
 
-ARG DIOXUS_CLI_VERSION
-
 ENV HOME=/root \
     CARGO_HOME=/usr/local/cargo \
     RUSTUP_HOME=/usr/local/rustup \
-    PATH=/usr/local/cargo/bin:/.cargo/bin:${PATH}
+    PATH=/usr/local/cargo/bin:${PATH} \
+    CARGO_TARGET_DIR=/app/target
 
+# Rune dlopens libwayland-client and libxkbcommon (wayland-backend `dlopen`),
+# so the build needs no -dev headers for them. libudev-dev is for gilrs.
 RUN <<_INSTALL_BUILD_DEPS
 set -e
 if command -v apt-get >/dev/null; then
@@ -23,31 +22,17 @@ if command -v apt-get >/dev/null; then
         build-essential \
         ca-certificates \
         curl \
-        libayatana-appindicator3-dev \
-        libgtk-3-dev \
         libudev-dev \
-        librsvg2-dev \
-        libssl-dev \
-        libwebkit2gtk-4.1-dev \
-        libxdo-dev \
         pkg-config
     rm -rf /var/lib/apt/lists/*
 elif command -v dnf >/dev/null; then
-    # openssl3-libs: the prebuilt dx binary needs libssl.so.3.
     dnf install -y --setopt=install_weak_deps=False \
         ca-certificates \
         curl \
         gcc \
         gcc-c++ \
         make \
-        libayatana-appindicator-gtk3-devel \
-        gtk3-devel \
         systemd-devel \
-        librsvg2-devel \
-        openssl-devel \
-        openssl3-libs \
-        webkit2gtk4.1-devel \
-        libxdo-devel \
         pkgconf-pkg-config
     dnf clean all
     rm -rf /var/cache/dnf
@@ -63,52 +48,60 @@ WORKDIR /app
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    <<_INSTALL_DX
-set -e
-curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
-cargo binstall dioxus-cli --version "${DIOXUS_CLI_VERSION}" --root /.cargo -y --force
-cargo binstall cargo-chef --root /.cargo -y --force
-_INSTALL_DX
-
-FROM chef AS planner
-
-COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
-
 FROM chef AS builder
 
 # Separate target caches per base image.
 ARG BASE_APP_IMAGE
 
-COPY --from=planner /app/recipe.json recipe.json
+# Build the dependencies against stub sources first, so only app changes rerun
+# the long Rune build. Every workspace member needs a manifest and a target for
+# `--locked` to accept the lock file; wolf-api is small and comes in whole.
+COPY Cargo.toml Cargo.lock ./
+COPY crates/wolf-api ./crates/wolf-api
+COPY crates/wolf-api-gen/Cargo.toml ./crates/wolf-api-gen/
+COPY crates/wolf-ui/Cargo.toml ./crates/wolf-ui/
+RUN <<_STUB_SOURCES
+set -e
+for crate in wolf-api-gen wolf-ui; do
+    mkdir -p "crates/${crate}/src"
+    printf 'fn main() {}\n' > "crates/${crate}/src/main.rs"
+done
+_STUB_SOURCES
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,id=wolf-ui-target-${BASE_APP_IMAGE},target=/app/target \
-    cargo chef cook \
-        --profile desktop-release \
-        --no-default-features \
-        --features desktop \
-        --package wolf-ui \
-        --recipe-path recipe.json
+    cargo build --release --locked --package wolf-ui
 
-COPY . .
+# Real sources and assets. Touch everything: COPY preserves host mtimes that
+# are older than the stub build, which would make cargo consider the stub
+# binary fresh.
+COPY crates/wolf-ui/src ./crates/wolf-ui/src
+COPY crates/wolf-ui/assets ./crates/wolf-ui/assets
+RUN find crates/wolf-ui -type f -exec touch {} +
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,id=wolf-ui-target-${BASE_APP_IMAGE},target=/app/target \
     <<_BUILD_APP
 set -e
-dx build --desktop --release --package wolf-ui --locked
+cargo build --release --locked --package wolf-ui
 mkdir -p /app/dist
-cp -a target/dx/wolf-ui/release/linux/app /app/dist/app
-test -x /app/dist/app/wolf-ui
+cp /app/target/release/wolf-ui /app/dist/wolf-ui
+# The release profile does not strip; symbols are dead weight in the image.
+strip /app/dist/wolf-ui
 _BUILD_APP
 
 FROM ${BASE_APP_IMAGE} AS runtime
 
+# What Rune needs at runtime: libudev (gilrs), libxkbcommon + libwayland-client
+# (dlopened), a Vulkan loader and Mesa (lavapipe/llvmpipe keeps a GPU-less host
+# working), the PulseAudio and ALSA client libraries rune-media dlopens for UI
+# sounds, and the DejaVu Sans Mono font the theme's mono slot names (the Bai
+# Jamjuree text font is embedded in the binary; DejaVu is not). No X11, GTK,
+# client-side-decoration, D-Bus or accessibility libraries: the Wolf-only build
+# never links or dlopens them. The base-app image already ships most of these,
+# but declare them so a newer image does not silently lose them.
 RUN <<_INSTALL_RUNTIME_DEPS
 set -e
 if command -v apt-get >/dev/null; then
@@ -116,24 +109,26 @@ if command -v apt-get >/dev/null; then
     apt-get update -y
     apt-get install -y --no-install-recommends \
         ca-certificates \
-        libayatana-appindicator3-1 \
-        libgtk-3-0t64 \
+        fonts-dejavu-mono \
+        libasound2t64 \
+        libpulse0 \
         libudev1 \
-        librsvg2-2 \
-        libwebkit2gtk-4.1-0 \
-        libxdo3
+        libvulkan1 \
+        libwayland-client0 \
+        libxkbcommon0 \
+        mesa-vulkan-drivers
     rm -rf /var/lib/apt/lists/*
 elif command -v dnf >/dev/null; then
-    # WebKitGTK only recommends the plugins needed for WebAudio on Fedora.
     dnf install -y --setopt=install_weak_deps=False \
+        alsa-lib \
         ca-certificates \
-        libayatana-appindicator-gtk3 \
-        gtk3 \
-        gstreamer1-plugins-good \
+        dejavu-sans-mono-fonts \
+        libwayland-client \
+        libxkbcommon \
+        mesa-vulkan-drivers \
+        pulseaudio-libs \
         systemd-libs \
-        librsvg2 \
-        webkit2gtk4.1 \
-        libxdo
+        vulkan-loader
     dnf clean all
     rm -rf /var/cache/dnf
 else
@@ -144,27 +139,12 @@ _INSTALL_RUNTIME_DEPS
 
 ENV PUID=0 \
     PGID=0 \
-    UNAME=root \
-    GDK_BACKEND=wayland
+    UNAME=root
 
-COPY --from=builder /app/dist/app /opt/wolf-ui
+COPY --from=builder /app/dist/wolf-ui /opt/wolf-ui/wolf-ui
 RUN ln -s /opt/wolf-ui/wolf-ui /usr/local/bin/wolf-ui
-COPY --chmod=777 container-overlay/ /
-RUN <<_WRAP_WEBKIT_HELPERS
-set -e
-for helper in /usr/lib/*/webkit2gtk-4.1/WebKitWebProcess \
-              /usr/lib/*/webkit2gtk-4.1/WebKitNetworkProcess \
-              /usr/lib/*/webkit2gtk-4.1/WebKitGPUProcess \
-              /usr/libexec/webkit2gtk-4.1/WebKitWebProcess \
-              /usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess \
-              /usr/libexec/webkit2gtk-4.1/WebKitGPUProcess; do
-    if [ -x "$helper" ] && [ ! -e "$helper.real" ]; then
-        mv "$helper" "$helper.real"
-        cp /usr/local/bin/webkit-helper-wrapper.sh "$helper"
-        chmod 755 "$helper"
-    fi
-done
-_WRAP_WEBKIT_HELPERS
+# Entrypoint: sources Wolf's launch-comp.sh and runs `launcher ./wolf-ui`.
+COPY --chmod=755 container-overlay/opt/gow/startup-app.sh /opt/gow/startup-app.sh
 
 ARG IMAGE_SOURCE
 ARG IMAGE_REVISION

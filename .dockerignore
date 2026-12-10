@@ -1,7 +1,8 @@
-.git
-.github
-.zed
-target
-**/target
-crates/wolf-ui/assets/dist
-Dockerfile
+# The image build copies only what it needs; keep the context to those paths.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+!container-overlay/
+crates/*/target
