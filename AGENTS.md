@@ -4,7 +4,7 @@ Wolf UI is the launcher and first-screen experience for [Games on Whales](https:
 
 It is the thing users see before they play. If it feels slow, awkward, unreadable, or hostile to their controller, the whole streaming session feels broken before the game even launches.
 
-We are replacing the old Godot-based Wolf UI with a Rust + Dioxus application that feels native, modern, fast, and invisible in the right ways.
+We are replacing the old Godot-based Wolf UI with a Rust + Rune application that feels native, modern, fast, and invisible in the right ways.
 
 ## Who we are building for
 
@@ -58,7 +58,7 @@ The best interaction is the one users predict without reading. If two implementa
 ## Engineering posture
 
 - Use Rust as the backbone, not as decoration. Model state and transitions so invalid UI states are hard to represent.
-- Keep Dioxus details local to UI boundaries where possible. Product behavior should be understandable without reading framework trivia.
+- Keep Rune details local to UI boundaries where possible. Product behavior should be understandable without reading framework trivia.
 - Reuse existing patterns before inventing new ones. Parallel focus systems, styling conventions, or API shapes are bugs.
 - Delete code that is no longer pulling its weight.
 - Prefer boring, explicit code over clever abstractions. Add abstraction only when it removes real duplication in product concepts.
@@ -87,5 +87,5 @@ Use `mise run dev` for the local development harness and `mise run check` before
 
 ## Useful references
 
-- Dioxus documentation: https://dioxuslabs.com/learn/0.7/
+- Rune: https://github.com/anomalyco/rune
 - Games on Whales / Wolf documentation: https://games-on-whales.github.io/wolf/stable/
