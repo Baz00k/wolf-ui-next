@@ -1,17 +1,25 @@
 name: Rune spike image
 
-# Issue #45 spike: publish the Rune build of Wolf UI as a dev image so it can be
-# tried on a real Wolf server. Only runs for the spike branch.
+# Publish this branch's build as ghcr.io/<owner>/wolf-ui-next:rune-spike (and
+# :rune-spike-<sha>) so it can be tried on a real Wolf server before it lands
+# on main, where docker-build.yml takes over.
 
 on:
   push:
     branches:
       - chore/rune-rewrite-spike
     paths:
-      - crates/wolf-ui-rune/**
-      - crates/wolf-api/**
+      - crates/**
+      - dev/**
       - container-overlay/**
+      - Cargo.toml
+      - Cargo.lock
+      - Dockerfile
+      - .dockerignore
+      - mise.toml
       - rust-toolchain.toml
+      - rustfmt.toml
+      - .github/workflows/ci.yml
       - .github/workflows/rune-spike-image.yml
   workflow_dispatch:
 
@@ -24,45 +32,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The Rune crate is its own Cargo workspace, so ci.yml's root `--workspace` runs never see it.
   check:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: crates/wolf-ui-rune
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Rust
-        run: rustup show
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates/wolf-ui-rune
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends build-essential libudev-dev pkg-config
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Clippy (dev scenes)
-        run: cargo clippy --all-targets --locked --features dev-scenes -- -D warnings
-
-      - name: Test
-        run: cargo test --locked
-
-      - name: Docs
-        run: cargo doc --no-deps --document-private-items --locked
-        env:
-          RUSTDOCFLAGS: -D warnings
+    uses: ./.github/workflows/ci.yml
 
   build:
     needs: check
@@ -93,21 +64,20 @@ jobs:
             latest=false
           labels: |
             io.gamesonwhales.wolf-ui.runtime=ubuntu
-            org.opencontainers.image.description=Wolf UI on Rune (issue #45 spike, dev only)
+            org.opencontainers.image.description=Wolf UI Next (rune-spike dev build)
 
       - name: Build and publish image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: crates/wolf-ui-rune/Dockerfile
+          file: Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            BASE_APP_IMAGE=ghcr.io/games-on-whales/base-app:edge
             IMAGE_SOURCE=${{ github.server_url }}/${{ github.repository }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_VERSION=rune-spike
-          cache-from: type=gha,scope=wolf-ui-rune-spike
-          cache-to: type=gha,scope=wolf-ui-rune-spike,mode=max
+          cache-from: type=gha,scope=wolf-ui-next-rune-spike
+          cache-to: type=gha,scope=wolf-ui-next-rune-spike,mode=max

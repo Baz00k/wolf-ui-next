@@ -8,12 +8,14 @@ on:
     branches:
       - main
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A called run shares its caller's github.ref, so key it apart from the caller's own group.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,7 +48,7 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-  clippy:
+  check:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -58,62 +60,21 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Generate Tailwind CSS placeholder
-        run: |
-          mkdir -p crates/wolf-ui/assets/dist
-          touch crates/wolf-ui/assets/dist/styles.css
-
       - name: Install build dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            curl \
-            libayatana-appindicator3-dev \
-            libgtk-3-dev \
-            libudev-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            pkg-config
+          sudo apt-get install -y --no-install-recommends build-essential libudev-dev pkg-config
 
-      - name: Lint workspace
-        run: cargo clippy --workspace --no-default-features --features desktop --locked -- -D warnings
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - name: Clippy (dev scenes)
+        run: cargo clippy --package wolf-ui --all-targets --locked --features dev-scenes -- -D warnings
 
-      - name: Set up Rust
-        run: rustup show
+      - name: Test
+        run: cargo test --workspace --locked
 
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Generate Tailwind CSS placeholder
-        run: |
-          mkdir -p crates/wolf-ui/assets/dist
-          touch crates/wolf-ui/assets/dist/styles.css
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            curl \
-            libayatana-appindicator3-dev \
-            libgtk-3-dev \
-            libudev-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            pkg-config
-
-      - name: Test workspace
-        run: cargo test --workspace --no-default-features --features desktop --locked
+      - name: Docs
+        run: cargo doc --workspace --no-deps --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
