@@ -33,7 +33,7 @@ pub fn section(s: &State, grant: UpdateGrant, width: f32) -> El {
         Loadable::Failed(_) => ListRow::new(RETRY_KEY, TITLE, width)
             .note("Couldn't check for updates.", Tone::Error)
             .action_label("Try again")
-            .trailing(Trailing::Action("Try again".to_string()))
+            .trailing(Trailing::Action("Try again".into()))
             .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                 crate::domain::load_wolf_ui_image(s, grant);
                 tx.instant();
@@ -48,10 +48,9 @@ fn update_row(s: &State, grant: UpdateGrant, image: &WolfUiImageState, width: f3
     let row = match s.domain.pulls.kind(&image.source) {
         Some(kind) => {
             let progress = s.domain.pulls.progress(&image.source);
-            row.trailing(Trailing::Busy(format!(
-                "{} {progress}%",
-                kind.progress_label()
-            )))
+            row.trailing(Trailing::Busy(
+                format!("{} {progress}%", kind.progress_label()).into(),
+            ))
             .action_label(format!("{} Wolf UI", kind.progress_label()))
             // A running update has nothing to confirm.
             .confirm(Confirm::Nothing)
@@ -111,11 +110,11 @@ impl UpdateState {
     /// A button-like label when pressing is the point, a status when the answer is.
     fn trailing(self) -> Trailing {
         match self {
-            Self::Unchecked => Trailing::Action(CHECK.to_string()),
-            Self::Missing => Trailing::Action("Download".to_string()),
-            Self::Failed => Trailing::Action("Try again".to_string()),
-            Self::UpToDate => Trailing::Status("Up to date".to_string(), Tone::Success),
-            Self::Ready => Trailing::Status("Update ready".to_string(), Tone::Success),
+            Self::Unchecked => Trailing::Action(CHECK.into()),
+            Self::Missing => Trailing::Action("Download".into()),
+            Self::Failed => Trailing::Action("Try again".into()),
+            Self::UpToDate => Trailing::Status("Up to date".into(), Tone::Success),
+            Self::Ready => Trailing::Status("Update ready".into(), Tone::Success),
         }
     }
 

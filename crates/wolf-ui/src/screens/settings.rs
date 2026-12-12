@@ -5,6 +5,8 @@
 //! system over the column: every visit enters on the first row that can act ([`entry_key`]), Up
 //! from it reaches the header Back button, and Left/Right have no target.
 
+use std::borrow::Cow;
+
 use rune::{Cx, El, ScrollSpec, Tx, col};
 
 use crate::dialogs::Dialog;
@@ -186,7 +188,7 @@ fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
             ListRow::new(DEVICE_RETRY_KEY, message.clone(), width)
                 .description("Check that Wolf is running, then try again.")
                 .action_label("Try again")
-                .trailing(Trailing::Action("Try again".to_string()))
+                .trailing(Trailing::Action("Try again".into()))
                 .on_press_tx(move |s: &mut State, tx: &mut Tx| {
                     crate::domain::device::load_device(s, grant);
                     tx.instant();
@@ -210,10 +212,10 @@ fn device_section(s: &State, grant: DeviceGrant, width: f32) -> El {
 /// this session started with, when the change takes effect: shown only while it is true, in the
 /// help line's place so the row doesn't grow.
 fn device_row(state: &DeviceState, setting: DeviceSetting, width: f32) -> El {
-    let value = match setting {
-        DeviceSetting::Controller => state.saved.controller.label().to_string(),
-        DeviceSetting::Mouse => state.saved.mouse.label(),
-        DeviceSetting::Scroll => state.saved.scroll.label(),
+    let value: Cow<'static, str> = match setting {
+        DeviceSetting::Controller => state.saved.controller.label().into(),
+        DeviceSetting::Mouse => state.saved.mouse.label().into(),
+        DeviceSetting::Scroll => state.saved.scroll.label().into(),
     };
     let trailing = if state.saving == Some(setting) {
         Trailing::Busy(value)
@@ -281,14 +283,14 @@ fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
             ListRow::new(PAIRING_REFRESH_KEY, "Devices waiting to pair", width)
                 .note(message.clone(), Tone::Error)
                 .action_label("Try again")
-                .trailing(Trailing::Action("Try again".to_string()))
+                .trailing(Trailing::Action("Try again".into()))
                 .on_press_tx(refresh),
         ],
         Loadable::Ready(requests) if requests.is_empty() => vec![
             ListRow::new(PAIRING_REFRESH_KEY, "No devices waiting", width)
                 .description("In Moonlight on the new device, pick this server to get a PIN.")
                 .action_label("Check again")
-                .trailing(Trailing::Action("Check again".to_string()))
+                .trailing(Trailing::Action("Check again".into()))
                 .on_press_tx(refresh),
         ],
         Loadable::Ready(requests) => requests
@@ -302,9 +304,9 @@ fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
 fn pair_row(s: &State, request: &PairRequest, width: f32) -> El {
     let submitting = s.domain.pairing.submitting.as_deref() == Some(request.secret.as_str());
     let trailing = if submitting {
-        Trailing::Busy("Pairing…".to_string())
+        Trailing::Busy("Pairing…".into())
     } else {
-        Trailing::Action("Enter PIN".to_string())
+        Trailing::Action("Enter PIN".into())
     };
     let opened = request.clone();
     ListRow::new(pair_key(request), request.client_ip.clone(), width)

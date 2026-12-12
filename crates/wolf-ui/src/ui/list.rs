@@ -9,7 +9,9 @@
 //! keeps them the same share of the screen at 1080p, 1440p and 4K; [`crate::theme::bp`] only
 //! tightens them for canvases narrower than `sm:`.
 
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use std::borrow::Cow;
+
+use rune::{Color, El, TextStr, TextStyle, Tx, col, el, row, text};
 
 use super::dialog::PointerHost;
 use super::interactive::Confirm;
@@ -76,24 +78,24 @@ impl Tone {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trailing {
     /// The current choice and a chevron: pressing opens a picker.
-    Choice(String),
+    Choice(Cow<'static, str>),
     /// A switch plus "On"/"Off", so colour never carries the state alone.
     Toggle(bool),
     /// A status word in a tone (an action row's state).
-    Status(String, Tone),
+    Status(Cow<'static, str>, Tone),
     /// What pressing the row does, drawn like a secondary button ("Check for updates") so an
     /// action row reads as pressable. Only the row takes focus; this is its label.
-    Action(String),
+    Action(Cow<'static, str>),
     /// A spinner and a short word: the row's action is running.
-    Busy(String),
+    Busy(Cow<'static, str>),
 }
 
 /// One focusable row. Build with [`ListRow::new`], finish with [`ListRow::on_press_tx`].
 pub struct ListRow {
     key: String,
     title: String,
-    description: Option<String>,
-    note: Option<(String, Tone)>,
+    description: Option<Cow<'static, str>>,
+    note: Option<(Cow<'static, str>, Tone)>,
     trailing: Option<Trailing>,
     action_label: String,
     confirm: Confirm,
@@ -118,13 +120,13 @@ impl ListRow {
         }
     }
 
-    pub fn description(mut self, description: impl Into<String>) -> Self {
+    pub fn description(mut self, description: impl Into<Cow<'static, str>>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// A line under the description in its own tone ("Applies the next time you connect").
-    pub fn note(mut self, note: impl Into<String>, tone: Tone) -> Self {
+    pub fn note(mut self, note: impl Into<Cow<'static, str>>, tone: Tone) -> Self {
         self.note = Some((note.into(), tone));
         self
     }
@@ -220,7 +222,7 @@ impl ListRow {
         let mut text_col = col().key("text").w_full().gap(space::S1).child(line);
         if let Some(description) = self.description {
             text_col = text_col.child(
-                text(description)
+                text(row_text(description))
                     .key("description")
                     .font(m.description)
                     .color(c.muted_foreground)
@@ -229,7 +231,7 @@ impl ListRow {
         }
         if let Some((note, tone)) = self.note {
             text_col = text_col.child(
-                text(note)
+                text(row_text(note))
                     .key("note")
                     .font(m.description)
                     .color(tone.color())
@@ -253,10 +255,18 @@ impl ListRow {
     }
 }
 
+/// Row text without a copy: literals stay borrowed, built strings hand over their buffer.
+fn row_text(s: Cow<'static, str>) -> TextStr {
+    match s {
+        Cow::Borrowed(s) => TextStr::from_static(s),
+        Cow::Owned(s) => TextStr::from(s),
+    }
+}
+
 fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
     let c = palette();
-    let value_text = |value: String, color: Color| {
-        text(value)
+    let value_text = |value: Cow<'static, str>, color: Color| {
+        text(row_text(value))
             .key("value")
             .font(m.value)
             .color(color)
@@ -269,7 +279,7 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
             .child(chevron(20.0, c.muted_foreground)),
         Trailing::Toggle(on) => group
             .child(value_text(
-                if on { "On" } else { "Off" }.to_string(),
+                Cow::Borrowed(if on { "On" } else { "Off" }),
                 if on { c.foreground } else { c.muted_foreground },
             ))
             .child(switch(on)),
