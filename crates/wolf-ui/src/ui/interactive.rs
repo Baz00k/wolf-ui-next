@@ -138,7 +138,7 @@ pub fn interactive<S: PointerHost>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let sound = control.sound;
-    surface(control).chain_on_press_tx(move |s: &mut S, tx: &mut Tx| {
+    surface(control).chain_on_press(move |s: &mut S, tx: &mut Tx| {
         if tx.press_point().is_some() {
             s.play_sound(sound);
         }

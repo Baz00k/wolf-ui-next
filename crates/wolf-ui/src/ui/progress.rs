@@ -73,7 +73,7 @@ pub fn spinner(size: f32, color: Color) -> El {
 }
 
 /// [`spinner`] with an explicit key, for a screen that shows more than one.
-pub fn spinner_keyed(key: impl Into<String>, size: f32, color: Color) -> El {
+pub fn spinner_keyed(key: impl rune::IntoMemoKey, size: f32, color: Color) -> El {
     let size = size.max(4.0);
     // The ring's stroke stays 2 pt at every box size.
     let width = 2.0;

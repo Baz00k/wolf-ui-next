@@ -52,7 +52,7 @@ pub const COMPACT: (f32, f32) = (space::S3, space::S1);
 pub fn badge(
     variant: BadgeVariant,
     mark: Option<Mark>,
-    label: impl Into<String>,
+    label: impl rune::IntoTextStr,
     padding: (f32, f32),
 ) -> El {
     let (fill, border, ink) = variant.colors();

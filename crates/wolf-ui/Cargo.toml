@@ -11,11 +11,11 @@ publish.workspace = true
 # (we ship Bai Jamjuree), no SVG. Kept: PNG icons, Ogg UI sounds.
 # Bumping the revision: change it here, on `rune-media`, and on all four `[patch.crates-io]`
 # entries in the root Cargo.toml; they must name the same commit.
-rune = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98", default-features = false, features = ["png", "audio-decode"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397", default-features = false, features = ["png", "audio-decode"] }
 # Audio backend + Ogg Vorbis decoder for UI sounds. Already in `rune`'s dependency graph
 # (default features `audio-decode`/`ogg-audio`), so no new crates or compile time — only the
 # previously dead-stripped decode/worker code gets linked.
-rune-media = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98", default-features = false }
+rune-media = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397", default-features = false }
 wolf-api.workspace = true
 futures-util.workspace = true
 serde.workspace = true

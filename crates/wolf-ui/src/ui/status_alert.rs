@@ -15,7 +15,7 @@ pub enum StatusAlertVariant {
 /// A centered alert with an optional heading, a message and an action slot.
 pub fn status_alert(
     title: Option<String>,
-    message: impl Into<String>,
+    message: impl rune::IntoTextStr,
     variant: StatusAlertVariant,
     children: Option<El>,
 ) -> El {

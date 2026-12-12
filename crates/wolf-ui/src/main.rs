@@ -47,11 +47,10 @@ fn main() {
 
     // Wolf UI only ever runs inside Wolf's own Wayland compositor: always full screen, no
     // decorations. Headless snapshots/tests still use their own `--size`.
+    let mut window = rune::WindowOptions::default();
+    window.borderless = true;
     let app = app
-        .window_options(rune::WindowOptions {
-            borderless: true,
-            ..rune::WindowOptions::default()
-        })
+        .window_options(window)
         // On Wayland winit sends xdg_toplevel.set_fullscreen before the first commit, which is
         // what Wolf's compositor needs to show the window (it only shows fullscreen toplevels).
         .full_screen(true);

@@ -35,10 +35,10 @@ wolf-api = { path = "crates/wolf-api" }
 [patch.crates-io]
 # Rune's forks, at the same revision as `rune` and `rune-media` in crates/wolf-ui. Only the
 # patches the Wolf-only feature set pulls in (no accesskit, no sctk-adwaita CSD frame).
-winit = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "554c6fd612efe7aaf74118b2cc256e5b63cd0b98" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397" }
 
 # Keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
 [profile.dev]

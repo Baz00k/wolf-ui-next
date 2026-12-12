@@ -332,8 +332,8 @@ fn switch(on: bool) -> El {
 /// focusable. Errors that can be retried are a [`ListRow`] instead, so the retry is a full-width
 /// target in the column like every other row.
 pub fn notice_row(
-    key: impl Into<String>,
-    message: impl Into<String>,
+    key: impl rune::IntoMemoKey,
+    message: impl rune::IntoTextStr,
     tone: Tone,
     width: f32,
 ) -> El {
@@ -346,7 +346,7 @@ pub fn notice_row(
         .px(m.pad_x)
         .py(m.pad_y)
         .child(
-            text(message.into())
+            text(message)
                 .key("message")
                 .font(m.note)
                 .color(tone.color())

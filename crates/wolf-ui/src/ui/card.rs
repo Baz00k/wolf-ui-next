@@ -14,7 +14,7 @@ use crate::theme::{border, motion, palette, radius};
 ///
 /// The border takes layout space, so content starts 2 pt inside the card's outer edge;
 /// `border_layout` gives Rune the same inset.
-pub fn card(key: impl Into<String>, content: El) -> El {
+pub fn card(key: impl rune::IntoMemoKey, content: El) -> El {
     let c = palette();
     el().key(key)
         .radius(radius::XL)
