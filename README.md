@@ -63,7 +63,7 @@ Set these in the Wolf UI app's `env` in Wolf's `config.toml`. Unset means the de
 | `GAMESCOPE_HEIGHT`         | provided by Wolf, else `1080` | Initial window height in pixels.                                                                  |
 | `WOLF_SESSION_ID`          | provided by Wolf              | Identifies the current session; device settings and End session need it.                          |
 | `WOLF_VIDEO_BUFFER_CAPS`   | provided by Wolf              | Carries the current stream's video buffer capabilities when creating a lobby.                     |
-| `RUST_LOG`                 | `wolf_ui=info,wolf_api=info`  | Controls application log filtering.                                                               |
+| `RUST_LOG`                 | `wolf_ui=info,wolf_api=info,wolf_ui_core=info` | Controls application log filtering.                                                |
 
 Switches accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off` in any case. Anything else means the default.
 

@@ -81,7 +81,7 @@ pub fn start_gamepad(handle: AppHandle<State>) {
             move || gamepad::run(handle)
         })
     {
-        tracing::warn!(target: "wolf-ui-input", "failed to spawn gamepad thread: {error}");
+        tracing::warn!("failed to spawn gamepad thread: {error}");
     }
 }
 

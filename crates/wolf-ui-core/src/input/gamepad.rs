@@ -71,7 +71,7 @@ impl Reader {
             Err(error) => {
                 // No udev/inotify/`/dev/input` is not fatal: the rest of the launcher works with
                 // keyboard, mouse and touch.
-                tracing::warn!(target: "wolf-ui-input", "gamepad input unavailable: {error}");
+                tracing::warn!("gamepad input unavailable: {error}");
                 None
             }
         }
@@ -104,7 +104,7 @@ impl Reader {
         }
 
         if event.event == EventType::Disconnected {
-            tracing::debug!(target: "wolf-ui-input", "disconnected id={:?}", event.id);
+            tracing::debug!("disconnected id={:?}", event.id);
             // Dropping this pad's entry disarms its repeat and clears its held directions. It does
             // not matter whether this pad was the last one to act: another pad's press must not
             // keep a disconnected pad repeating forever.
@@ -429,14 +429,13 @@ fn log_connected_gamepads(gilrs: &Gilrs) {
         log_gamepad("startup", gilrs, id);
     }
 
-    tracing::debug!(target: "wolf-ui-input", "startup connected_gamepads={count}");
+    tracing::debug!("startup connected_gamepads={count}");
 }
 
 fn log_gamepad(label: &str, gilrs: &Gilrs, id: GamepadId) {
     let gamepad: Gamepad = gilrs.gamepad(id);
 
     tracing::debug!(
-        target: "wolf-ui-input",
         "{label} name={:?} os_name={:?} map_name={:?} mapping_source={:?} vendor_id={:?} product_id={:?} uuid={:02x?}",
         gamepad.name(),
         gamepad.os_name(),

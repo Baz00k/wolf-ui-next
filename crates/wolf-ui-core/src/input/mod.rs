@@ -94,7 +94,7 @@ impl InputModeState {
             return cursor_changed;
         }
 
-        tracing::debug!(target: "wolf-ui-input", "input mode {:?} -> {:?}", self.mode, mode);
+        tracing::debug!("input mode {:?} -> {:?}", self.mode, mode);
         self.mode = mode;
         true
     }

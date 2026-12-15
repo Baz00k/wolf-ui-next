@@ -36,7 +36,7 @@ pub(crate) fn spawn_repeat(handle: AppHandle<State>) -> mpsc::Sender<RepeatEvent
         .name("wolf-key-repeat".to_owned())
         .spawn(move || run_repeat(receiver, |action| dispatch_later(&handle, action)))
     {
-        tracing::warn!(target: "wolf-ui-input", "failed to spawn keyboard repeat thread: {error}");
+        tracing::warn!("failed to spawn keyboard repeat thread: {error}");
     }
 
     sender
