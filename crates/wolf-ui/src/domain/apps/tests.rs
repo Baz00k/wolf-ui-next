@@ -133,8 +133,8 @@ fn sorted_apps_marks_running_and_missing_image_states() {
     let images = HashMap::from([("ghcr.io/wolf/steam".to_string(), false)]);
     let apps = sorted_apps("profile-1", apps, &lobbies, &images, AppFilter::Available);
 
-    assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
-    assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
+    assert!(matches!(apps[0].status, AppStatus::Playing));
+    assert!(matches!(apps[1].status, AppStatus::Ready));
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn unavailable_apps_only_offer_download_action() {
         .next()
         .expect("app is present");
 
-    assert!(matches!(app.status.kind, AppStatusKind::MissingImage));
+    assert!(matches!(app.status, AppStatus::MissingImage));
     assert_eq!(app_actions(&app), vec![AppAction::Download]);
 }
 
@@ -220,8 +220,8 @@ fn process_lobby_only_marks_the_named_app_as_playing() {
         AppFilter::Alphabetical,
     );
 
-    assert!(matches!(apps[0].status.kind, AppStatusKind::Playing));
-    assert!(matches!(apps[1].status.kind, AppStatusKind::Ready));
+    assert!(matches!(apps[0].status, AppStatus::Playing));
+    assert!(matches!(apps[1].status, AppStatus::Ready));
 }
 
 #[test]

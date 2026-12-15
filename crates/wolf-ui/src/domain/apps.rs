@@ -36,23 +36,10 @@ impl AppFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppStatusKind {
+pub enum AppStatus {
     Ready,
     Playing,
     MissingImage,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppStatusTone {
-    Ready,
-    Warning,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AppStatus {
-    pub kind: AppStatusKind,
-    pub label: String,
-    pub tone: AppStatusTone,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +66,7 @@ impl AppAction {
 
     /// Actions that start an image pull instead of a lobby request.
     pub const fn is_pull(self) -> bool {
-        matches!(self, Self::CheckUpdate | Self::Download)
+        self.pull_kind().is_some()
     }
 
     pub const fn pull_kind(self) -> Option<crate::domain::image_pulls::PullKind> {
@@ -96,7 +83,7 @@ pub struct AppCardData {
     pub id: String,
     pub title: String,
     /// "Docker" or "Process".
-    pub runner: String,
+    pub runner: &'static str,
     pub source: App,
     pub status: AppStatus,
     pub supports_hdr: bool,
@@ -260,7 +247,7 @@ pub fn sorted_apps(
 
     match filter {
         AppFilter::Available => {
-            apps.sort_by_key(|app| !matches!(app.status.tone, AppStatusTone::Ready));
+            apps.sort_by_key(|app| app.status == AppStatus::MissingImage);
         }
         AppFilter::Alphabetical => apps.sort_by_key(|app| app.title.to_lowercase()),
     }
@@ -269,11 +256,11 @@ pub fn sorted_apps(
 }
 
 pub fn app_actions(app: &AppCardData) -> Vec<AppAction> {
-    if app.status.kind == AppStatusKind::MissingImage {
+    if app.status == AppStatus::MissingImage {
         return vec![AppAction::Download];
     }
 
-    let mut actions = if app.status.kind == AppStatusKind::Playing {
+    let mut actions = if app.status == AppStatus::Playing {
         vec![AppAction::Connect, AppAction::Stop]
     } else {
         vec![AppAction::Start, AppAction::StartCoop]
@@ -353,29 +340,17 @@ fn app_card_data(
         .iter()
         .any(|lobby| is_app_lobby(profile_id, &app, lobby, false));
     let status = if running {
-        AppStatus {
-            kind: AppStatusKind::Playing,
-            label: "Playing".to_string(),
-            tone: AppStatusTone::Ready,
-        }
+        AppStatus::Playing
     } else if !image_exists {
-        AppStatus {
-            kind: AppStatusKind::MissingImage,
-            label: "Missing image".to_string(),
-            tone: AppStatusTone::Warning,
-        }
+        AppStatus::MissingImage
     } else {
-        AppStatus {
-            kind: AppStatusKind::Ready,
-            label: "Ready".to_string(),
-            tone: AppStatusTone::Ready,
-        }
+        AppStatus::Ready
     };
 
     AppCardData {
         id: app.id.clone(),
         title: app.title.clone(),
-        runner: runner_label(&app.runner).to_string(),
+        runner: runner_label(&app.runner),
         status,
         supports_hdr: app.support_hdr,
         source: app,
@@ -390,11 +365,7 @@ pub fn is_app_lobby(profile_id: &str, app: &App, lobby: &Lobby, multi_user: bool
 }
 
 fn runner_matches(app_runner: &Runner, lobby_runner: &Runner) -> bool {
-    match (app_runner, lobby_runner) {
-        (Runner::Docker(app), Runner::Docker(lobby)) => app.name == lobby.name,
-        (Runner::Cmd(_), Runner::Cmd(_)) => false,
-        _ => false,
-    }
+    matches!((app_runner, lobby_runner), (Runner::Docker(app), Runner::Docker(lobby)) if app.name == lobby.name)
 }
 
 pub fn docker_image(app: &App) -> Option<&str> {

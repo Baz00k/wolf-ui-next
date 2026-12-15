@@ -17,7 +17,7 @@ use rune::{Cx, El, ScrollSpec, Tx, WakeKey, col, el, row, text};
 
 use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
-use crate::domain::apps::{AppCardData, AppFilter, AppStatusKind, AppsData};
+use crate::domain::apps::{AppCardData, AppFilter, AppStatus, AppsData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, motion, palette, radius, space, type_};
 use crate::ui::badge::{Mark, badge};
@@ -602,8 +602,8 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     let height = width / CARD_ASPECT;
     // The frame eats into the aspect box; the artwork fills what is left.
     let art = (width - POSTER_BORDER * 2.0, height - POSTER_BORDER * 2.0);
-    let unavailable = card.status.kind == AppStatusKind::MissingImage;
-    let playing = card.status.kind == AppStatusKind::Playing;
+    let unavailable = card.status == AppStatus::MissingImage;
+    let playing = card.status == AppStatus::Playing;
 
     let artwork = match card.source.icon_png_path.as_deref() {
         Some(path) if !path.trim().is_empty() => {
@@ -666,7 +666,7 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         .justify_between()
         .gap(space::S3)
         .child(if show_runner {
-            text(card.runner.clone())
+            text(card.runner)
                 .font(type_::BADGE)
                 .text_case(rune::TextCase::Uppercase)
                 .color(c.muted_foreground)

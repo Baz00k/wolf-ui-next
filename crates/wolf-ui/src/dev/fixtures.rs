@@ -297,9 +297,6 @@ mod tests {
             .iter()
             .find(|card| card.title == "Arcade 02")
             .expect("arcade 02 is in the fixture");
-        assert_eq!(
-            arcade.status.kind,
-            crate::domain::apps::AppStatusKind::Playing
-        );
+        assert_eq!(arcade.status, crate::domain::apps::AppStatus::Playing);
     }
 }
