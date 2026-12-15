@@ -18,13 +18,7 @@ use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
 use crate::state::{Screen, State};
 use crate::theme::motion;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavDirection {
-    Up,
-    Down,
-    Left,
-    Right,
-}
+pub use wolf_ui_core::focus::NavDirection;
 
 /// 60°: how far off the pressed direction a candidate may lie.
 const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;

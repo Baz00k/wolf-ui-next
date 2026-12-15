@@ -1,0 +1,13 @@
+[package]
+name = "wolf-ui-core"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Wolf UI's framework-independent behaviour: no UI framework dependency, so a view layer other
+# than Rune only has to rewrite the views.
+[dependencies]
+
+# Not on [workspace.lints] yet: tracked in #46.
+[lints]

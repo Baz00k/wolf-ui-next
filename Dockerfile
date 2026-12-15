@@ -47,12 +47,15 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/wolf-api ./crates/wolf-api
 COPY crates/wolf-api-gen/Cargo.toml ./crates/wolf-api-gen/
 COPY crates/wolf-ui/Cargo.toml ./crates/wolf-ui/
+COPY crates/wolf-ui-core/Cargo.toml ./crates/wolf-ui-core/
 RUN <<_STUB_SOURCES
 set -e
 for crate in wolf-api-gen wolf-ui; do
     mkdir -p "crates/${crate}/src"
     printf 'fn main() {}\n' > "crates/${crate}/src/main.rs"
 done
+mkdir -p crates/wolf-ui-core/src
+touch crates/wolf-ui-core/src/lib.rs
 _STUB_SOURCES
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -63,9 +66,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # Real sources and assets. Touch everything: COPY preserves host mtimes that
 # are older than the stub build, which would make cargo consider the stub
 # binary fresh.
+COPY crates/wolf-ui-core/src ./crates/wolf-ui-core/src
 COPY crates/wolf-ui/src ./crates/wolf-ui/src
 COPY crates/wolf-ui/assets ./crates/wolf-ui/assets
-RUN find crates/wolf-ui -type f -exec touch {} +
+RUN find crates/wolf-ui crates/wolf-ui-core -type f -exec touch {} +
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \

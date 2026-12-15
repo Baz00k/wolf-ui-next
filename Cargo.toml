@@ -31,6 +31,7 @@ serde_json = "1"
 tracing = "0.1"
 
 wolf-api = { path = "crates/wolf-api" }
+wolf-ui-core = { path = "crates/wolf-ui-core" }
 
 [patch.crates-io]
 # Rune's forks, at the same revision as `rune` and `rune-media` in crates/wolf-ui. Only the

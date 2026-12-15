@@ -4995,7 +4995,12 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wolf-api",
+ "wolf-ui-core",
 ]
+
+[[package]]
+name = "wolf-ui-core"
+version = "0.1.0"
 
 [[package]]
 name = "writeable"

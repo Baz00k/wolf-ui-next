@@ -17,6 +17,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a329
 # previously dead-stripped decode/worker code gets linked.
 rune-media = { git = "https://github.com/anomalyco/rune", rev = "ce921b1ba957b1c79a32986aad18427355148397", default-features = false }
 wolf-api.workspace = true
+wolf-ui-core.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
