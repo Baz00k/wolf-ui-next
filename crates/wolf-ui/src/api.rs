@@ -64,7 +64,7 @@ pub fn commit(s: &mut State, tx: &mut Tx, update: Update) -> bool {
 
 #[derive(Clone)]
 pub struct Api {
-    pub client: Arc<wolf_api::WolfApi>,
+    client: Arc<wolf_api::WolfApi>,
     runtime: Arc<tokio::runtime::Runtime>,
     handle: AppHandle<State>,
 }
