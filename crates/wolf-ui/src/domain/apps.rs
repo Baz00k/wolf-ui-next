@@ -4,9 +4,7 @@
 use std::collections::HashMap;
 
 use wolf_api::events::WolfEvent;
-use wolf_api::lobbies::Lobby;
-use wolf_api::profiles::App;
-use wolf_api::types::{AppDocker, Runner};
+use wolf_api::types::{App, AppDocker, Lobby, Runner};
 
 use crate::api::Update;
 use crate::domain::{Loadable, Outcome};
@@ -140,7 +138,7 @@ pub async fn fetch_apps(api: &wolf_api::WolfApi, profile_id: &str) -> Result<App
 /// The apps half of an apps response: `success: false` is a load failure, not an empty library.
 ///
 /// Treating it as `Ok(vec![])` would tell the player "No apps found" when Wolf actually failed.
-pub fn checked_apps(response: wolf_api::profiles::AppListResponse) -> Result<Vec<App>, String> {
+pub fn checked_apps(response: wolf_api::types::AppListResponse) -> Result<Vec<App>, String> {
     if response.success {
         Ok(response.apps)
     } else {

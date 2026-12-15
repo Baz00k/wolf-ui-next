@@ -1,8 +1,7 @@
 //! Profiles screen data: the Wolf profile list plus the multi-user lobbies shown on it.
 
 use wolf_api::events::WolfEvent;
-use wolf_api::lobbies::Lobby;
-use wolf_api::types::Profile;
+use wolf_api::types::{Lobby, Profile};
 
 use crate::state::State;
 

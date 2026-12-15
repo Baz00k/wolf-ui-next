@@ -1,9 +1,5 @@
 use crate::{ApiError, WolfApi, types};
 
-pub type ClientSettings = types::ClientSettings;
-pub type PartialClientSettings = types::PartialClientSettings;
-pub type ControllerType = types::PartialClientSettingsControllersOverrideItem;
-
 /// Paired Moonlight clients and their per-device settings.
 #[derive(Clone, Copy, Debug)]
 pub struct Clients<'api> {
@@ -24,7 +20,7 @@ impl<'api> Clients<'api> {
     pub async fn update_settings(
         &self,
         client_id: &str,
-        settings: PartialClientSettings,
+        settings: types::PartialClientSettings,
     ) -> Result<types::GenericSuccessResponse, ApiError> {
         self.api
             .post_json(

@@ -1,7 +1,5 @@
 use crate::{ApiError, WolfApi, types};
 
-pub type App = types::App;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Apps<'api> {
     api: &'api WolfApi,

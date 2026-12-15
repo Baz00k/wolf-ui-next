@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use wolf_api::ApiError;
 use wolf_api::events::WolfEvent;
-use wolf_api::lobbies::{Lobby, LobbyListResponse};
+use wolf_api::types::{LobbiesResponse, Lobby};
 
 use crate::api::Update;
 use crate::domain::{apps, pairing, profiles};
@@ -101,7 +101,7 @@ fn resync(s: &mut State) -> bool {
     pairing::on_pair_requested(s)
 }
 
-fn resync_lobbies(s: &mut State, result: Result<LobbyListResponse, ApiError>) -> EventUpdate {
+fn resync_lobbies(s: &mut State, result: Result<LobbiesResponse, ApiError>) -> EventUpdate {
     match result {
         Ok(response) => apply_lobby_list(s, response.lobbies),
         Err(error) => {

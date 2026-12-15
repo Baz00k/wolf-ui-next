@@ -9,7 +9,7 @@ use wolf_api::types::{
     AudioSettings, ClientSettings, ClientSettingsControllersOverrideItem,
     ClientSettingsMotionControllerOverride, CreateLobbyRequest, Lobby, PartialClientSettings,
     PartialClientSettingsControllersOverrideItem, PartialClientSettingsMotionControllerOverride,
-    Runner, VideoSettings,
+    Runner, StreamSession, VideoSettings,
 };
 
 use crate::api::Update;
@@ -376,7 +376,7 @@ async fn running_lobby(
 fn build_lobby(
     profile_id: &str,
     app: &AppCardData,
-    session: &wolf_api::sessions::Session,
+    session: &StreamSession,
     multi_user: bool,
     name: String,
     pin: Option<Vec<i64>>,
@@ -486,8 +486,8 @@ fn partial_controller_override(
     }
 }
 
-fn fallback_session() -> wolf_api::sessions::Session {
-    wolf_api::sessions::Session {
+fn fallback_session() -> StreamSession {
+    StreamSession {
         aes_iv: String::new(),
         aes_key: String::new(),
         app_id: None,

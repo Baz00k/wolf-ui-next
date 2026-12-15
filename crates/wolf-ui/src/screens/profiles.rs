@@ -9,8 +9,7 @@
 //! here. A profile enters its apps or opens its PIN dialog; a lobby opens its actions dialog.
 
 use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
-use wolf_api::lobbies::Lobby;
-use wolf_api::types::Profile;
+use wolf_api::types::{Lobby, Profile};
 
 use crate::dialogs::Dialog;
 use crate::domain::Loadable;

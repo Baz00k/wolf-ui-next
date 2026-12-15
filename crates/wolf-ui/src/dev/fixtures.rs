@@ -8,9 +8,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use wolf_api::lobbies::Lobby;
-use wolf_api::profiles::{App, AppListResponse, ProfileListResponse};
-use wolf_api::types::{AppCmd, AppCmdType, AppDocker, AppDockerType, Runner};
+use wolf_api::types::{
+    App, AppCmd, AppCmdType, AppDocker, AppDockerType, AppListResponse, Lobby, ProfileListResponse,
+    Runner,
+};
 
 use crate::domain::Loadable;
 use crate::domain::apps::{AppCardData, AppFilter, AppsData, sorted_apps};

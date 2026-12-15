@@ -26,7 +26,7 @@ use crate::state::State;
 use crate::theme::{palette, space, type_};
 use crate::ui::dialog::{DialogShell, cancel_button};
 use crate::ui::interactive::Confirm;
-use wolf_api::lobbies::Lobby;
+use wolf_api::types::Lobby;
 
 /// Which dialog is open, and the state that belongs to it alone (the step on screen, the digits
 /// typed so far). Dialogs look up their data in `s.domain` by id.

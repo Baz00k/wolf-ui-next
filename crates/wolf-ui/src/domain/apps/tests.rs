@@ -1,6 +1,5 @@
 use super::*;
-use wolf_api::profiles::AppListResponse;
-use wolf_api::types::{AppCmd, AppCmdType, AppDockerType};
+use wolf_api::types::{AppCmd, AppCmdType, AppDockerType, AppListResponse};
 
 #[test]
 fn unsuccessful_apps_response_is_an_error_not_an_empty_library() {

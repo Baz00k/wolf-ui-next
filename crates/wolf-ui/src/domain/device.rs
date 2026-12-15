@@ -9,8 +9,10 @@
 //!   handler and joypad creation read only this one, so a saved change applies the next time the
 //!   device connects. When the two differ the settings page says so.
 
-use wolf_api::clients::{ClientSettings, ControllerType as WireController, PartialClientSettings};
-use wolf_api::types::ClientSettingsControllersOverrideItem as SessionController;
+use wolf_api::types::{
+    ClientSettings, ClientSettingsControllersOverrideItem as SessionController,
+    PartialClientSettings, PartialClientSettingsControllersOverrideItem as WireController,
+};
 
 use crate::api::Update;
 use crate::domain::Remote;

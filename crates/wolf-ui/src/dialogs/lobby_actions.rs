@@ -6,7 +6,7 @@
 //! (where the request started), not out of the dialog.
 
 use rune::{El, Tx, col};
-use wolf_api::lobbies::Lobby;
+use wolf_api::types::Lobby;
 
 use crate::domain::LobbyAction;
 use crate::state::State;

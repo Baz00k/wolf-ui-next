@@ -2,9 +2,6 @@ use serde::Serialize;
 
 use crate::{ApiError, WolfApi, types};
 
-pub type Lobby = types::Lobby;
-pub type LobbyListResponse = types::LobbiesResponse;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Lobbies<'api> {
     api: &'api WolfApi,
@@ -15,7 +12,7 @@ impl<'api> Lobbies<'api> {
         Self { api }
     }
 
-    pub async fn list(&self) -> Result<LobbyListResponse, ApiError> {
+    pub async fn list(&self) -> Result<types::LobbiesResponse, ApiError> {
         self.api.get_json("/api/v1/lobbies").await
     }
 

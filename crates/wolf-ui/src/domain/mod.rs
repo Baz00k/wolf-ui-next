@@ -19,7 +19,7 @@ pub mod settings;
 
 use std::collections::HashMap;
 
-use wolf_api::lobbies::Lobby;
+use wolf_api::types::Lobby;
 
 pub use app_actions::{
     LobbyAction, PendingAppAction, PendingLobbyAction, run_app_action, run_lobby_action,

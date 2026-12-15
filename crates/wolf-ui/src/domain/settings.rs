@@ -1,7 +1,6 @@
 //! The `WOLF_UI_AUTOUPDATE` flag and the Wolf UI image update.
 
-use wolf_api::apps::App;
-use wolf_api::types::{AppDocker, Runner};
+use wolf_api::types::{App, AppDocker, Runner};
 
 use crate::api::Update;
 use crate::domain::image_pulls::{PullKind, start_image_pull};

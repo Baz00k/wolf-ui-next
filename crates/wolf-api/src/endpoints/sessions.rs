@@ -2,8 +2,6 @@ use serde::Serialize;
 
 use crate::{ApiError, WolfApi, types};
 
-pub type Session = types::StreamSession;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Sessions<'api> {
     api: &'api WolfApi,
@@ -24,7 +22,10 @@ impl<'api> Sessions<'api> {
             .await
     }
 
-    pub async fn by_client_id(&self, client_id: &str) -> Result<Option<Session>, ApiError> {
+    pub async fn by_client_id(
+        &self,
+        client_id: &str,
+    ) -> Result<Option<types::StreamSession>, ApiError> {
         Ok(self
             .list()
             .await?
