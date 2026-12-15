@@ -69,57 +69,43 @@ impl Icon {
     ];
 
     /// The Heroicons data this variant draws.
-    fn spec(self) -> Spec {
+    fn paths(self) -> &'static [&'static str] {
         match self {
-            Icon::ArrowLeft => Spec::solid(ARROW_LEFT),
-            Icon::Cog => Spec::solid(COG),
-            Icon::Logout => Spec::solid(LOGOUT),
-            Icon::X => Spec::solid(X),
-            Icon::Check => Spec::solid(CHECK),
-            Icon::Backspace => Spec::solid(BACKSPACE),
-            Icon::Trash => Spec::solid(TRASH),
-            Icon::Play => Spec::solid(PLAY),
-            Icon::Stop => Spec::solid(STOP),
-            Icon::Refresh => Spec::solid(REFRESH),
-            Icon::Download => Spec::solid(DOWNLOAD),
-            Icon::User => Spec::solid(USER),
-            Icon::UserGroup => Spec::solid(USER_GROUP),
-            Icon::LockClosed => Spec::solid(LOCK_CLOSED),
-            Icon::Cube => Spec::solid(CUBE),
-            Icon::ChevronRight => Spec::solid(CHEVRON_RIGHT),
+            Icon::ArrowLeft => ARROW_LEFT,
+            Icon::Cog => COG,
+            Icon::Logout => LOGOUT,
+            Icon::X => X,
+            Icon::Check => CHECK,
+            Icon::Backspace => BACKSPACE,
+            Icon::Trash => TRASH,
+            Icon::Play => PLAY,
+            Icon::Stop => STOP,
+            Icon::Refresh => REFRESH,
+            Icon::Download => DOWNLOAD,
+            Icon::User => USER,
+            Icon::UserGroup => USER_GROUP,
+            Icon::LockClosed => LOCK_CLOSED,
+            Icon::Cube => CUBE,
+            Icon::ChevronRight => CHEVRON_RIGHT,
         }
     }
 }
 
-/// The geometry of one Heroicons icon: its view box and path data.
-#[derive(Clone, Copy)]
-struct Spec {
-    /// The width and height of the SVG view box (20 for solid Heroicons).
-    view: f32,
-    /// One SVG `d` per `<path>` of the icon.
-    paths: &'static [&'static str],
-}
-
-impl Spec {
-    /// A Heroicons solid icon: 20×20, filled with an even-odd rule.
-    const fn solid(paths: &'static [&'static str]) -> Spec {
-        Spec { view: 20.0, paths }
-    }
-}
+/// Heroicons solid: 20×20, even-odd fill.
+const VIEW_BOX: f32 = 20.0;
 
 /// An icon drawn at `size` points square in `color`: its 20×20 fill on the icon's view box.
 pub fn icon(icon: Icon, size: f32, color: Color) -> El {
-    let spec = icon.spec();
     el().key("glyph")
         .size(size, size)
         .a11y_hidden()
-        .shape(paint(spec, color))
+        .shape(paint(icon.paths(), color))
 }
 
 /// The [`Shape`] for one icon; the element's size scales its view box.
-fn paint(spec: Spec, color: Color) -> Shape {
-    let mut shape = Shape::new().view_box(spec.view, spec.view);
-    for d in spec.paths {
+fn paint(paths: &[&str], color: Color) -> Shape {
+    let mut shape = Shape::new().view_box(VIEW_BOX, VIEW_BOX);
+    for d in paths {
         shape = shape.fill_svg_with(d, FillRule::EvenOdd, color);
     }
     shape
@@ -206,16 +192,16 @@ mod tests {
 
     use super::*;
 
-    /// The painted bounds of `spec` at `size`, in points relative to the icon's top-left corner.
+    /// The painted bounds of `paths` at `size`, in points relative to the icon's top-left corner.
     ///
     /// It reads the same [`Shape::ops`] the renderer paints: fill contours are already flattened
     /// by the SVG parser. This is the geometry that would be clipped by the icon's box, so a test
     /// on it is exact for any size.
-    fn painted_bounds(spec: Spec, size: f32) -> Option<([f32; 2], [f32; 2])> {
-        let scale = size / spec.view;
+    fn painted_bounds(paths: &[&str], size: f32) -> Option<([f32; 2], [f32; 2])> {
+        let scale = size / VIEW_BOX;
         let mut min = [f32::INFINITY; 2];
         let mut max = [f32::NEG_INFINITY; 2];
-        for op in &paint(spec, Color::WHITE).ops {
+        for op in &paint(paths, Color::WHITE).ops {
             if let Op::FillCompound { contours, .. } = op {
                 for p in contours.iter().flatten() {
                     for axis in 0..2 {
@@ -234,9 +220,9 @@ mod tests {
     #[test]
     fn every_icon_paints_inside_its_box() {
         for &icon in Icon::ALL {
-            assert!(!icon.spec().paths.is_empty(), "{icon:?} has no paths");
+            assert!(!icon.paths().is_empty(), "{icon:?} has no paths");
             for size in [14.0, 20.0, 28.0, 32.0, 64.0, 96.0] {
-                let (min, max) = painted_bounds(icon.spec(), size)
+                let (min, max) = painted_bounds(icon.paths(), size)
                     .unwrap_or_else(|| panic!("{icon:?} paints nothing at {size} pt"));
                 assert!(
                     min[0] >= 0.0 && min[1] >= 0.0 && max[0] <= size && max[1] <= size,
