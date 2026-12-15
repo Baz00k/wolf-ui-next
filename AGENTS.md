@@ -59,6 +59,7 @@ The best interaction is the one users predict without reading. If two implementa
 
 - Use Rust as the backbone, not as decoration. Model state and transitions so invalid UI states are hard to represent.
 - Keep Rune details local to UI boundaries where possible. Product behavior should be understandable without reading framework trivia.
+- Framework-independent behaviour (focus rules, input mapping, repeat, input-mode rules) lives in `crates/wolf-ui-core`, which must never depend on Rune. `crates/wolf-ui` adapts Rune events and layout to it and applies its decisions: what should happen goes in the core, how to tell Rune stays in the adapter.
 - Reuse existing patterns before inventing new ones. Parallel focus systems, styling conventions, or API shapes are bugs.
 - Delete code that is no longer pulling its weight.
 - Prefer boring, explicit code over clever abstractions. Add abstraction only when it removes real duplication in product concepts.
