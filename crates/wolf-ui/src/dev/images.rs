@@ -141,9 +141,9 @@ pub fn view(s: &State) -> El {
                 ),
         )
         .child(el().h(1.0).w_full().fill(rule))
-        .child(heading("Profile avatars", format!("{AVATAR:.0} pt circle · PersonaCard h-44 w-44 rounded-full")))
+        .child(heading("Profile avatars", format!("{AVATAR:.0} pt circle")))
         .child(avatars)
-        .child(heading("App covers", format!("{:.0}×{:.0} pt · AppCard aspect-[3/4] rounded-lg", COVER.0, COVER.1)))
+        .child(heading("App covers", format!("{:.0}×{:.0} pt, 3:4", COVER.0, COVER.1)))
         .child(covers)
         .child(heading("States", "while the fetch/decode runs, and when it fails".to_owned()))
         .child(states)

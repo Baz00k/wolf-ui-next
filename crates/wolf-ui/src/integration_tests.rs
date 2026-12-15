@@ -1070,12 +1070,12 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
 }
 
 // Late image decodes (avatars and covers): the app is wired like `main`, so every icon draws a
-// placeholder and decoded pixels in a later commit. At 1600×900 `auto-fit` fits three tracks.
-const REPRO: (f32, f32) = (1600.0, 900.0);
+// placeholder and decoded pixels in a later commit. At 1600×900 the persona grid fits three tracks.
+const DECODE_SIZE: (f32, f32) = (1600.0, 900.0);
 
-/// The 1920 window where four 22 rem persona tracks fit one row, so four profiles fill row 1 and
+/// The 1920 window where four 352 pt persona tracks fit one row, so four profiles fill row 1 and
 /// "Alice's lobby" wraps beneath Alice on row 2.
-const LOBBY_REPRO: (f32, f32) = (1920.0, 1080.0);
+const LOBBY_SIZE: (f32, f32) = (1920.0, 1080.0);
 
 fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
     let app = crate::app(AppSpec {
@@ -1091,7 +1091,7 @@ fn decoding_runtime_at(size: (f32, f32)) -> Runtime<State> {
 }
 
 fn decoding_runtime() -> Runtime<State> {
-    decoding_runtime_at(REPRO)
+    decoding_runtime_at(DECODE_SIZE)
 }
 
 fn alice_avatar_path() -> String {
@@ -1159,7 +1159,7 @@ fn land_decode(rt: &mut Runtime<State>, path: &str, bytes: Vec<u8>, expected_rea
 /// A late avatar decode must not move focus or drop the layout snapshot.
 #[test]
 fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
-    let mut rt = decoding_runtime_at(LOBBY_REPRO);
+    let mut rt = decoding_runtime_at(LOBBY_SIZE);
 
     // The profiles fetch lands after the skeleton's first layout.
     rt.update(|s, tx| {
@@ -1293,7 +1293,7 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
 /// A lobby landing after the grid settled must still be reachable with Down.
 #[test]
 fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
-    let mut rt = decoding_runtime_at(LOBBY_REPRO);
+    let mut rt = decoding_runtime_at(LOBBY_SIZE);
     rt.update(|s, tx| {
         fixtures::fill_profiles(s);
         s.domain.lobbies.clear();
