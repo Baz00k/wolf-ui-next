@@ -10,7 +10,7 @@ mod error;
 
 pub mod types;
 
-pub use endpoints::{apps, clients, docker, events, lobbies, pairing, profiles, sessions};
+pub use endpoints::events;
 
 pub use client::WolfApi;
 pub use config::{ApiTransport, ClientConfig};

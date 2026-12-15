@@ -36,39 +36,39 @@ impl WolfApi {
         }
     }
 
-    pub fn profiles(&self) -> endpoints::Profiles<'_> {
+    pub fn profiles(&self) -> endpoints::profiles::Profiles<'_> {
         endpoints::profiles::Profiles::new(self)
     }
 
-    pub fn apps(&self) -> endpoints::Apps<'_> {
+    pub fn apps(&self) -> endpoints::apps::Apps<'_> {
         endpoints::apps::Apps::new(self)
     }
 
-    pub fn clients(&self) -> endpoints::Clients<'_> {
+    pub fn clients(&self) -> endpoints::clients::Clients<'_> {
         endpoints::clients::Clients::new(self)
     }
 
-    pub fn lobbies(&self) -> endpoints::Lobbies<'_> {
+    pub fn lobbies(&self) -> endpoints::lobbies::Lobbies<'_> {
         endpoints::lobbies::Lobbies::new(self)
     }
 
-    pub fn pairing(&self) -> endpoints::Pairing<'_> {
+    pub fn pairing(&self) -> endpoints::pairing::Pairing<'_> {
         endpoints::pairing::Pairing::new(self)
     }
 
-    pub fn sessions(&self) -> endpoints::Sessions<'_> {
+    pub fn sessions(&self) -> endpoints::sessions::Sessions<'_> {
         endpoints::sessions::Sessions::new(self)
     }
 
-    pub fn docker(&self) -> endpoints::Docker<'_> {
+    pub fn docker(&self) -> endpoints::docker::Docker<'_> {
         endpoints::docker::Docker::new(self)
     }
 
-    pub fn events(&self) -> endpoints::Events<'_> {
+    pub fn events(&self) -> endpoints::events::Events<'_> {
         endpoints::events::Events::new(self)
     }
 
-    pub fn utils(&self) -> endpoints::Utils<'_> {
+    pub fn utils(&self) -> endpoints::utils::Utils<'_> {
         endpoints::utils::Utils::new(self)
     }
 
