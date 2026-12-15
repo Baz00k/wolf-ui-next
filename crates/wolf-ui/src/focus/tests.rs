@@ -5,7 +5,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::state::{Screen, State};
 
-use super::{NavDirection, focus_key, resolve_entry, screen_entered};
+use super::{focus_key, resolve_entry, screen_entered};
 
 /// The demo inside the production root's input tracker, so pointer presses and hover reach focus
 /// the way they do in the app.
@@ -235,23 +235,6 @@ fn screen_change_restores_the_remembered_card() {
 }
 
 #[test]
-fn reveal_offset_aligns_the_crossed_edge() {
-    // 100-point viewport, 24-point scroll padding, offsets and positions on one axis.
-    // Fully inside the padded band: no move.
-    assert_eq!(super::reveal_offset(100.0, 130.0, 30.0, 100.0, 24.0), 100.0);
-    // Crossing the bottom edge: align the bottom inside the padding.
-    assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 0.0), 120.0);
-    assert_eq!(super::reveal_offset(100.0, 300.0, 20.0, 200.0, 24.0), 144.0);
-    // Crossing the top edge: align the top inside the padding.
-    assert_eq!(super::reveal_offset(100.0, 90.0, 20.0, 200.0, 24.0), 66.0);
-    // Taller than the visible band and covering it: stay put.
-    assert_eq!(
-        super::reveal_offset(400.0, 300.0, 500.0, 200.0, 24.0),
-        400.0
-    );
-}
-
-#[test]
 fn focus_reveal_glides_for_220ms_instead_of_jumping() {
     let mut rt = runtime();
     focus_on(&mut rt, "grid/card-0");
@@ -349,46 +332,5 @@ fn styled_current_key_follows_focus_and_not_the_stale_snapshot() {
         rt.state.focus.current(),
         Some("dialog/keep"),
         "the view styles the same key Rune focused, not the previous frame's"
-    );
-}
-
-/// A small control above a column of full-width rows: Down lands on the first row and Up from any
-/// row in its span reaches the control, though the rows' centres sit far to the side.
-#[test]
-fn wide_rows_under_a_small_control_are_straight_ahead() {
-    let item = |key: &str, rect: [f32; 4]| super::FocusItem {
-        key: key.to_owned(),
-        rect,
-        area: if key == "back" {
-            super::Area::Header
-        } else {
-            super::Area::Body
-        },
-        inert: false,
-        scroll: None,
-        confirm: None,
-    };
-    let items = [
-        item("back", [48.0, 40.0, 64.0, 64.0]),
-        item("row-1", [56.0, 232.0, 1024.0, 88.0]),
-        item("row-2", [56.0, 321.0, 1024.0, 88.0]),
-        item("row-3", [56.0, 410.0, 1024.0, 88.0]),
-    ];
-    assert_eq!(
-        super::nearest(&items, "back", NavDirection::Down, false),
-        Some("row-1")
-    );
-    assert_eq!(
-        super::nearest(&items, "row-1", NavDirection::Up, false),
-        Some("back")
-    );
-    assert_eq!(
-        super::nearest(&items, "row-2", NavDirection::Down, false),
-        Some("row-3")
-    );
-    assert_eq!(
-        super::nearest(&items, "row-3", NavDirection::Down, false),
-        None,
-        "no wrap at the edge"
     );
 }

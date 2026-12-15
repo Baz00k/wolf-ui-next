@@ -22,7 +22,8 @@ pub struct Node<'a> {
     pub exiting: bool,
     /// Whether the element is a scroll viewport on the x and y axes.
     pub scroll_axes: [bool; 2],
-    /// How far scrolled the element's content is, its own viewports and its ancestors' together.
+    /// How far its enclosing scroll viewports carry it: `rect` sits this much left and up of its
+    /// unscrolled place.
     pub scrolled: [f32; 2],
     /// The Confirm verb the control declares: the footer's Confirm hint.
     pub confirm: Option<&'a str>,

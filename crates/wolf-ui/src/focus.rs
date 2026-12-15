@@ -1,97 +1,21 @@
-//! The one focus system: nearest-neighbour spatial navigation between focusables for gamepad,
-//! arrow keys and the remote. No wrapping at an edge, and focus is trapped in an open modal.
-//!
-//! Candidates are the shown focusables (nonzero rect, not disabled, not inert) that lie at least
-//! a quarter of the smaller element's size into a 60° cone of the arrow. The frame has two
-//! ordered [`Area`]s, header above body: an arrow searches the origin's area, then crosses to the
-//! next area that way with an 85° cone, then retries the origin's area the same way.
+//! The one focus system, applied through Rune: [`wolf_ui_core::focus`] decides where focus
+//! goes, and this module feeds it Rune's element reads and applies its decisions with `Tx`.
 //!
 //! Rects only reach a handler through the deferred `Tx::read_elements`, so navigation runs from a
 //! snapshot refreshed by `on_layout` observers and re-read once from the presented frame when a
 //! commit since the last read may have changed the focusable set. Nothing runs per frame.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
+use wolf_ui_core::focus::{
+    ActivationEcho, Focus, Navigation, Node, PageTarget, Pointer, PointerFocus, Scope,
+};
 
 use crate::state::{Screen, State};
 use crate::theme::motion;
 
 pub use wolf_ui_core::focus::NavDirection;
-
-/// 60°: how far off the pressed direction a candidate may lie.
-const MAX_NAVIGATION_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
-/// 85°: the wider cone for the last-resort passes.
-const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
-
-/// Where a focusable sits in the frame. Arrows stay in the origin's area while it has a control
-/// that way, then cross to the next area in the pressed direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Area {
-    /// The shell's header layer.
-    Header,
-    /// Everything else: the screen body, or an open dialog while one is.
-    Body,
-}
-
-impl Area {
-    fn next(self, dir: NavDirection) -> Option<Self> {
-        match (self, dir) {
-            (Self::Header, NavDirection::Down | NavDirection::Right) => Some(Self::Body),
-            (Self::Body, NavDirection::Up | NavDirection::Left) => Some(Self::Header),
-            _ => None,
-        }
-    }
-}
-
-/// One focusable element as of the last snapshot.
-#[derive(Debug, Clone)]
-struct FocusItem {
-    key: String,
-    rect: [f32; 4],
-    area: Area,
-    /// Rune reports `inert` for everything behind an open modal. Geometry is kept (the screen
-    /// underneath does not move), but candidacy depends on the product's modal state at move
-    /// time, so a closed dialog's screen is reachable before the next commit clears the flag.
-    inert: bool,
-    scroll: Option<ScrollTarget>,
-    /// The Confirm verb the control declares ([`crate::ui::interactive::Confirm`]): the footer's
-    /// Confirm hint.
-    confirm: Option<String>,
-}
-
-/// One scroll reveal.
-#[derive(Debug, Clone)]
-struct ScrollTarget {
-    /// Viewport key (or path when unkeyed), the handle `Tx::scroll_to_glide` takes.
-    viewport: String,
-    /// Target `[x, y]` offsets. Axes the viewport does not scroll are ignored by Rune.
-    offset: [f32; 2],
-}
-
-/// A focus this module asked Rune for and has not seen Rune report. Rune resolves an ask when the
-/// change that made it commits; until then the ask is newer than `Tx::focused()`, and afterwards
-/// Rune's realized focus is the truth.
-#[derive(Debug, Default)]
-enum PendingFocus {
-    #[default]
-    None,
-    /// `Tx::focus`: resolved when the asking change commits.
-    NextCommit(String),
-    /// `Tx::focus_when_shown`: survives any number of commits until an element with the key
-    /// shows. Still the product's intent while the screen only offers a placeholder.
-    WhenShown(String),
-}
-
-impl PendingFocus {
-    fn key(&self) -> Option<&str> {
-        match self {
-            Self::None => None,
-            Self::NextCommit(key) | Self::WhenShown(key) => Some(key),
-        }
-    }
-}
 
 /// The screen-entry focus policy, one for every screen: on entering a screen, focus goes back to
 /// the control the user left there ([`remember`]) or, with nothing remembered, to the screen's
@@ -114,33 +38,17 @@ enum Entry {
 
 #[derive(Default)]
 pub struct FocusState {
-    /// The last key focus moved to or was seen on: the ring the views draw.
-    current: Option<String>,
-    /// The ask Rune has not confirmed yet.
-    pending: PendingFocus,
+    /// The product focus and the geometry snapshot it navigates from. Its asks are Rune's
+    /// `Tx::focus` (resolved when the asking change commits) and `Tx::focus_when_shown` (kept by
+    /// Rune until an element with the key shows).
+    core: Focus,
     /// Where the current screen's entry focus stands.
     entry: Entry,
-    /// How many view commits have been built ([`FocusState::committing`]). Interior mutability
-    /// because the view builds with `&State`.
-    commits: Cell<u64>,
-    /// `commits` when this module last asked Rune for focus. Until the count grows past it the ask
-    /// has not committed, so Rune's focus and element reads describe the frame before it.
-    asked_in: u64,
-    /// `commits` when `items` was read. A later commit may have added, enabled or re-ordered
-    /// controls without moving a box, so the snapshot is only trusted while this is current.
-    stored_in: u64,
     /// Last focused key per screen (each profile's library has its own), so Back restores focus.
     remembered: HashMap<Screen, String>,
-    /// Focusable rects from the last snapshot, in tree order.
-    items: Vec<FocusItem>,
-    /// Scroll padding per viewport key, declared by the screen.
-    scroll_margins: HashMap<String, f32>,
-    /// Whether `items` reflects a finished layout (false before the first snapshot).
-    snapped: bool,
     /// The key `activate_focused` synthesised, waiting for its one echo through
-    /// `input::on_key_capture`. Consumed by key identity, so a real press arriving before the next
-    /// frame is never mistaken for it.
-    activation_echo: Option<Key>,
+    /// `input::on_key_capture`.
+    activation_echo: ActivationEcho<Key>,
     /// How many synthetic activation keys this module has sent. A test seam: one physical
     /// Confirm must produce exactly one, on every screen and inside dialogs.
     #[cfg(test)]
@@ -154,25 +62,22 @@ pub struct FocusState {
 impl FocusState {
     /// The key focus is on, as far as this module knows. Views can style with it.
     pub fn current(&self) -> Option<&str> {
-        self.current.as_deref()
+        self.core.current()
     }
 
     /// Test seam: the geometry snapshot's keyed rects, in tree order.
     #[cfg(test)]
     pub fn item_rects(&self) -> Vec<(String, [f32; 4])> {
-        self.items
-            .iter()
-            .map(|item| (item.key.clone(), item.rect))
+        self.core
+            .candidates()
+            .map(|(key, rect)| (key.to_owned(), rect))
             .collect()
     }
 
-    /// The Confirm verb `key` declared in the last snapshot: the footer's Confirm hint.
+    /// The Confirm verb `key` declared in the last snapshot ([`crate::ui::interactive::Confirm`]):
+    /// the footer's Confirm hint.
     pub fn confirm_of(&self, key: &str) -> Option<&str> {
-        self.items
-            .iter()
-            .find(|item| item.key == key)?
-            .confirm
-            .as_deref()
+        self.core.confirm_of(key)
     }
 
     /// A scene starts with `key` focused: the views draw it from the first frame, and the screen's
@@ -181,68 +86,14 @@ impl FocusState {
     #[cfg(any(test, feature = "dev-scenes"))]
     pub fn seed(&mut self, key: impl Into<String>) {
         let key = key.into();
-        self.current = Some(key.clone());
-        self.pending = PendingFocus::None;
+        self.core.mirror(key.clone());
         self.entry = Entry::Seeded(key);
     }
 
     /// A view commit is being built. The root views call this once per build; asks made before it
     /// resolve in it.
     pub fn committing(&self) {
-        self.commits.set(self.commits.get().wrapping_add(1));
-    }
-
-    /// Record the key this module is asking Rune for. `when_shown` asks through
-    /// `Tx::focus_when_shown`, which survives commits until the element exists.
-    fn set_pending(&mut self, key: String, when_shown: bool) {
-        self.current = Some(key.clone());
-        self.asked_in = self.commits.get();
-        self.pending = if when_shown {
-            PendingFocus::WhenShown(key)
-        } else {
-            PendingFocus::NextCommit(key)
-        };
-    }
-
-    /// Whether the change that last asked Rune for focus has committed.
-    fn ask_committed(&self) -> bool {
-        self.commits.get() > self.asked_in
-    }
-
-    /// `key` is focused as far as the product is concerned, with no ask outstanding (a tap Rune
-    /// focused by itself, a closed dialog handing focus back to its opener).
-    fn mirror(&mut self, key: String) {
-        self.current = Some(key);
-        self.pending = PendingFocus::None;
-    }
-
-    /// Settle a pending focus request against Rune. Within the change that asked, the ask is newer
-    /// than `Tx::focused()` and stays the origin; after that change commits, Rune's realized focus
-    /// is authoritative — it may be our key, or another control something else focused since.
-    fn reconcile(&mut self, tx: &Tx) {
-        let Some(pending) = self.pending.key() else {
-            return;
-        };
-        if self.ask_committed() {
-            if let Some(focused) = tx.focused()
-                && self.current.as_deref() != Some(focused)
-            {
-                self.current = Some(focused.to_owned());
-            }
-            self.pending = PendingFocus::None;
-        } else if Some(pending) == tx.focused() {
-            self.pending = PendingFocus::None;
-        }
-    }
-
-    /// The key focus should act from: a request still waiting for Rune's commit, else Rune's
-    /// realized focus, else the last key this module saw.
-    fn origin(&self, tx: &Tx) -> Option<String> {
-        self.pending
-            .key()
-            .or_else(|| tx.focused())
-            .or(self.current.as_deref())
-            .map(str::to_owned)
+        self.core.committing();
     }
 
     /// Whether the key now arriving through the window capture hook is the synthetic activation
@@ -250,133 +101,46 @@ impl FocusState {
     /// must then fall through so Rune presses the focused control; it is one press, not another
     /// Confirm, and never OS auto-repeat (the synthetic key has no key-up).
     pub fn take_activation_echo(&mut self, key: &Key) -> bool {
-        if self.activation_echo.as_ref() == Some(key) {
-            self.activation_echo = None;
-            true
-        } else {
-            false
-        }
+        self.activation_echo.take(key)
     }
 
     fn store(&mut self, screen: &Screen, elements: &[ElementInfo]) {
-        // The frame that swaps screens still lists the outgoing content wrapper while that tree
-        // unmounts, and its body controls belong to the screen the user left. Only controls inside
-        // *this* screen's wrapper (plus the shared header, footer and dialog chrome outside every
-        // wrapper) are current geometry.
-        let own_content = content_path(screen, elements);
-        let content_paths: Vec<&str> = elements
-            .iter()
-            .filter(|e| {
-                e.key
-                    .as_deref()
-                    .is_some_and(|key| key.starts_with(crate::shell::CONTENT_PREFIX))
-            })
-            .map(|e| e.path.as_str())
-            .collect();
-        // A read that does not show this screen's wrapper at all is delayed from the screen that
-        // was left. A view rendered without the shell (unit tests, scenes drawing a body directly)
-        // has no wrapper for any screen, and is accepted.
-        if own_content.is_none() && !content_paths.is_empty() {
-            return;
-        }
-        let header = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(crate::shell::HEADER_KEY))
-            .map(|e| e.path.as_str());
-        self.items.clear();
-        // `ElementInfo::parent` indexes the tree, not this filtered slice, so ancestor walks go
-        // by the unique element path instead.
-        let by_path: HashMap<&str, usize> = elements
-            .iter()
-            .enumerate()
-            .map(|(index, element)| (element.path.as_str(), index))
-            .collect();
-        for e in elements {
-            if !e.focusable || e.exiting {
-                continue;
-            }
-            if !(e.rect[2] > 0.5 && e.rect[3] > 0.5) {
-                continue;
-            }
-            let Some(key) = e.key.as_deref() else {
-                continue;
-            };
-            if let Some(own) = own_content
-                && content_paths
-                    .iter()
-                    .any(|content| *content != own && within_path(&e.path, content))
-            {
-                continue;
-            }
-            let area = if header.is_some_and(|header| within_path(&e.path, header)) {
-                Area::Header
-            } else {
-                Area::Body
-            };
-            self.items.push(FocusItem {
-                key: key.to_owned(),
-                rect: e.rect,
-                area,
-                inert: e.inert,
-                scroll: reveal_target(elements, &by_path, e, &self.scroll_margins),
-                confirm: e.description.clone(),
-            });
-        }
-        // Adopt focus Rune moved itself (pointer press, Tab traversal), but not from a read taken
-        // before our own `tx.focus` committed, and not while a `focus_when_shown` ask is still
-        // owed: Rune's loading fallback would replace the card the ask is waiting for.
-        if self.ask_committed()
-            && let Some(focused) = elements
-                .iter()
-                .find(|e| e.focused)
-                .and_then(|e| e.key.as_deref())
-            && (self.pending.key() == Some(focused)
-                || !matches!(self.pending, PendingFocus::WhenShown(_)))
-        {
-            // The ask landed (or Rune focused something else instead): either way it is no
-            // longer pending, and Rune's realized focus is the shared state's focus.
-            self.pending = PendingFocus::None;
-            if self.current.as_deref() != Some(focused) {
-                self.current = Some(focused.to_owned());
-            }
-        }
-        self.snapped = true;
-        self.stored_in = self.commits.get();
+        let content = crate::shell::content_key(screen);
+        let scope = Scope {
+            content: &content,
+            content_prefix: crate::shell::CONTENT_PREFIX,
+            header: crate::shell::HEADER_KEY,
+        };
+        let stored = self.core.store(elements, node, scope);
         #[cfg(test)]
-        {
+        if stored {
             self.stores += 1;
         }
+        #[cfg(not(test))]
+        let _ = stored;
     }
 
     /// View commits built so far (a test seam for idle checks).
     #[cfg(test)]
     pub fn commits(&self) -> u64 {
-        self.commits.get()
+        self.core.commits()
     }
+}
 
-    /// Whether the snapshot describes the frame on screen: read, and no view commit since.
-    fn fresh(&self) -> bool {
-        self.snapped && self.stored_in == self.commits.get()
-    }
-
-    fn has(&self, key: &str, allow_inert: bool) -> bool {
-        self.items
-            .iter()
-            .any(|i| i.key == key && (!i.inert || allow_inert))
-    }
-
-    /// Drop the geometry snapshot: the elements it describes belong to a screen that is no
-    /// longer showing. Remembered focus is untouched; only the rects are.
-    fn invalidate(&mut self) {
-        self.items.clear();
-        self.snapped = false;
-    }
-
-    fn first(&self, allow_inert: bool) -> Option<String> {
-        self.items
-            .iter()
-            .find(|i| !i.inert || allow_inert)
-            .map(|i| i.key.clone())
+/// What the focus rules need of one Rune element. Rune reports `inert` for everything behind an
+/// open modal, and lists a disabled control as not focusable.
+fn node(e: &ElementInfo) -> Node<'_> {
+    Node {
+        key: e.key.as_deref(),
+        path: &e.path,
+        rect: e.rect,
+        focusable: e.focusable,
+        focused: e.focused,
+        inert: e.inert,
+        exiting: e.exiting,
+        scroll_axes: e.scroll_axes,
+        scrolled: e.scrolled,
+        confirm: e.description.as_deref(),
     }
 }
 
@@ -385,20 +149,16 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
     // One focus model: a request this module made (not yet committed) wins over Rune's realized
     // focus, which wins over the last key seen. Starting from a key Rune has not caught up to
     // resolves the arrow from a control that is no longer the visible focus.
-    s.focus.reconcile(tx);
-    let origin = s.focus.origin(tx);
+    s.focus.core.reconcile(tx.focused());
+    let origin = s.focus.core.origin(tx.focused());
 
-    if let Some(origin) = &origin {
-        let allow_inert = !modal_open(s);
-        if s.focus.fresh() && s.focus.has(origin, allow_inert) {
-            return match nearest(&s.focus.items, origin, dir, allow_inert).map(str::to_owned) {
-                Some(key) => {
-                    land(s, tx, key);
-                    true
-                }
-                None => false,
-            };
+    match s.focus.core.navigate(origin.as_deref(), dir, modal_open(s)) {
+        Navigation::Move(key) => {
+            land(s, tx, key);
+            return true;
         }
+        Navigation::Edge => return false,
+        Navigation::Reread => {}
     }
 
     // No snapshot of the frame on screen (a commit since the last read, or focus is on a key the
@@ -406,19 +166,8 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
     // same frame.
     read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
         s.focus.store(&s.screen, elements);
-        let allow_inert = !modal_open(s);
         // The origin as of the press, else whatever the read adopted from Rune.
-        let origin = origin.filter(|k| s.focus.has(k, allow_inert)).or_else(|| {
-            s.focus
-                .current
-                .clone()
-                .filter(|k| s.focus.has(k, allow_inert))
-        });
-        let target = match origin {
-            Some(origin) => nearest(&s.focus.items, &origin, dir, allow_inert).map(str::to_owned),
-            None => s.focus.first(allow_inert),
-        };
-        if let Some(key) = target {
+        if let Some(key) = s.focus.core.navigate_read(origin, dir, modal_open(s)) {
             land(s, tx, key);
         }
     });
@@ -427,12 +176,12 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
 
 /// Activate (press) the focused element, as Enter / gamepad A would. Returns false if none.
 pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
-    s.focus.reconcile(tx);
-    let Some(key) = s.focus.origin(tx) else {
+    s.focus.core.reconcile(tx.focused());
+    let Some(key) = s.focus.core.origin(tx.focused()) else {
         // Nothing focused: make the first candidate focusable instead of doing nothing.
         read_elements_on_screen(s, tx, |s: &mut State, elements, tx| {
             s.focus.store(&s.screen, elements);
-            if let Some(key) = s.focus.first(!modal_open(s)) {
+            if let Some(key) = s.focus.core.first(modal_open(s)) {
                 land(s, tx, key);
             }
         });
@@ -443,11 +192,10 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     // the synthetic press below is routed to the control the ring is on, even when Rune's focus
     // still lagged (Rune resolves a `Tx::focus` before the queued key).
     if tx.focused() != Some(key.as_str()) {
-        s.focus.current = Some(key.clone());
-        s.focus.asked_in = s.focus.commits.get();
+        s.focus.core.activate(key.clone(), true);
         tx.focus(key, true);
     } else {
-        s.focus.current = Some(key);
+        s.focus.core.activate(key, false);
     }
     // Return commits a text field; Space presses any other focused control (Rune's rule).
     let key = if tx.text_focused() {
@@ -455,7 +203,7 @@ pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
     } else {
         Key::Text(" ".to_owned())
     };
-    s.focus.activation_echo = Some(key.clone());
+    s.focus.activation_echo.arm(key.clone());
     #[cfg(test)]
     {
         s.focus.activations += 1;
@@ -479,17 +227,10 @@ pub fn recover(s: &mut State, tx: &mut Tx) {
 /// Page the scroll viewport nearest the focused element, by most of a viewport, as PageUp /
 /// PageDown do. Returns false when nothing is focused, i.e. there is nothing to scroll around.
 pub fn page(s: &mut State, tx: &mut Tx, pages: i32) -> bool {
-    if pages == 0 {
-        return false;
-    }
-    let Some(key) = tx
-        .focused()
-        .map(str::to_owned)
-        .or_else(|| s.focus.current.clone())
-    else {
+    let Some(PageTarget { key, step }) = s.focus.core.page_target(pages, tx.focused()) else {
         return false;
     };
-    tx.scroll_page(key, pages.signum());
+    tx.scroll_page(key, step);
     true
 }
 
@@ -500,7 +241,7 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     if p.touch() || p.pressing {
         return;
     }
-    focus_under(s, tx, p.window_x, p.window_y, Under::Hover);
+    focus_under(s, tx, p.window_x, p.window_y, Pointer::Hover);
 }
 
 /// A pointer or touch press anywhere (the root and every dialog panel forward theirs here): the
@@ -512,23 +253,17 @@ pub fn hover_at(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
 /// only mirrored.
 pub fn pointer_pressed(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
     let touch = p.touch() || tx.touch_tap();
-    focus_under(s, tx, p.window_x, p.window_y, Under::Press { touch });
+    focus_under(s, tx, p.window_x, p.window_y, Pointer::Press { touch });
 }
 
-#[derive(Clone, Copy)]
-enum Under {
-    Hover,
-    Press { touch: bool },
-}
-
-fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Under) {
+fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
     // Controls not built on `ui::interactive` are recognised from the snapshot. Reads run in the
     // order they are asked, so this one is stored before the pick below resolves.
-    if !s.focus.snapped {
+    if !s.focus.core.snapped() {
         refresh(s, tx);
     }
     // Settle our own focus request against Rune's commit before comparing with it.
-    s.focus.reconcile(tx);
+    s.focus.core.reconcile(tx.focused());
     // What Rune shows right now. The pick below runs deferred, with a `Tx` that does not carry
     // the realized focus, so the comparison is taken here.
     let shown = tx
@@ -559,41 +294,20 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Under) {
                     let Some(key) = picked.key().map(str::to_owned) else {
                         return;
                     };
-                    if !s.focus.has(&key, !modal_open(s)) {
+                    if !s.focus.core.has(&key, modal_open(s)) {
                         return;
                     }
                     key
                 }
             };
-            match why {
-                Under::Hover => hover_land(s, tx, key, shown.as_deref()),
-                Under::Press { touch: true } => s.focus.mirror(key),
-                // A press always lands, even on a control this module asked for a moment ago:
-                // Rune's own press focus would otherwise drop that ask's ring.
-                Under::Press { touch: false } => {
-                    if shown.as_deref() == Some(key.as_str()) {
-                        s.focus.mirror(key);
-                    } else {
-                        land_at(s, tx, key, false);
-                    }
-                }
+            // `shown` is the control Rune drew the focus ring on when the pointer moved.
+            match s.focus.core.pointer(why, &key, shown.as_deref()) {
+                PointerFocus::Stay => {}
+                PointerFocus::Mirror => s.focus.core.mirror(key),
+                PointerFocus::Land => land_at(s, tx, key, false),
             }
         },
     );
-}
-
-/// Focus the hovered control `key` without scrolling, unless it already shows focus. `shown` is
-/// the control Rune drew the focus ring on when the pointer moved.
-fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
-    // Compare with the focus Rune actually shows, not the product's last-known key. A press on
-    // the background blurs Rune's focus and a pointer press hides its ring, while `current` still
-    // names the control (so the next arrow resumes from it): deduping against `current` would
-    // make hovering that control again a no-op. A request this module made and Rune has not
-    // committed yet counts as shown.
-    let asked = s.focus.pending.key() == Some(key.as_str());
-    if shown != Some(key.as_str()) && !asked {
-        land_at(s, tx, key, false);
-    }
 }
 
 /// The screen just changed ([`crate::screens::navigate`]): the screen-entry focus policy.
@@ -602,11 +316,11 @@ fn hover_land(s: &mut State, tx: &mut Tx, key: String, shown: Option<&str>) {
 /// keys continues from where the user came from even while the grid is still loading. With
 /// nothing remembered the screen owes its entry focus, placed by [`resolve_entry`].
 pub fn screen_entered(s: &mut State, tx: &mut Tx) {
-    s.focus.invalidate();
+    s.focus.core.invalidate();
     match s.focus.remembered.get(&s.screen).cloned() {
         Some(key) => {
             s.focus.entry = Entry::Placed;
-            s.focus.set_pending(key.clone(), true);
+            s.focus.core.ask(key.clone(), true);
             tx.focus_when_shown(key, true);
         }
         None => s.focus.entry = Entry::Owed,
@@ -669,24 +383,14 @@ pub fn data_landed(s: &mut State, tx: &mut Tx, entry: fn(&State) -> Option<Strin
 /// [`rect_of`] when the dialog opened), else the screen's entry control, else its first
 /// candidate. Never a dead key.
 pub fn returned_to(s: &mut State, tx: &mut Tx, key: String, was: Option<[f32; 4]>) {
-    s.focus.mirror(key);
+    s.focus.core.mirror(key);
     after_commit(s, tx, move |s, elements, tx| {
         s.focus.store(&s.screen, elements);
+        // Nothing when Rune returned focus (or a claim made since is waiting for its control).
         let landed = elements.iter().any(|e| e.focused);
-        if landed || matches!(s.focus.pending, PendingFocus::WhenShown(_)) {
-            // Rune returned focus (or a claim made since is waiting for its control).
-            return;
-        }
-        let allow_inert = !modal_open(s);
-        let live = |key: &String| s.focus.has(key, allow_inert);
-        let target = s
-            .focus
-            .current
-            .clone()
-            .filter(live)
-            .or_else(|| was.and_then(|rect| nearest_to(&s.focus.items, rect, allow_inert)))
-            .or_else(|| crate::screens::entry_focus(s).filter(live))
-            .or_else(|| s.focus.first(allow_inert));
+        let target = s.focus.core.return_target(landed, was, modal_open(s), || {
+            crate::screens::entry_focus(s)
+        });
         if let Some(key) = target {
             land(s, tx, key);
         }
@@ -696,11 +400,7 @@ pub fn returned_to(s: &mut State, tx: &mut Tx, key: String, was: Option<[f32; 4]
 /// Where `key` was drawn in the last snapshot. A dialog notes its opener's place when it opens:
 /// behind an open modal Rune reports no focusable controls, so the place is not known later.
 pub fn rect_of(s: &State, key: &str) -> Option<[f32; 4]> {
-    s.focus
-        .items
-        .iter()
-        .find(|item| item.key == key)
-        .map(|item| item.rect)
+    s.focus.core.rect_of(key)
 }
 
 /// Something placed the current screen's focus on purpose (a library landing, a dialog opening),
@@ -720,9 +420,9 @@ pub fn entry_settled(s: &State) -> bool {
 /// Also a snapshot boundary: the first candidate needs this screen's laid-out frame, so the
 /// geometry is read again rather than resolved from rects that may belong to the screen before.
 fn restore_or_first(s: &mut State, tx: &mut Tx) {
-    s.focus.invalidate();
+    s.focus.core.invalidate();
     if let Some(key) = s.focus.remembered.get(&s.screen).cloned() {
-        s.focus.set_pending(key.clone(), true);
+        s.focus.core.ask(key.clone(), true);
         tx.focus_when_shown(key, true);
         return;
     }
@@ -730,15 +430,13 @@ fn restore_or_first(s: &mut State, tx: &mut Tx) {
         // A specific control can claim focus while the screen is still drawing: a library that
         // lands before its first frame calls `focus_after_load`, whose `focus_when_shown` Rune
         // keeps until the card mounts. Landing the first candidate here would replace that ask.
-        let claimed = matches!(s.focus.pending, PendingFocus::WhenShown(_));
+        let claimed = s.focus.core.awaiting_shown();
         s.focus.store(&s.screen, elements);
         if claimed {
             return;
         }
-        let allow_inert = !modal_open(s);
-        match s.focus.first(allow_inert) {
-            Some(key) => land(s, tx, key),
-            None => s.focus.current = None,
+        if let Some(key) = s.focus.core.first_or_blur(modal_open(s)) {
+            land(s, tx, key);
         }
     });
 }
@@ -754,8 +452,8 @@ pub fn refocus_screen(s: &mut State, tx: &mut Tx) {
 /// can never resolve against the previous screen's rects. A pending ask belongs to the screen
 /// being left and is dropped too: the new screen's entry focus claims focus.
 pub fn invalidate_snapshot(s: &mut State) {
-    s.focus.invalidate();
-    s.focus.pending = PendingFocus::None;
+    s.focus.core.invalidate();
+    s.focus.core.cancel_ask();
 }
 
 /// Remember `key` as the focus to restore when the current screen is shown again, without moving
@@ -780,16 +478,13 @@ pub fn forget_screen(s: &mut State) {
 /// Falls back to the host's first candidate when the key is not shown.
 pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    if s.focus.fresh() && s.focus.has(&key, !modal_open(s)) {
+    if s.focus.core.lands_now(&key, modal_open(s)) {
         land(s, tx, key);
         return;
     }
     read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
         s.focus.store(&s.screen, elements);
-        let allow_inert = !modal_open(s);
-        if s.focus.has(&key, allow_inert) {
-            land(s, tx, key);
-        } else if let Some(key) = s.focus.first(allow_inert) {
+        if let Some(key) = s.focus.core.key_or_first(key, modal_open(s)) {
             land(s, tx, key);
         }
     });
@@ -802,7 +497,7 @@ pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// a dialog control is not where Back should return on this screen.
 pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.set_pending(key.clone(), false);
+    s.focus.core.ask(key.clone(), false);
     tx.focus(key, true);
 }
 
@@ -811,7 +506,7 @@ pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// so the first card takes focus when the data lands instead of the header staying focused.
 pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.set_pending(key.clone(), true);
+    s.focus.core.ask(key.clone(), true);
     tx.focus_when_shown(key, true);
 }
 
@@ -839,7 +534,7 @@ fn after_commit(
 ) {
     /// Frames to wait for the commit. A change that commits nothing has nothing to wait for.
     const FRAMES: u8 = 4;
-    let asked = s.focus.commits.get();
+    let asked = s.focus.core.commits();
     when_committed(s, tx, asked, FRAMES, Box::new(f));
 }
 
@@ -847,7 +542,7 @@ type ElementsFn = Box<dyn FnOnce(&mut State, &[ElementInfo], &mut Tx)>;
 
 fn when_committed(s: &State, tx: &mut Tx, asked: u64, frames: u8, f: ElementsFn) {
     read_elements_on_screen(s, tx, move |s, elements, tx| {
-        if s.focus.commits.get() != asked {
+        if s.focus.core.commits() != asked {
             f(s, elements, tx);
         } else if let Some(frames) = frames.checked_sub(1) {
             when_committed(s, tx, asked, frames, f);
@@ -895,20 +590,14 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
     if s.focus.remembered.get(&s.screen) != Some(&key) {
         s.focus.remembered.insert(s.screen.clone(), key.clone());
     }
-    s.focus.set_pending(key.clone(), false);
+    s.focus.core.ask(key.clone(), false);
     tx.focus(key.clone(), true);
     if reveal {
         // Reveal the focused element on a 220 ms ease-out, just far enough, cancelling any glide
         // still running (a request to where it already is stops it). `pre_jump(false)` keeps a
         // long first reveal travelling from the top instead of cutting two viewports ahead, which
         // would be a visible jump.
-        match s
-            .focus
-            .items
-            .iter()
-            .find(|item| item.key == key)
-            .and_then(|item| item.scroll.clone())
-        {
+        match s.focus.core.reveal(&key) {
             Some(target) => tx.scroll_to_glide(
                 target.viewport,
                 target.offset[0],
@@ -925,78 +614,7 @@ fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
 /// Screens call this from their first-layout hook (or `on_enter`) with the value their viewport
 /// uses; unregistered viewports scroll flush.
 pub fn set_scroll_margin(s: &mut State, viewport: impl Into<String>, margin: f32) {
-    s.focus
-        .scroll_margins
-        .insert(viewport.into(), margin.max(0.0));
-}
-
-/// The nearest scroll viewport ancestor of `element`, and the offsets it needs to reveal it.
-/// `None` when there is no scroll viewport.
-///
-/// Rects and `scrolled` are presented values, so the content position (`rect + scrolled`) is
-/// stable while a glide runs. That lets key repeat retarget from the frame on screen without
-/// jitter: each press asks from the element's own place, not from a stale offset.
-fn reveal_target(
-    elements: &[ElementInfo],
-    by_path: &HashMap<&str, usize>,
-    element: &ElementInfo,
-    margins: &HashMap<String, f32>,
-) -> Option<ScrollTarget> {
-    let mut path = element.path.as_str();
-    let viewport = loop {
-        path = path.rsplit_once('/')?.0;
-        let node = elements.get(*by_path.get(path)?)?;
-        if node.scroll_axes[0] || node.scroll_axes[1] {
-            break node;
-        }
-    };
-    let viewport_key = viewport
-        .key
-        .clone()
-        .unwrap_or_else(|| viewport.path.clone());
-    let margin = margins.get(&viewport_key).copied().unwrap_or(0.0);
-
-    let mut offset = [0.0; 2];
-    for axis in 0..2 {
-        let current = element.scrolled[axis] - viewport.scrolled[axis];
-        offset[axis] = current;
-        if !viewport.scroll_axes[axis] {
-            continue;
-        }
-        let content = (element.rect[axis] + element.scrolled[axis])
-            - (viewport.rect[axis] + viewport.scrolled[axis]);
-        let extent = element.rect[axis + 2];
-        let viewport_extent = viewport.rect[axis + 2];
-        // A card that cannot fit the padded band keeps as much padding as fits, so a tall
-        // focused card still shows whole instead of losing its top to the padding.
-        let margin = margin.min(((viewport_extent - extent).max(0.0)) / 2.0);
-        offset[axis] = reveal_offset(current, content, extent, viewport_extent, margin);
-    }
-    Some(ScrollTarget {
-        viewport: viewport_key,
-        offset,
-    })
-}
-
-/// Nearest placement (already-visible and taller-than-viewport elements stay put; otherwise
-/// align to the edge the element crossed, with the viewport's padding). Rune clamps to the
-/// content's ends.
-fn reveal_offset(current: f32, top: f32, size: f32, viewport: f32, margin: f32) -> f32 {
-    let margin = margin.max(0.0);
-    let start = current + margin;
-    let end = current + viewport - margin;
-    let bottom = top + size;
-    if top >= start && bottom <= end {
-        return current;
-    }
-    if top <= start && bottom >= end {
-        return current;
-    }
-    if top < start {
-        top - margin
-    } else {
-        bottom - viewport + margin
-    }
+    s.focus.core.set_scroll_margin(viewport.into(), margin);
 }
 
 fn refresh(s: &State, tx: &mut Tx) {
@@ -1031,184 +649,6 @@ fn modal_open(s: &State) -> bool {
         return true;
     }
     s.dialogs.open.is_some()
-}
-
-/// The element path of `screen`'s content wrapper (`shell/content/...`) in this element listing.
-/// Every product route draws its body inside that keyed wrapper, so its path identifies which
-/// screen a layout read's body controls belong to.
-fn content_path<'a>(screen: &Screen, elements: &'a [ElementInfo]) -> Option<&'a str> {
-    let content = crate::shell::content_key(screen);
-    elements
-        .iter()
-        .find(|element| element.key.as_deref() == Some(content.as_str()))
-        .map(|element| element.path.as_str())
-}
-
-/// Whether `path` is `root` or one of its descendants (element paths are `/`-joined).
-fn within_path(path: &str, root: &str) -> bool {
-    path == root
-        || (path.len() > root.len()
-            && path.starts_with(root)
-            && path.as_bytes()[root.len()] == b'/')
-}
-
-fn center(rect: [f32; 4]) -> (f32, f32) {
-    (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5)
-}
-
-/// Whether the spans `[a, a + a_len]` and `[b, b + b_len]` share more than a point.
-fn spans_overlap(a: f32, a_len: f32, b: f32, b_len: f32) -> bool {
-    a < b + b_len && b < a + a_len
-}
-
-/// Centre-to-centre travel, except that a candidate sharing the origin's span across the
-/// direction of travel counts as straight ahead (no sideways drift). Without that, a wide row's
-/// centre sits far from a small control above it, so Down from the header Back button would skip
-/// the first full-width settings row for the second (its centre is closer to the 60° cone), and
-/// Up from a row would prefer the header over a control right above it.
-fn direction_delta(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> Option<(f32, f32)> {
-    let (cx, cy) = center(current);
-    let (nx, ny) = center(cand);
-    let mut dx = nx - cx;
-    let mut dy = ny - cy;
-    match dir {
-        NavDirection::Up | NavDirection::Down
-            if spans_overlap(current[0], current[2], cand[0], cand[2]) =>
-        {
-            dx = 0.0;
-        }
-        NavDirection::Left | NavDirection::Right
-            if spans_overlap(current[1], current[3], cand[1], cand[3]) =>
-        {
-            dy = 0.0;
-        }
-        _ => {}
-    }
-    let min_h = current[2].min(cand[2]) * 0.25;
-    let min_v = current[3].min(cand[3]) * 0.25;
-    let ahead = match dir {
-        NavDirection::Left => dx < -min_h,
-        NavDirection::Right => dx > min_h,
-        NavDirection::Up => dy < -min_v,
-        NavDirection::Down => dy > min_v,
-    };
-    ahead.then_some((dx, dy))
-}
-
-fn within_angle(dir: NavDirection, dx: f32, dy: f32, max_angle: f32) -> bool {
-    let (ux, uy) = match dir {
-        NavDirection::Left => (-1.0, 0.0),
-        NavDirection::Right => (1.0, 0.0),
-        NavDirection::Up => (0.0, -1.0),
-        NavDirection::Down => (0.0, 1.0),
-    };
-    let len = dx.hypot(dy);
-    if len <= f32::EPSILON {
-        return false;
-    }
-    let cosine = ((dx * ux + dy * uy) / len).clamp(-1.0, 1.0);
-    cosine.acos() <= max_angle
-}
-
-fn direction_score(
-    dir: NavDirection,
-    current: [f32; 4],
-    cand: [f32; 4],
-    max_angle: f32,
-) -> Option<f32> {
-    let (dx, dy) = direction_delta(dir, current, cand)?;
-    if !within_angle(dir, dx, dy, max_angle) {
-        return None;
-    }
-    Some(match dir {
-        NavDirection::Left | NavDirection::Right => dx.abs() + dy.abs() * 2.0,
-        NavDirection::Up | NavDirection::Down => dy.abs() + dx.abs() * 2.0,
-    })
-}
-
-/// The live candidate whose centre is nearest the centre of `rect` (where a control that is gone
-/// used to be).
-fn nearest_to(items: &[FocusItem], rect: [f32; 4], allow_inert: bool) -> Option<String> {
-    let (x, y) = center(rect);
-    items
-        .iter()
-        .filter(|item| !item.inert || allow_inert)
-        .map(|item| {
-            let (cx, cy) = center(item.rect);
-            ((cx - x).hypot(cy - y), item)
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, item)| item.key.clone())
-}
-
-/// Best candidate key in `dir` from `origin`, or `None` at an edge.
-///
-/// The origin's own [`Area`] is searched first, so a header control's neighbour in the header row
-/// wins over a nearer card below it. Only an area with nothing in the 60° cone hands the move to
-/// the next area that way, searched with the 85° cone. When that finds nothing too (there is no
-/// area below the body, nor beside a dialog), the 85° cone searches the origin's own area last, so
-/// Down from the end of a full row still reaches a short row below.
-fn nearest<'a>(
-    items: &'a [FocusItem],
-    origin: &str,
-    dir: NavDirection,
-    allow_inert: bool,
-) -> Option<&'a str> {
-    let from = items.iter().find(|i| i.key == origin)?;
-    let origin_rect = from.rect;
-    let pick = |area: Area, max_angle: f32| {
-        let mut best: Option<(f32, f32, &str)> = None;
-        for item in items {
-            if item.key == origin || item.area != area || (item.inert && !allow_inert) {
-                continue;
-            }
-            let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {
-                continue;
-            };
-            let drift = center_drift(dir, origin_rect, item.rect);
-            if best.is_none_or(|(b, b_drift, _)| better(score, drift, b, b_drift)) {
-                best = Some((score, drift, item.key.as_str()));
-            }
-        }
-        best
-    };
-    pick(from.area, MAX_NAVIGATION_ANGLE)
-        .or_else(|| {
-            let next = from.area.next(dir)?;
-            pick(next, MAX_REGION_FALLBACK_ANGLE)
-        })
-        .or_else(|| pick(from.area, MAX_REGION_FALLBACK_ANGLE))
-        .map(|(_, _, key)| key)
-}
-
-/// Half a point: scores and drifts closer than this are the same distance on screen.
-const TIE: f32 = 0.5;
-
-/// Whether a candidate at (`score`, `drift`) beats the best so far, visited in tree order: lower
-/// score, then less drift, then the later control wins.
-///
-/// Two controls that both count as straight ahead ([`direction_delta`]) score the same and the
-/// better-centred one wins: Up from a keypad's Cancel reaches the key above it. A control centred
-/// over a pair is a true tie, so the later footer button wins and Down from the last digit
-/// continues to the dialog's action.
-fn better(score: f32, drift: f32, best: f32, best_drift: f32) -> bool {
-    if (score - best).abs() > TIE {
-        score < best
-    } else if (drift - best_drift).abs() > TIE {
-        drift < best_drift
-    } else {
-        true
-    }
-}
-
-/// How far `cand`'s centre sits off `current`'s, across the direction of travel.
-fn center_drift(dir: NavDirection, current: [f32; 4], cand: [f32; 4]) -> f32 {
-    let (cx, cy) = center(current);
-    let (nx, ny) = center(cand);
-    match dir {
-        NavDirection::Up | NavDirection::Down => (nx - cx).abs(),
-        NavDirection::Left | NavDirection::Right => (ny - cy).abs(),
-    }
 }
 
 #[cfg(test)]
