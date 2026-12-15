@@ -3,12 +3,12 @@
 [tasks.dev]
 description = "Start seeded Wolf and run Wolf UI against it"
 depends = ["wolf-up"]
-env = { WOLF_SOCKET_PATH = "/tmp/sockets/wolf.sock", WOLF_UI_SETTINGS_ENABLED = "true", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
+env = { WOLF_SOCKET_PATH = "/tmp/sockets/wolf.sock", WOLF_UI_SETTINGS = "device,sounds,update", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
 run = "cargo run --locked"
 
 [tasks.serve]
 description = "Run Wolf UI against caller-provided Wolf transport settings"
-env = { WOLF_UI_SETTINGS_ENABLED = "true", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
+env = { WOLF_UI_SETTINGS = "device,sounds,update", WOLF_UI_AUTOUPDATE = "false", RUST_LOG = "wolf_ui=debug,wolf_api=debug" }
 run = "cargo run --locked"
 
 [tasks.scene]
