@@ -101,10 +101,6 @@ impl DirectionRepeat {
         let next_repeat = self.next_repeat?;
         Some(next_repeat.saturating_duration_since(now))
     }
-
-    pub(crate) fn is_repeating(&self) -> bool {
-        self.direction.is_some()
-    }
 }
 
 #[cfg(test)]
@@ -179,7 +175,6 @@ mod tests {
 
         assert_eq!(repeat.update_at(t0, Some(Action::Down)), Some(Action::Down));
         assert_eq!(repeat.update_at(t0, None), None);
-        assert!(!repeat.is_repeating());
         assert_eq!(
             repeat.wait_duration_at(t0),
             None,

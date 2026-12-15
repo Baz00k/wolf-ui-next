@@ -63,7 +63,7 @@ pub fn key_released(key: Key<'_>) -> Option<Action> {
 /// The product keymap. Backspace is deliberately left to text editing; Tab is left to the
 /// framework's focus traversal.
 #[must_use]
-pub fn map_key(key: Key<'_>) -> Option<Action> {
+fn map_key(key: Key<'_>) -> Option<Action> {
     match key {
         Key::Enter => Some(Action::Confirm),
         Key::Text(" ") => Some(Action::Confirm),

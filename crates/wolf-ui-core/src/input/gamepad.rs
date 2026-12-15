@@ -42,7 +42,7 @@ pub fn run(mut emit: impl FnMut(GamepadEvent)) {
     };
 
     loop {
-        let timeout = reader.wait_duration();
+        let timeout = reader.pads.wait_duration();
         let Some(event) = reader.pump(timeout) else {
             continue;
         };
@@ -75,12 +75,6 @@ impl Reader {
                 None
             }
         }
-    }
-
-    /// `None` blocks until the next event; `Some` wakes for the earliest held direction's repeat
-    /// deadline across every pad.
-    fn wait_duration(&self) -> Option<Duration> {
-        self.pads.wait_duration()
     }
 
     /// Block for one event (or the earliest repeat deadline), then return at most one action.
@@ -228,7 +222,7 @@ impl<K: Copy + PartialEq> Pads<K> {
     fn wait_duration_at(&self, now: Instant) -> Option<Duration> {
         self.pads
             .iter()
-            .filter_map(|(_, pad)| pad.wait_duration_at(now))
+            .filter_map(|(_, pad)| pad.repeat.wait_duration_at(now))
             .min()
     }
 
@@ -241,7 +235,7 @@ impl<K: Copy + PartialEq> Pads<K> {
         let mut earliest: Option<(Duration, usize)> = None;
 
         for (index, (_, pad)) in self.pads.iter().enumerate() {
-            let Some(wait) = pad.wait_duration_at(now) else {
+            let Some(wait) = pad.repeat.wait_duration_at(now) else {
                 continue;
             };
             if earliest.is_none_or(|(best, _)| wait < best) {
@@ -298,7 +292,7 @@ impl PadState {
             // gilrs follows every `ButtonPressed` / `ButtonReleased` with a `ButtonChanged` for
             // the same edge (digital buttons and D-pad hats push both), and also reports analog
             // buttons through `ButtonPressed` / `ButtonReleased` with its own 0.75 / 0.65
-            // hysteresis. The edges above are the whole truth; acting here too counted every
+            // hysteresis. The edges above are the whole truth; acting here too would count every
             // press twice.
             PadEvent::Changed(..) => None,
             PadEvent::Axis(axis, value) => {
@@ -313,13 +307,6 @@ impl PadState {
     fn direction_changed(&mut self) -> Option<Action> {
         self.repeat
             .update(self.dpad.direction().or_else(|| self.stick.direction()))
-    }
-
-    fn wait_duration_at(&self, now: Instant) -> Option<Duration> {
-        if !self.repeat.is_repeating() {
-            return None;
-        }
-        self.repeat.wait_duration_at(now)
     }
 }
 
