@@ -35,6 +35,8 @@ run = "bash dev/scripts/wolf-reset.sh"
 description = "Run the formatting, lint, test and doc checks (CI runs this task)"
 run = [
   "cargo fmt --all -- --check",
+  # The core is the framework-independent half of the app: it must never pull in Rune.
+  "! cargo tree --package wolf-ui-core --locked --edges normal,build,dev --prefix none | grep -E '^rune|anomalyco/rune'",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
   "cargo clippy --package wolf-ui --all-targets --locked --features dev-scenes -- -D warnings",
   "cargo test --workspace --locked",
