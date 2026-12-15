@@ -75,25 +75,6 @@ pub const SCENES: &[Scene] = &[
         open_end_session(s, false);
         s.domain.stopping_session = true;
     }),
-    // Alice's library. Replay `ArrowUp` (keyboard focus on the header Back button) or a pointer
-    // move onto `shell/back` over this scene to compare the focused look with the hovered one.
-    ("interaction-header", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-        };
-    }),
-    ("fixtures-dump", super::fixtures_dump::scene),
-    ("fixtures-profiles", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::Profiles;
-    }),
-    ("fixtures-apps", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-        };
-    }),
     ("images", super::images::scene),
     ("profiles", profiles::profiles),
     ("profiles-loading", profiles::loading),

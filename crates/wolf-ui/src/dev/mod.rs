@@ -3,7 +3,6 @@
 //! `--features dev-scenes` (`mise run scene`); the release image never contains it.
 
 pub mod fixtures;
-mod fixtures_dump;
 pub mod focus_grid;
 mod images;
 mod primitives;
@@ -19,8 +18,6 @@ pub use scenes::SCENES;
 /// frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DevScreen {
-    /// Text dump of the fixture domain data (`fixtures-dump`).
-    FixturesDump,
     /// Icon and cover loading proof (`images`).
     Images,
     /// Spatial-focus proof grid (`focus-grid*`).
@@ -50,7 +47,6 @@ fn show(s: &mut State, screen: DevScreen) {
 /// The showcase in place of the app frame (`screens::view`), with the open dialog above it.
 pub fn framed(screen: DevScreen, s: &State, cx: &mut Cx<State>) -> El {
     let body = match screen {
-        DevScreen::FixturesDump => fixtures_dump::view(s, cx),
         DevScreen::Images => images::view(s),
         DevScreen::FocusGrid => focus_grid::view(s),
         DevScreen::Primitives => primitives::view(s, cx),
