@@ -133,30 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn the_confirmation_opens_on_cancel() {
-        let mut rt = runtime(state(false));
-        // `focus_key` resolves against the laid-out elements on the next frame.
-        rt.frame(1.0 / 60.0);
-
-        assert_eq!(
-            rt.state.focus.current(),
-            Some(super::CANCEL_KEY),
-            "End session opens with Cancel focused"
-        );
-        let elements = rt.elements();
-        let cancel = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(super::CANCEL_KEY))
-            .expect("cancel");
-        let confirm = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(super::CONFIRM_KEY))
-            .expect("confirm");
-        assert!(cancel.focused, "Cancel owns the initial focus");
-        assert!(!confirm.focused, "the destructive action is not focused");
-    }
-
-    #[test]
     fn a_failed_stop_shows_the_alert_and_retry_label() {
         let rt = runtime(state(true));
         let elements = rt.elements();

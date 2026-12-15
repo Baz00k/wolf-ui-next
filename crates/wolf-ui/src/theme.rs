@@ -211,38 +211,26 @@ pub mod type_ {
 
     /// Badges, compact labels, dialog descriptions.
     pub const SM: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
-    /// Body copy.
     pub const BODY: TextStyle = TextStyle::new(16.0, 400.0).lh(24.0);
     /// Status alert and dialog body.
     pub const BODY_RELAXED: TextStyle = TextStyle::new(16.0, 400.0).lh(28.0);
     /// Dialog body copy.
     pub const LG_RELAXED: TextStyle = TextStyle::new(18.0, 400.0).lh(32.0);
 
-    /// Button label.
     pub const BUTTON: TextStyle = TextStyle::new(16.0, 500.0).lh(16.0);
-    /// Large button label.
     pub const BUTTON_LG: TextStyle = TextStyle::new(18.0, 500.0).lh(18.0);
-    /// Extra-large button label.
     pub const BUTTON_XL: TextStyle = TextStyle::new(20.0, 600.0).lh(20.0);
     /// Uppercase badge.
     pub const BADGE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
-    /// Dialog title.
     pub const DIALOG_TITLE: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);
     /// Dialog description or section label.
     pub const LABEL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).tracking(0.7);
-    /// Status alert heading.
     pub const STATUS_TITLE: TextStyle = DIALOG_TITLE;
-    /// Status alert body.
     pub const STATUS_BODY: TextStyle = BODY_RELAXED;
-    /// Numpad digit.
     pub const NUMPAD: TextStyle = TextStyle::new(24.0, 700.0).lh(24.0);
-    /// Toast text.
     pub const TOAST: TextStyle = TextStyle::new(14.0, 600.0).lh(24.0);
-    /// Small toast description.
     pub const TOAST_DESC: TextStyle = SM;
-    /// Persona card name.
     pub const PERSONA_NAME: TextStyle = TextStyle::new(36.0, 700.0).lh(40.0).tracking(-0.9);
-    /// App card title.
     pub const APP_CARD_TITLE: TextStyle = TextStyle::new(24.0, 700.0).lh(30.0).tracking(-0.6);
     /// App card label on wide canvases.
     pub const APP_CARD_LABEL_SM: TextStyle = TextStyle::new(30.0, 700.0).lh(36.0).tracking(-0.75);

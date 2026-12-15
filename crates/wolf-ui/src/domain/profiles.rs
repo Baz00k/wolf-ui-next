@@ -12,7 +12,7 @@ pub const PROFILES_LOAD_ERROR: &str =
 
 /// Shown when Wolf answers the profile list with `success: false`. That is a failure, not an
 /// empty list: the screen shows this and offers Retry.
-pub const PROFILES_UNSUCCESSFUL: &str =
+const PROFILES_UNSUCCESSFUL: &str =
     "Wolf returned an unsuccessful profiles response. Try again once the service is ready.";
 
 /// The profile list Wolf answered successfully.

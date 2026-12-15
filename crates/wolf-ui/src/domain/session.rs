@@ -3,12 +3,12 @@
 use super::Outcome;
 use crate::state::State;
 
-pub const WOLF_SESSION_ID_ENV: &str = "WOLF_SESSION_ID";
+const WOLF_SESSION_ID_ENV: &str = "WOLF_SESSION_ID";
 
 pub const STOP_SESSION_ERROR: &str = "The session could not be ended. Try again.";
 
 /// Reads the session id through an injectable env getter so it is testable.
-pub fn session_id_from_env(get_env: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
+fn session_id_from_env(get_env: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
     get_env(WOLF_SESSION_ID_ENV)
         .filter(|session_id| !session_id.trim().is_empty())
         .ok_or_else(|| format!("{WOLF_SESSION_ID_ENV} is not set."))

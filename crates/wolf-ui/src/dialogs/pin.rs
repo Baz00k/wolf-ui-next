@@ -18,7 +18,7 @@ use crate::ui::{Button, ButtonSize, numpad};
 
 /// Longest PIN the keypad accepts (profiles and co-op lobbies; pairing uses four digits).
 pub const MAX_PIN_DIGITS: usize = 8;
-pub const PREFIX: &str = "dialog-pin";
+const PREFIX: &str = "dialog-pin";
 
 const COUNT: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
 const HINT: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
@@ -35,7 +35,7 @@ fn editable(s: &mut State) -> Option<&mut Vec<i64>> {
     s.dialogs.open.as_mut().and_then(Dialog::pin_mut)
 }
 
-pub(super) fn push_digit(s: &mut State, digit: i64) {
+fn push_digit(s: &mut State, digit: i64) {
     // Moonlight's pairing PIN is always four digits.
     let max = match s.dialogs.open {
         Some(Dialog::PairDevice { .. }) => crate::domain::pairing::PIN_DIGITS,

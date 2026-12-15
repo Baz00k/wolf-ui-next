@@ -294,9 +294,8 @@ fn filter_button(s: &State, item: AppFilter) -> El {
                     .and_then(|data| cards_for(s, &profile, data).first().map(card_key));
                 if let Some(first) = first {
                     // Not `focus_key`: a sort is not a focus move through the old list. Its
-                    // snapshot describes the previous order, and revealing from it scrolls the
-                    // grid to where the new first card used to sit (the jump to the bottom).
-                    // Focus the card, then rebuild the snapshot from the new order.
+                    // snapshot still describes the old order, so revealing from it scrolls to
+                    // the wrong row. Focus the card, then rebuild the snapshot from the new order.
                     crate::focus::request_after_reorder(s, tx, first);
                 }
             }

@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
-pub const CACHE_DIR_ENV: &str = "WOLF_UI_CACHE_DIR";
-pub const IMAGE_CACHE_ENV: &str = "WOLF_UI_IMAGE_CACHE";
+const CACHE_DIR_ENV: &str = "WOLF_UI_CACHE_DIR";
+const IMAGE_CACHE_ENV: &str = "WOLF_UI_IMAGE_CACHE";
 /// Size cap for the whole image directory. A typical cover is 10 KB–2.5 MB.
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 

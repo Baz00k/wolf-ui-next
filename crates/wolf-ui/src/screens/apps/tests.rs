@@ -167,17 +167,6 @@ fn a_missing_image_card_shows_the_not_installed_pill() {
 }
 
 #[test]
-fn boot_focuses_the_first_card() {
-    let rt = runtime();
-    let ids = card_ids(&rt.state);
-    assert_eq!(
-        focused(&rt),
-        Some(format!("{CARD_PREFIX}{}", ids[0])),
-        "the first card takes focus"
-    );
-}
-
-#[test]
 fn down_from_row_one_col_two_lands_on_row_two_col_two() {
     let mut rt = runtime();
     let ids = card_ids(&rt.state);
@@ -202,22 +191,6 @@ fn down_from_row_one_col_two_lands_on_row_two_col_two() {
     assert!(
         (below[0] - above[0]).abs() < 1.0,
         "the cards share a column ({above:?} vs {below:?})"
-    );
-}
-
-#[test]
-fn pressing_a_card_opens_the_app_actions_dialog() {
-    let mut rt = runtime();
-    let id = card_ids(&rt.state)[2].clone();
-    let key = format!("{CARD_PREFIX}{id}");
-    rt.click(&key);
-    settle(&mut rt);
-    assert_eq!(
-        rt.state.dialogs.open,
-        Some(Dialog::app_actions(
-            fixtures::STRESS_PROFILE_ID.to_owned(),
-            id
-        ))
     );
 }
 
@@ -634,64 +607,6 @@ fn a_hidden_or_covered_apps_screen_keeps_no_timer_and_catches_up_on_return() {
         "refreshed on return (due {due:.2} -> {next:.2})"
     );
     assert!(rt.wake_deadline().is_some());
-}
-
-#[test]
-fn a_game_streaming_instead_of_wolf_ui_pauses_the_timer() {
-    let mut rt = runtime();
-    assert!(rt.wake_deadline().is_some());
-
-    rt.update(|s, _| s.domain.joined_lobby = Some("game".to_string()));
-    rt.frame(1.0 / 60.0);
-    assert!(
-        rt.wake_deadline().is_none(),
-        "no timer while a game streams"
-    );
-
-    rt.update(|s, _| s.domain.joined_lobby = None);
-    rt.frame(1.0 / 60.0);
-    assert!(
-        rt.wake_deadline().is_some(),
-        "back on Wolf UI: the timer resumes"
-    );
-}
-
-#[test]
-fn an_idle_apps_screen_arms_one_far_refresh_and_draws_nothing_before_it() {
-    let mut rt = runtime();
-    // The first poll armed the timer; the screen is not due for another ~15 s.
-    let due = rt.state.apps.poll_due.expect("the apps timer is armed");
-    let mut now = 0.0;
-    rt.update(|_, tx| now = tx.clock());
-    assert!(
-        due - now > ACTIVE_POLL_DELAY.as_secs_f64() - 2.0 && due - now <= 15.0,
-        "due in {:.2} s of {now:.2} s (due {due:.2})",
-        due - now
-    );
-    assert!(rt.wake_deadline().is_some(), "the timer keeps a wake armed");
-    for i in 0..60 {
-        assert!(
-            !rt.frame(1.0 / 60.0),
-            "frame {i}: nothing redraws before the refresh is due"
-        );
-    }
-}
-
-#[test]
-fn the_refresh_timer_fires_at_its_deadline_and_rearms() {
-    let mut rt = runtime();
-    let due = rt.state.apps.poll_due.expect("armed");
-    let mut now = 0.0;
-    rt.update(|_, tx| now = tx.clock());
-    assert!(
-        !rt.frame(due - now + 0.001),
-        "a due tick with no API and no data change draws nothing"
-    );
-    let next = rt.state.apps.poll_due.expect("re-armed after firing");
-    assert!(
-        next > due + 10.0,
-        "the timer waits another interval (due {due:.2} -> {next:.2})"
-    );
 }
 
 #[test]

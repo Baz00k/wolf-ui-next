@@ -18,12 +18,12 @@ use super::icon::{Icon, icon};
 /// The PIN keypad dialog width.
 pub const WIDTH_MD: f32 = 448.0;
 /// Action menus and confirmations.
-pub const WIDTH_LG: f32 = 512.0;
+const WIDTH_LG: f32 = 512.0;
 /// The End session confirmation.
 pub const WIDTH_XL: f32 = 576.0;
 
 /// Body padding `[x, y]`.
-pub const BODY_PAD: [f32; 2] = [space::S4, space::S4];
+const BODY_PAD: [f32; 2] = [space::S4, space::S4];
 /// The roomier body padding of a question or confirmation.
 pub const BODY_PAD_WIDE: [f32; 2] = [space::S8, space::S6];
 

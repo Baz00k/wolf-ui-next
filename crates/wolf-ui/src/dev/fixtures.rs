@@ -33,7 +33,7 @@ pub const EMPTY_PROFILE_ID: &str = "empty";
 /// Profile mixing Docker and process runners.
 pub const ALICE_PROFILE_ID: &str = "alice";
 
-pub const STEAM_IMAGE: &str = "ghcr.io/games-on-whales/steam:edge";
+const STEAM_IMAGE: &str = "ghcr.io/games-on-whales/steam:edge";
 pub const MISSING_IMAGE: &str = "example.invalid/wolf-ui/missing:latest";
 pub const WOLF_UI_IMAGE: &str = "wolf-ui-next:dev";
 
@@ -43,7 +43,7 @@ pub fn profiles() -> ProfileListResponse {
 }
 
 /// One profile's apps, straight from the captured profile list.
-pub fn apps_for(profile_id: &str) -> AppListResponse {
+fn apps_for(profile_id: &str) -> AppListResponse {
     let profiles = profiles();
     let success = profiles.success;
     let apps = profiles

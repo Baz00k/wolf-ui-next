@@ -81,13 +81,13 @@ pub struct AudioState {
 }
 
 /// Cheap, clone-free handle to the audio thread. Sending a `Sound` is just an `mpsc` send.
-pub struct AudioService {
+struct AudioService {
     tx: mpsc::Sender<Sound>,
 }
 
 impl AudioService {
     /// Spawns the audio thread (decode + lazy device). Returns immediately.
-    pub fn spawn() -> Self {
+    fn spawn() -> Self {
         let (tx, rx) = mpsc::channel::<Sound>();
         if let Err(err) = thread::Builder::new()
             .name("wolf-ui-audio".into())
@@ -100,7 +100,7 @@ impl AudioService {
     }
 
     /// Fire-and-forget. Never blocks the caller.
-    pub fn play(&self, sound: Sound) {
+    fn play(&self, sound: Sound) {
         let _ = self.tx.send(sound);
     }
 }

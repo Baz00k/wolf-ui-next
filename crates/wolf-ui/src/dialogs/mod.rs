@@ -301,7 +301,7 @@ pub fn close(s: &mut State, tx: &mut Tx) -> bool {
 /// Unmount the dialog. Focus returns to the opener through Rune's modal layer; the remembered
 /// key is mirrored here so the rest of the app sees it immediately, and focus moves to a live
 /// control if the opener went with the dialog's data ([`crate::focus::returned_to`]).
-pub(crate) fn close_state(s: &mut State, tx: &mut Tx) -> bool {
+fn close_state(s: &mut State, tx: &mut Tx) -> bool {
     if s.dialogs.open.take().is_none() {
         return false;
     }

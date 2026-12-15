@@ -23,7 +23,7 @@ use crate::theme::{border, motion, palette, radius, space, type_};
 
 /// The default auto-hide lifetime (5 s). Both info and error toasts use it; pass `None` to
 /// [`Toasts::push_with`] for a persistent toast.
-pub const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
+const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -156,7 +156,7 @@ impl Toasts {
 ///
 /// The oldest toast sits closest to the bottom edge and newer ones stack above it: a plain column
 /// iterated newest-first draws the newest at the top, which is the same arrangement.
-pub fn view_bottom(s: &State) -> El {
+fn view_bottom(s: &State) -> El {
     let messages = s.toasts.messages();
     let c = palette();
     let mut stack = col()

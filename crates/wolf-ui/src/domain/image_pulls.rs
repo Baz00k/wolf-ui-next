@@ -110,7 +110,7 @@ impl ImagePullsState {
     }
 
     #[cfg(test)]
-    pub fn is_active(&self) -> bool {
+    fn is_active(&self) -> bool {
         self.active().next().is_some()
     }
 

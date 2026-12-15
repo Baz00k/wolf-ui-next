@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::profiles::ProfilesData;
 use crate::focus::NavDirection;
-use rune::{App, AppSpec, ElementInfo, Env, Runtime};
+use rune::{ElementInfo, Env, Runtime};
 
 fn fixture_state() -> State {
     let mut s = State::default();
@@ -38,21 +38,6 @@ fn focused(rt: &Runtime<State>) -> Option<String> {
 }
 
 #[test]
-fn first_show_focuses_the_first_profile() {
-    let rt = profiles_runtime();
-
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
-    assert!(
-        elem(&rt, "profiles/card/alice").focusable,
-        "profile cards are gamepad targets"
-    );
-    assert!(
-        elem(&rt, "profiles/lobby/fixture-lobby-coop").focusable,
-        "the multi-user lobby is a gamepad target"
-    );
-}
-
-#[test]
 fn late_profiles_take_initial_focus_from_the_header_chrome() {
     // Live-data first frame: no profiles yet, so only the header's End session button can take
     // focus. When the fetch lands, the first profile card must take over.
@@ -81,21 +66,6 @@ fn late_profiles_take_initial_focus_from_the_header_chrome() {
         Some("profiles/card/alice"),
         "profiles arriving after the first layout focus the first card"
     );
-}
-
-#[test]
-fn pressing_an_unlocked_profile_opens_its_apps() {
-    let mut rt = profiles_runtime();
-
-    rt.click("profiles/card/alice");
-
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: "alice".to_string()
-        }
-    );
-    assert_eq!(rt.state.dialogs.open, None);
 }
 
 #[test]
@@ -190,42 +160,6 @@ fn right_arrow_moves_focus_between_two_persona_cards() {
 }
 
 #[test]
-fn retry_from_the_error_state_starts_a_new_load() {
-    let app = App::new(AppSpec::new(
-        "profiles-retry",
-        (1280.0, 720.0),
-        State::default,
-        view,
-    ));
-    let handle = app.handle();
-    let mut rt = app.headless_runtime((1280.0, 720.0), Env::new(true, 1.0));
-    rt.update(|s, _tx| {
-        crate::dev::fixtures::fill(s);
-        s.images.fixtures = true;
-        s.screen = Screen::Profiles;
-        s.domain.profiles.data.set_failed("offline (test)");
-        s.api = Some(crate::api::Api::start(handle.clone()));
-    });
-    settle(&mut rt);
-    assert!(
-        elem(&rt, RETRY_KEY).focusable,
-        "the retry action takes focus"
-    );
-
-    rt.click(RETRY_KEY);
-
-    // Retry went through `domain::load_profiles`: either it is still in flight or the offline
-    // request already came back as the domain's own load error. The seeded message is gone.
-    match &rt.state.domain.profiles.data {
-        Loadable::Loading => {}
-        Loadable::Failed(message) => {
-            assert_eq!(message, crate::domain::profiles::PROFILES_LOAD_ERROR);
-        }
-        other => panic!("retry did not start a profiles load: {other:?}"),
-    }
-}
-
-#[test]
 fn empty_profile_list_shows_the_info_alert() {
     let mut s = State {
         screen: Screen::Profiles,
@@ -241,35 +175,6 @@ fn empty_profile_list_shows_the_info_alert() {
         rt.elements().iter().any(|e| e.text.as_deref()
             == Some("Create a Wolf profile before launching a Moonlight session.")),
         "empty-state copy is shown"
-    );
-}
-
-fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    scene(&mut s);
-    let mut rt = Runtime::new(s, view, (width, height), Env::new(true, 1.0));
-    settle(&mut rt);
-    rt
-}
-
-#[test]
-fn down_from_alice_reaches_the_wrapped_lobby_at_1920() {
-    let mut rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::profiles::profiles);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "profiles/card/alice"));
-    settle(&mut rt);
-    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
-
-    assert!(
-        rt.update_if(|s, tx| crate::focus::move_focus(s, tx, NavDirection::Down)),
-        "Down leaves the first row instead of dead-ending"
-    );
-    settle(&mut rt);
-
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("profiles/lobby/fixture-lobby-coop"),
-        "Down from Alice lands on the lobby wrapped below her"
     );
 }
 

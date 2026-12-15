@@ -16,7 +16,7 @@ use super::{RowState, action_row};
 use crate::ui::interactive::Confirm;
 
 /// Focus key of one choice row.
-pub fn choice_key(choice: DeviceChoice) -> String {
+fn choice_key(choice: DeviceChoice) -> String {
     format!("dialog/device/{}/{}", choice.setting().id(), choice.id())
 }
 

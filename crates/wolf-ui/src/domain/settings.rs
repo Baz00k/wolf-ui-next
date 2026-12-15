@@ -8,9 +8,9 @@ use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
 
-pub const AUTO_UPDATE_ENV: &str = "WOLF_UI_AUTOUPDATE";
+const AUTO_UPDATE_ENV: &str = "WOLF_UI_AUTOUPDATE";
 /// How update toasts name the Wolf UI image.
-pub const WOLF_UI_IMAGE_TITLE: &str = "Wolf UI image";
+const WOLF_UI_IMAGE_TITLE: &str = "Wolf UI image";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WolfUiImageState {

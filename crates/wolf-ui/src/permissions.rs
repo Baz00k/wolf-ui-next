@@ -10,9 +10,9 @@
 //! only from its token and actions take the token as an argument, so a forgotten check cannot
 //! show or run something the admin did not allow.
 
-/// The capability list.
+/// Env var naming the allowed capabilities.
 pub const SETTINGS_ENV: &str = "WOLF_UI_SETTINGS";
-/// The older single on/off flag, still honoured.
+/// Legacy single on/off flag, still honoured.
 pub const LEGACY_SETTINGS_ENABLED_ENV: &str = "WOLF_UI_SETTINGS_ENABLED";
 
 /// Changing this device's Wolf client settings is allowed.

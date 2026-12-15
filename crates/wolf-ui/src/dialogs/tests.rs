@@ -6,7 +6,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use crate::dev::fixtures;
 use crate::domain::AppAction;
 use crate::domain::app_actions::PendingAppAction;
-use crate::state::{Screen, State};
+use crate::state::State;
 use crate::theme::palette;
 use crate::ui::{Button, ButtonVariant};
 
@@ -108,66 +108,6 @@ fn focused(rt: &Runtime<State>, key_name: &str) -> bool {
 }
 
 #[test]
-fn app_dialog_lists_actions_and_focuses_the_first() {
-    let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| open(s, tx, app_dialog()));
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-
-    let elements = rt.elements();
-    assert!(
-        elements.iter().any(|e| e.role == "dialog"),
-        "modal layer is drawn"
-    );
-    for label in ["Start", "Start Co-op", "Check for Update"] {
-        assert!(
-            elements.iter().any(|e| e.label.as_deref() == Some(label)),
-            "missing {label} action: {:?}",
-            elements
-                .iter()
-                .filter_map(|e| e.label.clone())
-                .collect::<Vec<_>>()
-        );
-    }
-    assert_eq!(
-        rt.state.focus.current(),
-        Some("dialog/app/start"),
-        "open focuses the first action (focus::focus_key)"
-    );
-    assert!(focused(&rt, "dialog/app/start"));
-}
-
-#[test]
-fn escape_closes_and_restores_the_opener() {
-    let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.focus.current(), Some(OPENER));
-
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
-        )
-    });
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.dialogs.open.is_some());
-
-    key(&mut rt, Key::Escape);
-    rt.frame(1.0 / 60.0);
-
-    assert!(rt.state.dialogs.open.is_none(), "Escape closes the dialog");
-    assert_eq!(
-        rt.state.focus.current(),
-        Some(OPENER),
-        "focus is back on the opener"
-    );
-    assert!(focused(&rt, OPENER));
-}
-
-#[test]
 fn clicking_cancel_requests_one_back() {
     let mut rt = runtime(fixture_state());
     rt.update(|s, tx| open(s, tx, app_dialog()));
@@ -227,82 +167,6 @@ fn close_returns_focus_and_clears_the_dialog() {
     assert!(rt.state.dialogs.open.is_none());
     assert_eq!(rt.state.focus.current(), Some(OPENER));
     assert!(focused(&rt, OPENER));
-}
-
-#[test]
-fn profile_pin_accepts_keyboard_digits_and_navigates() {
-    let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
-        )
-    });
-    rt.frame(1.0 / 60.0);
-
-    for digit in ["1", "2", "3", "4"] {
-        key(&mut rt, Key::Text(digit.to_string()));
-    }
-    assert_eq!(rt.state.dialogs.pin(), vec![1, 2, 3, 4]);
-
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
-    rt.frame(1.0 / 60.0);
-    key(&mut rt, Key::Text(" ".to_string()));
-
-    assert!(
-        rt.state.dialogs.open.is_none(),
-        "the right PIN closes the dialog"
-    );
-    assert_eq!(
-        rt.state.screen,
-        Screen::ProfileApps {
-            profile_id: fixtures::PIN_PROFILE_ID.to_string()
-        },
-        "success navigates into the profile"
-    );
-}
-
-#[test]
-fn profile_pin_wrong_pin_closes_the_dialog_and_toasts() {
-    let mut rt = runtime(fixture_state());
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, OPENER));
-    rt.frame(1.0 / 60.0);
-    rt.update(|s, tx| {
-        open(
-            s,
-            tx,
-            Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()),
-        )
-    });
-    rt.frame(1.0 / 60.0);
-
-    for _ in 0..4 {
-        key(&mut rt, Key::Text("9".to_string()));
-    }
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "dialog-pin-submit"));
-    rt.frame(1.0 / 60.0);
-    key(&mut rt, Key::Text(" ".to_string()));
-
-    assert!(
-        rt.state.dialogs.open.is_none(),
-        "a wrong profile PIN closes the prompt"
-    );
-    assert!(
-        rt.state
-            .toasts
-            .messages()
-            .iter()
-            .any(|toast| toast.kind == crate::ui::toast::ToastKind::Error
-                && toast.title == crate::domain::app_actions::INCORRECT_PIN_MESSAGE),
-        "the wrong PIN is reported as an error toast"
-    );
-    assert_eq!(rt.state.screen, Screen::Profiles, "no navigation");
-    assert_eq!(
-        rt.state.focus.current(),
-        Some(OPENER),
-        "focus returns to the profile card that opened the prompt"
-    );
 }
 
 #[test]

@@ -36,7 +36,6 @@ pub(super) fn view(s: &State, profile_id: &str, app_id: &str, step: &AppStep) ->
     }
 }
 
-/// The app's action list.
 fn action_list(s: &State, profile_id: &str, card: &AppCardData) -> El {
     let actions = app_actions(card);
     let pending = pending(s, profile_id, &card.id);

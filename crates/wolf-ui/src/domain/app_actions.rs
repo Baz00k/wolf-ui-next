@@ -189,7 +189,6 @@ fn finish_app_action(
     }
 }
 
-/// Joins an existing lobby.
 pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     if s.domain.pending_lobby_action.is_some() {
         return;
@@ -231,7 +230,7 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     );
 }
 
-/// Stops a lobby. On success the lobby disappears from state immediately.
+/// On success the lobby disappears from state immediately.
 pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     if s.domain.pending_lobby_action.is_some() {
         return;

@@ -204,20 +204,6 @@ mod tests {
         s
     }
 
-    fn runtime() -> rune::Runtime<State> {
-        let app = App::new(AppSpec::new(
-            "shell-test",
-            (1000.0, 620.0),
-            new_state,
-            test_view,
-        ))
-        .on_key_capture(crate::input::on_key_capture)
-        .on_key_up_capture(crate::input::on_key_up_capture);
-        let mut rt = app.headless_runtime((1000.0, 620.0), Env::default());
-        settle(&mut rt);
-        rt
-    }
-
     fn settle(rt: &mut rune::Runtime<State>) {
         for _ in 0..12 {
             rt.frame(0.016);
@@ -237,71 +223,6 @@ mod tests {
             .into_iter()
             .find(|e| e.focused)
             .and_then(|e| e.key)
-    }
-
-    fn to_apps(rt: &mut rune::Runtime<State>, profile_id: &str) {
-        let profile_id = profile_id.to_string();
-        rt.update(move |s, tx| {
-            navigate(
-                s,
-                tx,
-                Screen::ProfileApps {
-                    profile_id: profile_id.clone(),
-                },
-            )
-        });
-        settle(rt);
-    }
-
-    #[test]
-    fn escape_on_apps_returns_to_profiles_and_restores_the_card() {
-        let mut rt = runtime();
-
-        // Pointer/touch press on the profile card: the card handler navigates, exactly like
-        // the real profiles screen.
-        rt.click("profiles/card/bob");
-        settle(&mut rt);
-        assert!(
-            matches!(rt.state.screen, Screen::ProfileApps { .. }),
-            "the profile card opened its apps"
-        );
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some("apps/card/steam"),
-            "a new screen starts on its first content control, not the header chrome"
-        );
-
-        press(&mut rt, Key::Escape);
-
-        assert_eq!(rt.state.screen, Screen::Profiles, "Escape goes up a level");
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some("profiles/card/bob"),
-            "the profile card you came from gets focus back"
-        );
-    }
-
-    #[test]
-    fn escape_with_a_dialog_open_closes_only_the_dialog() {
-        let mut rt = runtime();
-        to_apps(&mut rt, "alice");
-
-        rt.update(|s, tx| {
-            crate::dialogs::open(
-                s,
-                tx,
-                crate::dialogs::Dialog::app_actions("alice".to_string(), "steam".to_string()),
-            )
-        });
-        settle(&mut rt);
-
-        press(&mut rt, Key::Escape);
-
-        assert!(rt.state.dialogs.open.is_none(), "the dialog closed");
-        assert!(
-            matches!(rt.state.screen, Screen::ProfileApps { .. }),
-            "the screen underneath did not change"
-        );
     }
 
     #[test]

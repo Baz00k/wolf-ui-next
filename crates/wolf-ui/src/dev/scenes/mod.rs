@@ -1,5 +1,5 @@
-//! Headless scenes: `mise run scene -- --snap out.png --scene <name>`.
-//! Each scene fills `State` with fixture data (no network). Add one row per screen/state you build.
+//! Headless scenes: `mise run scene -- --snap out.png --scene <name>`. Each scene fills `State`
+//! with fixture data (no network).
 
 pub mod apps;
 mod dialogs;

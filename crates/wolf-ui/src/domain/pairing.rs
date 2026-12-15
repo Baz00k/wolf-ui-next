@@ -94,7 +94,7 @@ pub fn load_requests(s: &mut State, _grant: PairingGrant) {
 
 /// Wolf's event stream says a client asked to pair (or reconnected, and may have missed one):
 /// refresh the list if Settings shows it. Returns whether what is on screen changed: an empty or
-/// failed list now shows loading, listed rows stay while the refresh runs.
+/// failed list shows loading, listed rows stay while the refresh runs.
 pub fn on_pair_requested(s: &mut State) -> bool {
     if s.screen != Screen::Settings {
         return false;
