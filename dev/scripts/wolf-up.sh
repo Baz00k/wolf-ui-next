@@ -5,6 +5,9 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 state_dir="${repo_root}/dev/.state"
 socket_path="/tmp/sockets/wolf.sock"
 compose=(docker compose -f "${repo_root}/dev/compose.yml")
+if [[ "${WOLF_UP_PROD:-}" == 1 ]]; then
+  compose+=(-f "${repo_root}/dev/compose.prod.yml")
+fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is unavailable. Start Docker, then rerun 'mise run wolf-up'." >&2
