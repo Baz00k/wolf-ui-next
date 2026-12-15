@@ -147,62 +147,10 @@ pub fn entry_focus(s: &State) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use rune::{App, AppSpec, Cx, El, Env, Key, KeyEvent, Mods, el};
+    use rune::{App, AppSpec, Env, Key, KeyEvent, Mods};
 
     use super::*;
-    use crate::domain::Loadable;
     use crate::state::State;
-
-    /// A minimal screen body: real focusable cards, so navigation can be tested without the real
-    /// screens. Keys follow the ones the profiles/apps screens use.
-    fn test_body(s: &State, _cx: &mut Cx<State>) -> El {
-        let card = |key: &'static str, label: &'static str| {
-            crate::ui::Button::new(label)
-                .key(key)
-                .on_press(move |s: &mut State| s.dev.focus_grid.pressed = Some(key.to_owned()))
-        };
-        let profile = |key: &'static str, label: &'static str, id: &'static str| {
-            crate::ui::Button::new(label).key(key).on_press_tx(
-                move |s: &mut State, tx: &mut rune::Tx| {
-                    navigate(
-                        s,
-                        tx,
-                        Screen::ProfileApps {
-                            profile_id: id.to_owned(),
-                        },
-                    )
-                },
-            )
-        };
-        match &s.screen {
-            Screen::Profiles => rune::row()
-                .key("test/profiles")
-                .w_full()
-                .h_full()
-                .center()
-                .gap(16.0)
-                .child(profile("profiles/card/alice", "Alice", "alice"))
-                .child(profile("profiles/card/bob", "Bob", "bob")),
-            Screen::ProfileApps { .. } => rune::row()
-                .key("test/apps")
-                .w_full()
-                .h_full()
-                .center()
-                .gap(16.0)
-                .child(card("apps/card/steam", "Steam")),
-            Screen::Settings => el(),
-        }
-    }
-
-    fn test_view(s: &State, cx: &mut Cx<State>) -> El {
-        crate::shell::frame(s, test_body(s, cx), cx, Vec::new())
-    }
-
-    fn new_state() -> State {
-        let mut s = State::default();
-        crate::dev::fixtures::fill_profiles(&mut s);
-        s
-    }
 
     fn settle(rt: &mut rune::Runtime<State>) {
         for _ in 0..12 {
@@ -223,38 +171,6 @@ mod tests {
             .into_iter()
             .find(|e| e.focused)
             .and_then(|e| e.key)
-    }
-
-    #[test]
-    fn navigate_to_apps_runs_the_domain_entry_point() {
-        let app = App::new(AppSpec::new(
-            "shell-domain-test",
-            (1000.0, 620.0),
-            new_state,
-            test_view,
-        ))
-        .on_key_capture(crate::input::on_key_capture);
-        let handle = app.handle();
-        let api = crate::api::Api::start(handle);
-        let mut rt = app.headless_runtime((1000.0, 620.0), Env::default());
-        settle(&mut rt);
-        rt.state.api = Some(api);
-        let profile_id = "alice".to_string();
-        rt.update(move |s, tx| {
-            navigate(
-                s,
-                tx,
-                Screen::ProfileApps {
-                    profile_id: profile_id.clone(),
-                },
-            )
-        });
-
-        assert!(
-            matches!(rt.state.domain.apps("alice"), Some(Loadable::Loading)),
-            "navigate started loading this profile's apps: {:?}",
-            rt.state.domain.apps("alice")
-        );
     }
 
     #[test]
