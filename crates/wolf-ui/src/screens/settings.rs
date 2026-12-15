@@ -83,7 +83,7 @@ pub fn entry_key(s: &State) -> Option<String> {
 /// Entering settings (from `screens::navigate`): load what the granted sections show, keeping
 /// rows that are already on screen. Every visit opens on its entry row ([`entry_key`]), never on
 /// the row of the previous visit.
-pub fn on_enter(s: &mut State, _tx: &mut Tx) {
+pub fn on_enter(s: &mut State) {
     crate::focus::set_scroll_margin(s, SCROLL_KEY, space::S4);
     let permissions = s.domain.permissions;
     if let Some(grant) = permissions.device {

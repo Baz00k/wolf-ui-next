@@ -37,6 +37,13 @@ const CAPTION_HEIGHT: f32 = 36.0;
 pub const SCROLL_KEY: &str = "apps/scroll";
 /// Card key prefix. Cards are `apps/card/<app_id>`.
 const CARD_PREFIX: &str = "apps/card/";
+/// The error alert's Retry button.
+const RETRY_KEY: &str = "apps/retry";
+
+/// Whether `key` is a control in the library grid body (a card or the error state's Retry).
+fn in_grid(key: &str) -> bool {
+    key.starts_with(CARD_PREFIX) || key == RETRY_KEY
+}
 /// The grid's max width: six 352 pt tracks and five 32 pt gaps. The cap is what makes the grid
 /// five tracks wide at most (the padding leaves less than six).
 const GRID_MAX_WIDTH: f32 = 352.0 * 6.0 + 32.0 * 5.0;
@@ -221,7 +228,7 @@ fn schedule_poll(s: &mut State, clock: f64, tx: &mut Tx) {
 }
 
 /// Move a page of the grid, PageUp (-1) / PageDown (+1), for [`super::on_page`].
-pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
+pub fn page(tx: &mut Tx, dir: i32) -> bool {
     if dir == 0 {
         return false;
     }
@@ -233,18 +240,13 @@ pub fn page(_s: &mut State, tx: &mut Tx, dir: i32) -> bool {
 /// Whether focus is in the library grid, the scope that promises the Menu "Sort" hint (the
 /// filter and header have none).
 pub fn sort_in_scope(s: &State) -> bool {
-    s.focus
-        .current()
-        .is_some_and(|key| key.starts_with(CARD_PREFIX) || key == "apps/retry")
+    s.focus.current().is_some_and(in_grid)
 }
 
 /// Focus the sort filter: the *first* button (Available), not the one that is currently active.
 /// Pressing Confirm there re-sorts the grid to availability order. Reached through
 /// [`super::on_menu`].
 pub fn focus_filter(s: &mut State, tx: &mut Tx) -> bool {
-    if !matches!(s.screen, Screen::ProfileApps { .. }) {
-        return false;
-    }
     crate::focus::focus_key(s, tx, "apps/filter/available");
     true
 }
@@ -462,7 +464,7 @@ fn app_card_skeleton(index: usize, layout: GridLayout) -> El {
 fn error_body(profile_id: &str, message: String) -> El {
     let profile = profile_id.to_owned();
     let retry = Button::new("Retry")
-        .key("apps/retry")
+        .key(RETRY_KEY)
         // Retry keeps `Button`'s default `action_label`.
         .confirm(Confirm::Verb("Select"))
         .size(ButtonSize::Lg)
@@ -762,7 +764,7 @@ fn caption(card: &AppCardData, focused: bool) -> El {
 pub fn entry_key(s: &State, profile_id: &str) -> Option<String> {
     match s.domain.apps(profile_id)? {
         Loadable::Ready(data) => cards_for(s, profile_id, data).first().map(card_key),
-        Loadable::Failed(_) => Some("apps/retry".to_owned()),
+        Loadable::Failed(_) => Some(RETRY_KEY.to_owned()),
         _ => None,
     }
 }
@@ -786,7 +788,7 @@ pub fn focus_after_load(s: &mut State, tx: &mut Tx, profile_id: &str) {
     // `Some(Some(card))`, `Some(None)` (ready but empty), or `None` (nothing to focus yet).
     let target = match s.domain.apps(&profile_id) {
         Some(Loadable::Ready(data)) => Some(cards_for(s, &profile_id, data).first().map(card_key)),
-        Some(Loadable::Failed(_)) => Some(Some("apps/retry".to_owned())),
+        Some(Loadable::Failed(_)) => Some(Some(RETRY_KEY.to_owned())),
         _ => None,
     };
     match target {
@@ -825,7 +827,7 @@ pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
         focus_after_load(s, tx, &profile_id);
         return;
     };
-    let was_body_control = current.starts_with(CARD_PREFIX) || current == "apps/retry";
+    let was_body_control = in_grid(&current);
     if !was_body_control {
         return;
     }
@@ -841,9 +843,9 @@ pub fn focus_after_refresh(s: &mut State, tx: &mut Tx, profile_id: &str) {
             }
         }
         Some(Loadable::Failed(_)) => {
-            if current != "apps/retry" {
+            if current != RETRY_KEY {
                 lost = true;
-                target = Some("apps/retry".to_owned());
+                target = Some(RETRY_KEY.to_owned());
             }
         }
         _ => lost = true,

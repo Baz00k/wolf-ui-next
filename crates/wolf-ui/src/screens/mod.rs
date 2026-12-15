@@ -77,7 +77,7 @@ pub fn on_page(s: &mut State, tx: &mut rune::Tx, pages: i32) -> bool {
         return false;
     }
     match s.screen {
-        Screen::ProfileApps { .. } => apps::page(s, tx, pages),
+        Screen::ProfileApps { .. } => apps::page(tx, pages),
         Screen::Profiles | Screen::Settings => crate::focus::page(s, tx, pages),
     }
 }
@@ -123,7 +123,7 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
             crate::domain::load_apps(s, &profile_id);
         }
         Screen::Profiles => crate::domain::load_profiles(s),
-        Screen::Settings => settings::on_enter(s, tx),
+        Screen::Settings => settings::on_enter(s),
     }
 
     // A remembered control is restored right here: that needs no geometry, so the next key in a

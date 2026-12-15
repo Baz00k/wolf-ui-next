@@ -243,7 +243,7 @@ fn page_scrolls_the_grid_and_returns_true() {
     let first = format!("{CARD_PREFIX}{}", ids[0]);
     let before = rt.presented(&first).expect("first card drawn").0[1];
     let handled = std::cell::Cell::new(false);
-    rt.update(|s, tx| handled.set(page(s, tx, 1)));
+    rt.update(|_s, tx| handled.set(page(tx, 1)));
     assert!(handled.get());
     settle(&mut rt);
     let after = rt.presented(&first).expect("first card drawn").0[1];
