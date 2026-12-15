@@ -12,7 +12,7 @@ use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
 use wolf_api::types::{Lobby, Profile};
 
 use crate::dialogs::Dialog;
-use crate::domain::Loadable;
+use crate::domain::{Loadable, ProfilesData};
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::badge::{COMPACT, Mark};
@@ -73,11 +73,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
     let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
     let body = match &s.domain.profiles.data {
-        Loadable::Ready(_) => ready_body(s, window_width, min_height, page_pad, grid, grid_width),
+        Loadable::Ready(data) => ready_body(
+            s,
+            data,
+            window_width,
+            min_height,
+            page_pad,
+            grid,
+            grid_width,
+        ),
         Loadable::Failed(message) => alert_body(
-            error_alert(
+            status_alert(
                 Some("Profiles unavailable".to_owned()),
                 message.clone(),
+                StatusAlertVariant::Error,
                 Some(retry_button()),
             )
             // The failure lands after the shell's first layout, so Retry takes over from the
@@ -102,15 +111,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn ready_body(
     s: &State,
+    data: &ProfilesData,
     window_width: f32,
     min_height: f32,
     page_pad: f32,
     grid: CardGrid,
     grid_width: f32,
 ) -> El {
-    let Some(data) = s.domain.profiles_ready() else {
-        return loading_body(window_width, min_height, page_pad, grid, grid_width);
-    };
     let profiles = &data.profiles;
     let lobbies = &s.domain.lobbies;
     if profiles.is_empty() && lobbies.is_empty() {
@@ -130,26 +137,12 @@ fn ready_body(
         cards.push(lobby_card(s, lobby, profiles, window_width));
     }
 
-    col()
-        .key("profiles-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .on_layout_tx(measure_body)
-        .child(
-            col()
-                .key("profiles-grid-wrap")
-                .w_full()
-                .min_h(min_height)
-                .justify_center()
-                .px(page_pad)
-                .py(space::S10)
-                // The laid-out grid is the entry focus arriving: with live data the profiles
-                // mount after the shell's first layout, so the first card takes over now.
-                .on_layout_tx(body_ready)
-                .child(persona_grid(grid_width, grid, cards)),
-        )
+    scroll_body(
+        min_height,
+        page_pad,
+        true,
+        persona_grid(grid_width, grid, cards),
+    )
 }
 
 fn loading_body(
@@ -161,6 +154,29 @@ fn loading_body(
 ) -> El {
     let skeletons =
         (0..grid.capacity(grid_width, COLUMNS)).map(|index| skeleton_card(index, window_width));
+    scroll_body(
+        min_height,
+        page_pad,
+        false,
+        persona_grid(grid_width, grid, skeletons),
+    )
+}
+
+fn scroll_body(min_height: f32, page_pad: f32, ready: bool, grid: El) -> El {
+    let wrap = col()
+        .key("profiles-grid-wrap")
+        .w_full()
+        .min_h(min_height)
+        .justify_center()
+        .px(page_pad)
+        .py(space::S10);
+    // The laid-out grid is the entry focus arriving: with live data the profiles mount after
+    // the shell's first layout, so the first card takes over now.
+    let wrap = if ready {
+        wrap.on_layout_tx(body_ready)
+    } else {
+        wrap
+    };
     col()
         .key("profiles-body")
         .w_full()
@@ -168,16 +184,7 @@ fn loading_body(
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .on_layout_tx(measure_body)
-        .child(
-            col()
-                .key("profiles-grid-wrap")
-                .w_full()
-                .min_h(min_height)
-                .justify_center()
-                .px(page_pad)
-                .py(space::S10)
-                .child(persona_grid(grid_width, grid, skeletons)),
-        )
+        .child(wrap.child(grid))
 }
 
 /// The persona card grid, centered with its columns collapsed to the cards present.
@@ -241,10 +248,6 @@ fn alert_body(alert: El) -> El {
         .child(alert)
 }
 
-fn error_alert(title: Option<String>, message: String, action: Option<El>) -> El {
-    status_alert(title, message, StatusAlertVariant::Error, action)
-}
-
 fn retry_button() -> El {
     Button::new("Retry")
         .key(RETRY_KEY)
@@ -280,7 +283,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
                 crate::images::avatar(s, Some(path), crate::images::AVATAR, &profile.name)
             }
             // Fallback: a person silhouette on a muted circle.
-            None => person_avatar(),
+            None => fallback_avatar(Icon::User),
         },
     ));
     content = content.child(persona_label(
@@ -333,7 +336,10 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     let pin = lobby.pin_required;
 
     let mut content = col().key("persona").w_full().h_full().items_center();
-    content = content.child(persona_media(window_width, group_avatar()));
+    content = content.child(persona_media(
+        window_width,
+        fallback_avatar(Icon::UserGroup),
+    ));
     content = content.child(persona_label(
         window_width,
         text(name)
@@ -377,10 +383,10 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     .offset(0.0, lift)
 }
 
-/// The default avatar: the person glyph on the muted 176 pt circle, 96 pt wide and raised 4 pt.
-fn person_avatar() -> El {
+/// The default avatar: the glyph on the muted 176 pt circle, 96 pt wide and raised 4 pt.
+fn fallback_avatar(glyph: Icon) -> El {
     let c = palette();
-    avatar(icon(Icon::User, 96.0, c.muted_foreground))
+    avatar(icon(glyph, 96.0, c.muted_foreground))
 }
 
 fn pin_badge() -> El {
@@ -457,12 +463,6 @@ fn skeleton_card(index: usize, window_width: f32) -> El {
                     .child(persona_label(window_width, skeleton_still(160.0, 40.0))),
             ),
     )
-}
-
-/// The group glyph on the muted 176 pt circle, 96 pt wide with the 4 pt lift.
-fn group_avatar() -> El {
-    let c = palette();
-    avatar(icon(Icon::UserGroup, 96.0, c.muted_foreground))
 }
 
 /// The 176 pt muted circle behind a fallback icon; its 8 pt bottom padding raises the glyph 4 pt.
