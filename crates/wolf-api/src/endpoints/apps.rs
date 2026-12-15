@@ -1,7 +1,6 @@
 use crate::{ApiError, WolfApi, types};
 
 pub type App = types::App;
-pub type AppListResponse = types::AppListResponse;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Apps<'api> {
@@ -13,7 +12,7 @@ impl<'api> Apps<'api> {
         Self { api }
     }
 
-    pub async fn list(&self) -> Result<AppListResponse, ApiError> {
+    pub async fn list(&self) -> Result<types::AppListResponse, ApiError> {
         self.api.get_json("/api/v1/apps").await
     }
 }

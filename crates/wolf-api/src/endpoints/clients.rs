@@ -1,10 +1,8 @@
 use crate::{ApiError, WolfApi, types};
 
-pub type PairedClientsResponse = types::PairedClientsResponse;
 pub type ClientSettings = types::ClientSettings;
 pub type PartialClientSettings = types::PartialClientSettings;
 pub type ControllerType = types::PartialClientSettingsControllersOverrideItem;
-pub type UpdateClientSettingsResponse = types::GenericSuccessResponse;
 
 /// Paired Moonlight clients and their per-device settings.
 #[derive(Clone, Copy, Debug)]
@@ -17,7 +15,7 @@ impl<'api> Clients<'api> {
         Self { api }
     }
 
-    pub async fn list(&self) -> Result<PairedClientsResponse, ApiError> {
+    pub async fn list(&self) -> Result<types::PairedClientsResponse, ApiError> {
         self.api.get_json("/api/v1/clients").await
     }
 
@@ -27,7 +25,7 @@ impl<'api> Clients<'api> {
         &self,
         client_id: &str,
         settings: PartialClientSettings,
-    ) -> Result<UpdateClientSettingsResponse, ApiError> {
+    ) -> Result<types::GenericSuccessResponse, ApiError> {
         self.api
             .post_json(
                 "/api/v1/clients/settings",

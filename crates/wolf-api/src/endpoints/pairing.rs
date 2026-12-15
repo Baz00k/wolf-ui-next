@@ -1,9 +1,5 @@
 use crate::{ApiError, WolfApi, types};
 
-pub type PendingPairRequest = types::PendingPairClient;
-pub type PendingPairRequestsResponse = types::PendingPairRequestsResponse;
-pub type PairResponse = types::GenericSuccessResponse;
-
 /// Moonlight clients waiting to be paired, and approving one with the PIN it shows.
 #[derive(Clone, Copy, Debug)]
 pub struct Pairing<'api> {
@@ -16,7 +12,7 @@ impl<'api> Pairing<'api> {
     }
 
     /// Clients that asked to pair and are waiting for a PIN.
-    pub async fn pending(&self) -> Result<PendingPairRequestsResponse, ApiError> {
+    pub async fn pending(&self) -> Result<types::PendingPairRequestsResponse, ApiError> {
         self.api.get_json("/api/v1/pair/pending").await
     }
 
@@ -25,7 +21,11 @@ impl<'api> Pairing<'api> {
     /// Success means Wolf passed the PIN on and dropped the request from the pending list, not
     /// that the PIN was right: Moonlight and Wolf check it in the pairing handshake that follows.
     /// An unknown or already used secret is an HTTP 500 ("Invalid pair secret").
-    pub async fn pair(&self, pair_secret: &str, pin: &str) -> Result<PairResponse, ApiError> {
+    pub async fn pair(
+        &self,
+        pair_secret: &str,
+        pin: &str,
+    ) -> Result<types::GenericSuccessResponse, ApiError> {
         self.api
             .post_json(
                 "/api/v1/pair/client",

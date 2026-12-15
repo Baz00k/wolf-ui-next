@@ -3,8 +3,6 @@ use serde::Serialize;
 use crate::{ApiError, WolfApi, types};
 
 pub type Session = types::StreamSession;
-pub type SessionListResponse = types::StreamSessionListResponse;
-pub type StopSessionResponse = types::GenericSuccessResponse;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sessions<'api> {
@@ -16,11 +14,11 @@ impl<'api> Sessions<'api> {
         Self { api }
     }
 
-    pub async fn list(&self) -> Result<SessionListResponse, ApiError> {
+    pub async fn list(&self) -> Result<types::StreamSessionListResponse, ApiError> {
         self.api.get_json("/api/v1/sessions").await
     }
 
-    pub async fn stop(&self, session_id: &str) -> Result<StopSessionResponse, ApiError> {
+    pub async fn stop(&self, session_id: &str) -> Result<types::GenericSuccessResponse, ApiError> {
         self.api
             .post_json("/api/v1/sessions/stop", &StopSessionRequest { session_id })
             .await
