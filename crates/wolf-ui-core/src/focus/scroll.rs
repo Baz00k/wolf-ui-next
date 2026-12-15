@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use super::state::Node;
 
-/// One scroll reveal.
 #[derive(Debug, Clone)]
 pub struct ScrollTarget {
     /// The scroll viewport's key, or its path when unkeyed.
@@ -11,12 +10,11 @@ pub struct ScrollTarget {
     pub offset: [f32; 2],
 }
 
-/// The nearest scroll viewport ancestor of `element` (`node_at` finds a node by path), and the
-/// offsets it needs to reveal it. `None` when there is no scroll viewport.
+/// The nearest scroll viewport ancestor of `element` (`node_at` finds a node by path) and the
+/// offsets that reveal it, or `None` when there is no scroll viewport.
 ///
-/// Rects and `scrolled` are presented values, so the content position (`rect + scrolled`) is
-/// stable while a glide runs. That lets key repeat retarget from the frame on screen without
-/// jitter: each press asks from the element's own place, not from a stale offset.
+/// Rects and `scrolled` are presented values, so `rect + scrolled` is stable while a glide runs
+/// and key repeat can retarget from the frame on screen without jitter.
 pub(super) fn reveal_target<'a>(
     element: &Node<'a>,
     node_at: impl Fn(&str) -> Option<Node<'a>>,
@@ -55,9 +53,8 @@ pub(super) fn reveal_target<'a>(
     })
 }
 
-/// Nearest placement (already-visible and taller-than-viewport elements stay put; otherwise
-/// align to the edge the element crossed, with the viewport's padding). The caller clamps to the
-/// content's ends.
+/// Nearest placement: an already-visible or taller-than-viewport element stays put; otherwise
+/// align the edge it crossed, inside the viewport's padding. The caller clamps to content ends.
 pub(super) fn reveal_offset(current: f32, top: f32, size: f32, viewport: f32, margin: f32) -> f32 {
     let margin = margin.max(0.0);
     let start = current + margin;

@@ -90,7 +90,7 @@ pub fn start_listener(s: &State) {
 
 /// The stream is back after dropping: fetch what its lost events would have said. The lobby list
 /// lands in [`apply_lobby_list`]; pending pair requests reload when Settings lists them. Returns
-/// whether that changed what is on screen now.
+/// whether that changed what is on screen.
 fn resync(s: &mut State) -> bool {
     if let Some(api) = s.api.clone() {
         api.run(
@@ -132,7 +132,6 @@ fn apply_lobby_list(s: &mut State, lobbies: Vec<Lobby>) -> EventUpdate {
             .map(|lobby| lobby.id.clone());
         if s.domain.joined_lobby != joined {
             s.domain.joined_lobby = joined;
-            // The apps screen's refresh timer pauses or resumes.
             poll = true;
         }
     }

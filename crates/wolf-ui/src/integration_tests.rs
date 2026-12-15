@@ -268,9 +268,7 @@ impl Walk {
     }
 }
 
-/// Profiles → Alice's apps → the app dialog → back → back → Settings → back, on keyboard,
-/// gamepad, mouse and touch: every step lands on the control it should, and the next arrow starts
-/// from there.
+/// Profiles → apps → app dialog → back → back → Settings → back on every input device.
 #[test]
 fn every_input_device_walks_the_same_journey() {
     let alice = format!("profiles/card/{ALICE}");
@@ -345,8 +343,7 @@ fn every_input_device_walks_the_same_journey() {
     }
 }
 
-/// One gilrs press arrives as `ButtonPressed` and `ButtonChanged`, so a reader that acts on both
-/// counts every button twice: A opening the app dialog would also press the dialog's first action.
+/// One gilrs press must act once, not press the dialog that its first action opened.
 #[test]
 fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     let (handle, mut rt) = gamepad_runtime();
@@ -899,10 +896,8 @@ fn the_pin_keypad_registers_every_press_between_frames() {
     }
 }
 
-/// Close the PIN dialog, walk back to Alice and confirm. Escape restores focus on Bob, Left moves
-/// to Alice, and Enter opens her apps. All three actions arrive in one update (they are queued
-/// gamepad events), so Enter must follow the product's focus (Alice), not Rune's focus, which is
-/// still the dialog control the Escape is unmounting.
+/// Escape, Left and Enter arrive as queued gamepad events: Enter must follow focus Left moved
+/// to, not the dialog control Escape unmounted.
 #[test]
 fn escape_then_left_then_enter_opens_alices_apps() {
     let mut rt = runtime();
@@ -967,9 +962,7 @@ fn the_first_press_after_the_protect_lobby_step_is_not_dropped() {
     );
 }
 
-/// Back from a profile's apps returns focus to the card that opened it, whichever profile it was:
-/// focus is product state, and the card the user left is where the next arrow press must continue
-/// from (not the header chrome).
+/// Back from a profile's apps restores focus to the card the user came from.
 #[test]
 fn back_from_apps_restores_focus_to_the_profile_you_came_from() {
     let stress = fixtures::STRESS_PROFILE_ID;
@@ -1015,9 +1008,7 @@ fn back_from_apps_restores_focus_to_the_profile_you_came_from() {
     }
 }
 
-/// Rune resolves a focus ask when the change that asked commits, not on the animation clock. An
-/// ask for a control that was never built must not strand the next arrow on it: with a still
-/// clock the ask stays "pending", so arrows have to start from the control Rune still focuses.
+/// An ask for a control that never builds must not strand the next arrow on it.
 #[test]
 fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
     let mut rt = runtime();
@@ -1038,9 +1029,7 @@ fn an_ask_that_cannot_land_does_not_strand_the_next_arrow() {
     );
 }
 
-/// No visible dead frame: the restored card holds the drawn focus ring from the first frame after
-/// Back, with nothing focused in between. A frame with no ring (or a stray header ring) is a
-/// product bug.
+/// The restored card draws the focus ring from the first frame after Back.
 #[test]
 fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
     let mut rt = wide_runtime();
@@ -1080,13 +1069,8 @@ fn the_restored_card_draws_the_focus_ring_in_the_first_frame_after_back() {
     }
 }
 
-// --- Late image decodes (avatars and covers) ---
-
-/// The app wired exactly like `main`: image decodes commit the view through
-/// `ImagesState::wake_on_load` (`state::initial_state`), not fixtures. Every icon therefore draws
-/// a placeholder first and the decoded pixels a later commit, as on a fresh launch against Wolf.
-/// The 1600×900 window: `auto-fit` fits three tracks here, and these tests only care about the
-/// image commits and focus restoration, not the persona columns.
+// Late image decodes (avatars and covers): the app is wired like `main`, so every icon draws a
+// placeholder and decoded pixels in a later commit. At 1600×900 `auto-fit` fits three tracks.
 const REPRO: (f32, f32) = (1600.0, 900.0);
 
 /// The 1920 window where four 22 rem persona tracks fit one row, so four profiles fill row 1 and
@@ -1172,9 +1156,7 @@ fn land_decode(rt: &mut Runtime<State>, path: &str, bytes: Vec<u8>, expected_rea
     apply_decodes(rt);
 }
 
-/// The real first launch: profiles and their avatar land, the decode finishes after the grid has
-/// settled, and only then does the user press Down. The late commit must not move focus or drop the
-/// layout snapshot.
+/// A late avatar decode must not move focus or drop the layout snapshot.
 #[test]
 fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
     let mut rt = decoding_runtime_at(LOBBY_REPRO);
@@ -1221,11 +1203,8 @@ fn a_late_avatar_decode_keeps_focus_and_the_next_down_still_moves() {
     );
 }
 
-/// The real launch ordering, with the race late image-decode commits create: Enter opens Alice's
-/// library and the local Wolf request lands a frame later, while the new screen's first layout is
-/// still the loading skeleton. The library's `focus_when_shown` for its first card must survive
-/// that screen-change fallback (which only sees the header's Back button). Then the covers decode,
-/// and the next Enter must open the card's dialog instead of pressing Back.
+/// A library landing while its first layout is still the loading skeleton keeps its first card
+/// focused through late cover decodes, so the next Enter opens the card, not Back.
 #[test]
 fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
     let mut rt = decoding_runtime();
@@ -1311,10 +1290,7 @@ fn a_library_landing_before_the_first_layout_keeps_the_first_card_focused() {
     );
 }
 
-/// Live Wolf: the profiles list lands first and the lobby list a moment later, after the grid has
-/// laid out and taken focus. The lobby row grows the card grid but not the screen root (its
-/// wrapper has a min-height), so the focus snapshot must still learn the new card: Down from Alice
-/// reaches "Alice's lobby".
+/// A lobby landing after the grid settled must still be reachable with Down.
 #[test]
 fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
     let mut rt = decoding_runtime_at(LOBBY_REPRO);
@@ -1340,8 +1316,6 @@ fn a_lobby_landing_after_the_grid_settled_is_reachable_with_down() {
     );
 }
 
-// --- Pointer: hover is focus. ---
-
 fn hover(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
     rt.pointer_move(x, y);
@@ -1362,9 +1336,7 @@ fn paints_focus(rt: &Runtime<State>, key: &str) -> bool {
     e.focus_visible || e.hover > 0.0
 }
 
-/// A library whose cards take exactly the loading skeleton's rect (eight placeholders, eight
-/// cards, two rows at four columns) never re-reports its layout, so the focus snapshot would keep
-/// the skeleton's header-only targets and hovering a card would do nothing until an arrow press.
+/// Hovering a card works right after the library replaces same-sized skeleton placeholders.
 #[test]
 fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
     let mut rt = runtime_at(WIDE);
@@ -1403,9 +1375,7 @@ fn hovering_a_card_works_right_after_the_library_replaces_its_skeleton() {
     assert!(paints_focus(&rt, &cards[5]));
 }
 
-/// After a press on the background (which blurs Rune's focus), hovering the control the product
-/// still remembers as focused must focus it again, not no-op, so the header Back button shows its
-/// focus look.
+/// Hovering the remembered control after a background click focuses it again.
 #[test]
 fn hovering_back_again_after_a_background_click_focuses_it() {
     let mut rt = runtime_at(SIZE);
@@ -1428,8 +1398,7 @@ fn hovering_back_again_after_a_background_click_focuses_it() {
     );
 }
 
-/// Hovering a control inside a dialog focuses it too: the modal layer owns the pointer, so the
-/// root never heard those moves.
+/// Hovering a dialog control focuses it even though the modal layer owns the pointer.
 #[test]
 fn hovering_a_dialog_row_focuses_it() {
     let mut rt = runtime_at(SIZE);
@@ -1528,8 +1497,7 @@ fn a_busy_app_action_menu_paints_no_focus_on_its_disabled_rows() {
     }
 }
 
-/// The hovered look of the header icon button is the keyboard focus look, pixel for pixel: the
-/// same subtree captured once focused from the keyboard and once under the mouse.
+/// The hovered and keyboard-focused header button paint the same pixels.
 #[test]
 fn the_hovered_header_button_looks_exactly_like_the_focused_one() {
     let capture = |hovered: bool| {
@@ -1554,8 +1522,6 @@ fn the_hovered_header_button_looks_exactly_like_the_focused_one() {
     );
 }
 
-// --- UI scale: one zoom for every resolution (`theme::ui_scale`). ---
-
 const UHD: (f32, f32) = (3840.0, 2160.0);
 
 /// Moves the pointer to the middle of `key` the way a compositor reports it: in device pixels,
@@ -1571,9 +1537,7 @@ fn hover_device_px(rt: &mut Runtime<State>, key: &str) {
     settle(rt);
 }
 
-/// Wolf can hand the app a new resolution mid-session (the client reconnects at another size).
-/// The new size re-lays the same screen out at its own scale, and the focused card keeps focus,
-/// its ring and a working arrow and pointer path.
+/// A mid-session resolution change rescales the screen and keeps focus, ring, arrows and hover.
 #[test]
 fn resizing_mid_session_rescales_and_keeps_focus() {
     let mut rt = runtime_at(WIDE);
@@ -1611,8 +1575,7 @@ fn resizing_mid_session_rescales_and_keeps_focus() {
     assert_eq!(focused(&rt).as_deref(), Some(cards[0].as_str()));
 }
 
-/// Hover is focus at every scale: on a 4K stream the compositor reports the pointer in device
-/// pixels, the host divides by the zoomed input scale, and the card under the pointer focuses.
+/// At 4K the compositor reports device pixels and the card under the pointer still focuses.
 #[test]
 fn hover_hits_the_card_under_the_pointer_at_scale_2() {
     let mut rt = runtime_at(UHD);

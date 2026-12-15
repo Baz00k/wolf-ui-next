@@ -184,7 +184,6 @@ impl Focus {
         self.commits.set(self.commits.get().wrapping_add(1));
     }
 
-    /// View commits built so far.
     pub fn commits(&self) -> u64 {
         self.commits.get()
     }
@@ -385,7 +384,6 @@ impl Focus {
         self.snapped = false;
     }
 
-    /// The snapshot's first candidate.
     pub fn first(&self, modal_open: bool) -> Option<String> {
         let allow_inert = !modal_open;
         self.items

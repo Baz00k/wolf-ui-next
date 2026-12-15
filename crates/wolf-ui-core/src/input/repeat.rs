@@ -112,6 +112,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn held_directions_prefer_left_then_right_then_up_then_down() {
+        let mut directions = HeldDirections::default();
+        for action in [Action::Down, Action::Up, Action::Right, Action::Left] {
+            directions.set(action, true);
+        }
+        for (release, expected) in [
+            (Action::Left, Some(Action::Right)),
+            (Action::Right, Some(Action::Up)),
+            (Action::Up, Some(Action::Down)),
+            (Action::Down, None),
+        ] {
+            directions.set(release, false);
+            assert_eq!(
+                directions.direction(),
+                expected,
+                "after releasing {release:?}"
+            );
+        }
+    }
+
+    #[test]
     fn direction_change_fires_once_and_waits_before_repeating() {
         let t0 = Instant::now();
         let mut repeat = DirectionRepeat::default();

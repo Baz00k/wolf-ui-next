@@ -1,10 +1,9 @@
 //! Gamepad input via gilrs.
 //!
-//! The reader runs on its own thread and blocks in `Gilrs::next_event_blocking` until the kernel
-//! reports an event. It only passes a timeout while a direction is held, so the thread wakes for
-//! the repeat deadline instead of polling. With no gamepads and no direction held the timeout is
-//! `None` and the thread sleeps indefinitely; a missing `/dev/input` or a gilrs init error just
-//! ends the thread with a log line.
+//! The reader blocks in `Gilrs::next_event_blocking` until the kernel reports an event and only
+//! passes a timeout while a direction is held, so it wakes for the repeat deadline instead of
+//! polling. With no gamepads and no direction held the timeout is `None` and the thread sleeps
+//! indefinitely; a missing `/dev/input` or a gilrs init error ends it with a log line.
 
 use std::time::{Duration, Instant};
 
@@ -147,7 +146,7 @@ impl Reader {
     }
 }
 
-/// One gilrs input event, minus its platform `Code` (gilrs offers no public constructor for it,
+/// One gilrs input event without its platform `Code` (gilrs offers no public constructor for it,
 /// nor for `GamepadId`), so tests can replay the exact sequence gilrs emits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadEvent {
@@ -593,18 +592,6 @@ mod tests {
 
         stick.set_axis(Axis::LeftStickY, -0.9);
         assert_eq!(repeat.update(stick.direction()), Some(Action::Down));
-    }
-
-    #[test]
-    fn held_direction_priority_is_stable() {
-        let mut dpad = HeldDirections::default();
-        dpad.set(Action::Up, true);
-        dpad.set(Action::Down, true);
-        dpad.set(Action::Left, true);
-        assert_eq!(dpad.direction(), Some(Action::Left));
-
-        dpad.set(Action::Left, false);
-        assert_eq!(dpad.direction(), Some(Action::Up));
     }
 
     /// A pad dropped while holding a direction must disarm its repeat, even when another pad

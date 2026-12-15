@@ -1,5 +1,5 @@
-//! The one focus system, applied through Rune: [`wolf_ui_core::focus`] decides where focus
-//! goes, and this module feeds it Rune's element reads and applies its decisions with `Tx`.
+//! Applies [`wolf_ui_core::focus`] through Rune: this module feeds it element reads and applies
+//! its decisions with `Tx`.
 //!
 //! Rects only reach a handler through the deferred `Tx::read_elements`, so navigation runs from a
 //! snapshot refreshed by `on_layout` observers and re-read once from the presented frame when a
@@ -42,7 +42,6 @@ pub struct FocusState {
     /// `Tx::focus` (resolved when the asking change commits) and `Tx::focus_when_shown` (kept by
     /// Rune until an element with the key shows).
     core: Focus,
-    /// Where the current screen's entry focus stands.
     entry: Entry,
     /// Last focused key per screen (each profile's library has its own), so Back restores focus.
     remembered: HashMap<Screen, String>,

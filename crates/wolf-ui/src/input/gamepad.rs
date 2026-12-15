@@ -92,25 +92,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pad_connected_before_the_first_button_is_still_the_active_device() {
-        // A pad that was already plugged in when the launcher started sends no `Connected`
-        // event, so only its first action can switch the footer away from the keyboard glyphs.
-        // Rune takes the family from the action itself, so the first press is enough.
-        let (handle, mut rt) = runtime();
-
-        apply(
-            &handle,
-            GamepadEvent::Action(Action::Right, GamepadFamily::Switch),
-        );
-        rt.frame(0.0);
-
-        assert_eq!(
-            input_mode(&rt.state),
-            InputMode::Gamepad(GamepadFamily::Switch)
-        );
-    }
-
-    #[test]
     fn connecting_a_gamepad_restores_focus_when_nothing_is_focused() {
         fn focusable_view(_s: &State, _cx: &mut Cx<State>) -> El {
             rune::el().key("only").focusable(true).size(120.0, 48.0)

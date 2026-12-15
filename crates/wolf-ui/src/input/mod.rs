@@ -35,9 +35,7 @@ pub fn input_mode(s: &State) -> InputMode {
     s.input.mode.current()
 }
 
-/// Record the device the user just used ([`InputModeState::set`]): a keyboard or gamepad action
-/// hides the mouse cursor until the next real mouse move ([`pointer_moved`]). Returns whether
-/// anything visible changed.
+/// Record the device the user just used; returns whether anything visible changed.
 pub(crate) fn set_input_mode(s: &mut State, mode: InputMode) -> bool {
     s.input.mode.set(mode)
 }
@@ -202,8 +200,7 @@ impl crate::ui::dialog::PointerHost for State {
     }
 }
 
-/// Route an action: directions → focus::move_focus, Confirm → focus::activate_focused,
-/// Back / Menu / pages → `screens`. Plays the matching sound when the action did something.
+/// Route an action to focus or `screens` and play its sound when it did something.
 pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
     s.input.last_action = Some(action);
     s.input.dispatched = s.input.dispatched.wrapping_add(1);

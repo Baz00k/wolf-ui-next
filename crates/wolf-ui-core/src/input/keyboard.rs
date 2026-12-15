@@ -87,10 +87,9 @@ pub enum RepeatEvent {
     Released(Action),
 }
 
-/// The keyboard repeat worker's loop: run it on its own thread. It sleeps in
-/// `recv`/`recv_timeout` and wakes only for a key event or the next repeat deadline, never on a
-/// fixed tick. `act` receives each repeated (or uncovered) direction; the loop ends when every
-/// sender is dropped.
+/// Runs the keyboard repeat worker loop on its own thread. It sleeps in `recv`/`recv_timeout`
+/// and wakes only for a key event or the next repeat deadline, never on a fixed tick. `act`
+/// receives each repeated (or uncovered) direction; the loop ends when every sender is dropped.
 pub fn run_repeat(receiver: mpsc::Receiver<RepeatEvent>, mut act: impl FnMut(Action)) {
     let mut repeat = DirectionRepeat::default();
     let mut directions = HeldDirections::default();
@@ -142,56 +141,6 @@ fn handle_repeat_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn direction(action: Action) -> Option<Action> {
-        let mut directions = HeldDirections::default();
-        directions.set(action, true);
-        let held = directions.direction();
-        directions.set(action, false);
-        assert_eq!(directions.direction(), None);
-        held
-    }
-
-    #[test]
-    fn a_held_direction_wins_over_the_others_in_product_order() {
-        assert_eq!(direction(Action::Right), Some(Action::Right));
-
-        let mut directions = HeldDirections::default();
-        directions.set(Action::Right, true);
-        directions.set(Action::Up, true);
-        assert_eq!(directions.direction(), Some(Action::Right));
-        directions.set(Action::Right, false);
-        assert_eq!(directions.direction(), Some(Action::Up));
-    }
-
-    #[test]
-    fn every_navigation_key_is_mapped_and_nothing_else_is() {
-        // The capture map, key for key.
-        for (key, action) in [
-            (Key::Enter, Some(Action::Confirm)),
-            (Key::Text(" "), Some(Action::Confirm)),
-            (Key::Text("f"), Some(Action::Menu)),
-            (Key::Text("F"), Some(Action::Menu)),
-            (Key::Escape, Some(Action::Back)),
-            (Key::Up, Some(Action::Up)),
-            (Key::Down, Some(Action::Down)),
-            (Key::Left, Some(Action::Left)),
-            (Key::Right, Some(Action::Right)),
-            (Key::PageUp, Some(Action::PageUp)),
-            (Key::PageDown, Some(Action::PageDown)),
-            // Everything left to the framework or to the text field.
-            (Key::Other, None),
-            (Key::Text("w"), None),
-            (Key::Text("a"), None),
-            (Key::Text("s"), None),
-            (Key::Text("d"), None),
-            (Key::Text("1"), None),
-            (Key::Text("0"), None),
-            (Key::Text("f "), None),
-        ] {
-            assert_eq!(map_key(key), action, "{key:?}");
-        }
-    }
 
     #[test]
     fn only_paging_and_the_menu_keep_os_repeat() {

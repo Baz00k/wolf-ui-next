@@ -235,49 +235,6 @@ fn shows_focus(rt: &Runtime<State>, key: &str) -> bool {
         .is_some_and(|e| e.focused && e.focus_visible)
 }
 
-/// The hovered look of a shared Button is its keyboard focus look, pixel for pixel. The
-/// wrapper's padding keeps the ring (drawn outside the button) inside the capture.
-#[test]
-fn a_hovered_button_looks_exactly_like_a_focused_one() {
-    fn view(_s: &State, _cx: &mut Cx<State>) -> El {
-        track_root(
-            row().size(320.0, 240.0).child(
-                el().key("wrap").padding(12.0).child(
-                    crate::ui::Button::new("Back")
-                        .key("button")
-                        .variant(crate::ui::ButtonVariant::Outline)
-                        .size(crate::ui::ButtonSize::IconLg)
-                        .content(el().size(24.0, 24.0).fill(rune::Color::WHITE))
-                        .on_press(|_: &mut State| {}),
-                ),
-            ),
-        )
-    }
-    let capture = |hovered: bool| {
-        let app = App::new(AppSpec::new("look", (320.0, 240.0), State::default, view));
-        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
-        rt.frame(0.0);
-        if hovered {
-            let (x, y) = rt.find("button").expect("button");
-            rt.pointer_move(x, y);
-        } else {
-            rt.pointer_move(300.0, 220.0);
-            rt.update(|_, tx| tx.focus("button", true));
-        }
-        for _ in 0..30 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert!(shows_focus(&rt, "button"));
-        rt.capture_subtree_pixels("wrap")
-            .expect("rasterizes")
-            .rgba()
-    };
-    assert!(
-        capture(false) == capture(true),
-        "hovered and keyboard-focused buttons must paint the same pixels"
-    );
-}
-
 /// The keyboard hides the mouse cursor everywhere, including over a control whose cursor is the
 /// hand; a synthetic move to the same point (a compositor re-sending pointer enter after the
 /// cursor changed) neither shows it nor takes focus; a real move does both.

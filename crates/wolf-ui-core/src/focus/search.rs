@@ -35,11 +35,10 @@ fn spans_overlap(a: f32, a_len: f32, b: f32, b_len: f32) -> bool {
     a < b + b_len && b < a + a_len
 }
 
-/// Centre-to-centre travel, except that a candidate sharing the origin's span across the
-/// direction of travel counts as straight ahead (no sideways drift). Without that, a wide row's
-/// centre sits far from a small control above it, so Down from the header Back button would skip
-/// the first full-width settings row for the second (its centre is closer to the 60° cone), and
-/// Up from a row would prefer the header over a control right above it.
+/// Centre-to-centre travel, except a candidate sharing the origin's span across the direction of
+/// travel counts as straight ahead (no sideways drift). Without that, a wide row's far-off centre
+/// makes Down from a header button skip the first full-width row for the second, and Up prefer
+/// the header over a control directly above.
 fn direction_delta(dir: NavDirection, current: Rect, cand: Rect) -> Option<(f32, f32)> {
     let (cx, cy) = center(current);
     let (nx, ny) = center(cand);
@@ -112,11 +111,10 @@ pub(super) fn nearest_to(items: &[Candidate], rect: Rect, allow_inert: bool) -> 
 
 /// Best candidate key in `dir` from `origin`, or `None` at an edge.
 ///
-/// The origin's own [`Area`] is searched first, so a header control's neighbour in the header row
-/// wins over a nearer card below it. Only an area with nothing in the 60° cone hands the move to
-/// the next area that way, searched with the 85° cone. When that finds nothing too (there is no
-/// area below the body, nor beside a dialog), the 85° cone searches the origin's own area last, so
-/// Down from the end of a full row still reaches a short row below.
+/// Searches the origin's [`Area`] first with the 60° cone, so a header control's neighbour in the
+/// header wins over a nearer card below. If that finds nothing, crosses to the next area that way
+/// with the wider 85° cone, then retries the origin's area with 85°, so Down from the end of a
+/// full row still reaches a short row below.
 pub(super) fn nearest<'a>(
     items: &'a [Candidate],
     origin: &str,
@@ -157,9 +155,8 @@ const TIE: f32 = 0.5;
 /// score, then less drift, then the later control wins.
 ///
 /// Two controls that both count as straight ahead ([`direction_delta`]) score the same and the
-/// better-centred one wins: Up from a keypad's Cancel reaches the key above it. A control centred
-/// over a pair is a true tie, so the later footer button wins and Down from the last digit
-/// continues to the dialog's action.
+/// better-centred one wins: Up from a keypad's Cancel reaches the key above it. A true tie keeps
+/// the later control, so Down from the last digit continues to the dialog's action.
 fn better(score: f32, drift: f32, best: f32, best_drift: f32) -> bool {
     if (score - best).abs() > TIE {
         score < best

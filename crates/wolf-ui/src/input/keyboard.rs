@@ -29,7 +29,6 @@ pub(crate) fn core_key(key: &rune::Key) -> Key<'_> {
     }
 }
 
-/// Spawns the keyboard repeat worker.
 pub(crate) fn spawn_repeat(handle: AppHandle<State>) -> mpsc::Sender<RepeatEvent> {
     let (sender, receiver) = mpsc::channel();
 
