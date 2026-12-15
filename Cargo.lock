@@ -5001,6 +5001,10 @@ dependencies = [
 [[package]]
 name = "wolf-ui-core"
 version = "0.1.0"
+dependencies = [
+ "gilrs",
+ "tracing",
+]
 
 [[package]]
 name = "writeable"
