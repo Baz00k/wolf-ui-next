@@ -8,7 +8,9 @@ const WOLF_SESSION_ID_ENV: &str = "WOLF_SESSION_ID";
 pub const STOP_SESSION_ERROR: &str = "The session could not be ended. Try again.";
 
 /// Reads the session id through an injectable env getter so it is testable.
-fn session_id_from_env(get_env: impl FnOnce(&str) -> Option<String>) -> Result<String, String> {
+pub(super) fn session_id_from_env(
+    get_env: impl FnOnce(&str) -> Option<String>,
+) -> Result<String, String> {
     get_env(WOLF_SESSION_ID_ENV)
         .filter(|session_id| !session_id.trim().is_empty())
         .ok_or_else(|| format!("{WOLF_SESSION_ID_ENV} is not set."))
@@ -19,14 +21,6 @@ pub fn current_session_id() -> Result<String, String> {
     session_id_from_env(|key| std::env::var(key).ok())
 }
 
-/// The session id recorded in state, set once when services start.
-pub fn session_id(s: &State) -> Result<&str, String> {
-    match &s.domain.session_id {
-        Ok(session_id) => Ok(session_id.as_str()),
-        Err(error) => Err(error.clone()),
-    }
-}
-
 /// Ends this stream session ("End session" on the profiles screen). Returns the outcome at once
 /// when there is no session to end; otherwise [`Outcome::SessionStopped`] arrives when Wolf
 /// answers. Does nothing while a stop is already in flight.
@@ -34,8 +28,8 @@ pub fn stop_current_session(s: &mut State) -> Option<Outcome> {
     if s.domain.stopping_session {
         return None;
     }
-    let session_id = match session_id(s) {
-        Ok(session_id) => session_id.to_string(),
+    let session_id = match s.domain.session_id.clone() {
+        Ok(session_id) => session_id,
         Err(error) => return Some(Outcome::SessionStopped(Err(error))),
     };
     let api = s.api.clone()?;

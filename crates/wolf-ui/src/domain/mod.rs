@@ -32,6 +32,7 @@ pub use session::stop_current_session;
 pub use settings::{WolfUiImageState, load_wolf_ui_image, update_wolf_ui_image};
 
 use crate::state::State;
+use session::{current_session_id, session_id_from_env};
 
 /// A finished background action for the UI layer: the toast that reports it, the dialog it
 /// closes, where focus goes. The domain records the result in [`DomainState`] first;
@@ -85,7 +86,6 @@ pub struct DomainState {
     pub session_id: Result<String, String>,
     /// What the admin lets players change (`WOLF_UI_SETTINGS`). Nothing by default.
     pub permissions: crate::permissions::Permissions,
-    pub auto_update_enabled: bool,
     /// An "End session" request is in flight.
     pub stopping_session: bool,
     /// An app dialog action is in flight.
@@ -115,9 +115,8 @@ impl Default for DomainState {
             profiles: Remote::default(),
             lobbies: Vec::new(),
             profile_apps: HashMap::new(),
-            session_id: session::current_session_id(),
+            session_id: session_id_from_env(|_| None),
             permissions: crate::permissions::Permissions::none(),
-            auto_update_enabled: settings::auto_update_enabled(),
             stopping_session: false,
             pending_app_action: None,
             pending_lobby_action: None,
@@ -181,12 +180,11 @@ impl DomainState {
 /// Called once when the API is available: env flags, first loads, the live event stream.
 pub fn on_services_started(s: &mut State) {
     s.domain.permissions = crate::permissions::Permissions::from_env();
-    s.domain.auto_update_enabled = settings::auto_update_enabled();
-    s.domain.session_id = session::current_session_id();
+    s.domain.session_id = current_session_id();
 
     profiles::load_profiles(s);
     events::start_listener(s);
-    if s.domain.auto_update_enabled {
+    if settings::auto_update_enabled() {
         settings::startup_auto_update(s);
     }
 }

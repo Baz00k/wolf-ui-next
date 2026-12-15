@@ -185,7 +185,6 @@ pub fn fill(s: &mut State) {
     s.domain.session_id = Ok("fixture-session-1".to_string());
     s.domain.pairing.requests.data.set_ready(pair_requests());
     s.domain.permissions = crate::permissions::Permissions::all();
-    s.domain.auto_update_enabled = false;
 }
 
 pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {

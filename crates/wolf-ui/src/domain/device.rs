@@ -400,7 +400,7 @@ pub fn load_device(s: &mut State, _grant: DeviceGrant) {
     if s.domain.device.in_flight() {
         return;
     }
-    let Ok(session_id) = crate::domain::session::session_id(s).map(str::to_string) else {
+    let Ok(session_id) = s.domain.session_id.clone() else {
         s.domain.device.data.set_ready(Device::NotStreaming);
         return;
     };
