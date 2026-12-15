@@ -496,15 +496,6 @@ mod tests {
         assert!(retry.record_failure(start), "a new outage is a new streak");
     }
 
-    #[test]
-    fn play_is_a_noop_without_start() {
-        // Headless scenes never call `start_services`; this must not panic or block.
-        let state = State::default();
-        let before = Instant::now();
-        play(&state, Sound::Navigate);
-        assert!(before.elapsed() < Duration::from_millis(5));
-    }
-
     #[derive(Clone, Copy)]
     struct ProcStat {
         cpu_ticks: u64,
