@@ -46,7 +46,7 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use rune::{App, AppSpec, Cx, El, Env, Runtime};
 
     use super::*;
@@ -116,7 +116,7 @@ pub(crate) mod tests {
         assert_eq!(
             rt.state.focus.current(),
             Some("only"),
-            "picking up a controller focuses the first control, as `recover_focus` does"
+            "picking up a controller focuses the first control, as `focus::recover` does"
         );
     }
 

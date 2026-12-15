@@ -22,9 +22,11 @@ pub use wolf_ui_core::input::{Action, GamepadFamily, InputMode};
 #[derive(Default)]
 pub struct InputState {
     mode: InputModeState,
-    /// The last action that reached [`dispatch`], for tests and diagnostics.
+    /// A test seam: the last action that reached [`dispatch`].
+    #[cfg(test)]
     pub last_action: Option<Action>,
-    /// How many actions reached [`dispatch`], for tests and diagnostics.
+    /// A test seam: how many actions reached [`dispatch`].
+    #[cfg(test)]
     pub dispatched: u64,
     /// Keyboard repeat worker; `None` headless or before `start_services`.
     repeat: Option<mpsc::Sender<RepeatEvent>>,
@@ -202,8 +204,11 @@ impl crate::ui::dialog::PointerHost for State {
 
 /// Route an action to focus or `screens` and play its sound when it did something.
 pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
-    s.input.last_action = Some(action);
-    s.input.dispatched = s.input.dispatched.wrapping_add(1);
+    #[cfg(test)]
+    {
+        s.input.last_action = Some(action);
+        s.input.dispatched = s.input.dispatched.wrapping_add(1);
+    }
 
     match action {
         Action::Up | Action::Down | Action::Left | Action::Right => {
