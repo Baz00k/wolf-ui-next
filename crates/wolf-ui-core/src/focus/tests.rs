@@ -4,7 +4,7 @@ use super::NavDirection;
 use super::scroll::reveal_offset;
 use super::search::{Area, nearest};
 use super::state::Candidate;
-use super::{Control, Focus, Navigation, Pointer, PointerFocus, Rect, Viewport};
+use super::{Control, Navigation, Pointer, PointerFocus, Rect, Viewport};
 
 fn el(key: &'static str, rect: Rect) -> Control<'static> {
     Control {
@@ -17,6 +17,9 @@ fn el(key: &'static str, rect: Rect) -> Control<'static> {
         viewport: None,
     }
 }
+
+/// Focus on a single screen.
+type Focus = super::Focus<()>;
 
 fn store(controls: &[Control<'_>]) -> Focus {
     let mut focus = Focus::default();

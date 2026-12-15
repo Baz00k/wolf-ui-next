@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
+use super::screen::Screens;
 use super::scroll::{ScrollTarget, reveal_target};
 use super::search::{Area, nearest, nearest_to};
 use super::{NavDirection, Rect};
@@ -115,8 +116,10 @@ pub struct PageTarget {
 /// each frame it builds ([`Focus::building`]) and reads of the frame on screen ([`Focus::store`]);
 /// the methods answer where focus goes. A read must describe the frame on screen when it is
 /// stored.
-#[derive(Debug, Default)]
-pub struct Focus {
+///
+/// `S` names a screen: each screen remembers its own focus ([`Focus::enter`]).
+#[derive(Debug)]
+pub struct Focus<S> {
     /// The last key focus moved to or was seen on: the ring the views draw.
     current: Option<String>,
     /// The ask the UI has not confirmed yet.
@@ -136,9 +139,26 @@ pub struct Focus {
     snapped: bool,
     /// Scroll padding per viewport key, declared by the screen.
     scroll_margins: HashMap<String, f32>,
+    pub(super) screens: Screens<S>,
 }
 
-impl Focus {
+impl<S> Default for Focus<S> {
+    fn default() -> Self {
+        Self {
+            current: None,
+            pending: PendingFocus::None,
+            builds: Cell::default(),
+            asked_in: 0,
+            stored_in: 0,
+            items: Vec::new(),
+            snapped: false,
+            scroll_margins: HashMap::new(),
+            screens: Screens::default(),
+        }
+    }
+}
+
+impl<S> Focus<S> {
     /// The key focus is on, as far as the product knows. Views can style with it.
     pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
@@ -187,15 +207,20 @@ impl Focus {
         self.builds.get()
     }
 
-    /// Record an ask for `key`. A `when_shown` ask survives built frames until the control shows.
-    pub fn ask(&mut self, key: String, when_shown: bool) {
-        self.current = Some(key.clone());
+    /// Record an ask for `key` that the next built frame resolves.
+    pub fn ask(&mut self, key: String) {
+        self.record_ask(PendingFocus::NextBuild(key));
+    }
+
+    /// Record an ask for `key` that survives built frames until the control shows.
+    pub fn ask_when_shown(&mut self, key: String) {
+        self.record_ask(PendingFocus::WhenShown(key));
+    }
+
+    fn record_ask(&mut self, pending: PendingFocus) {
+        self.current = pending.key().map(str::to_owned);
         self.asked_in = self.builds.get();
-        self.pending = if when_shown {
-            PendingFocus::WhenShown(key)
-        } else {
-            PendingFocus::NextBuild(key)
-        };
+        self.pending = pending;
     }
 
     /// Whether a frame has been built since focus was last asked for.
@@ -204,12 +229,14 @@ impl Focus {
     }
 
     /// Whether a `when_shown` ask is still waiting for its control.
-    pub fn awaiting_shown(&self) -> bool {
+    pub(super) fn awaiting_shown(&self) -> bool {
         matches!(self.pending, PendingFocus::WhenShown(_))
     }
 
-    /// Drop the outstanding ask: it belongs to a screen that is being left.
-    pub fn cancel_ask(&mut self) {
+    /// The screen is being left: drop the snapshot of its controls and the outstanding ask,
+    /// which belong to it.
+    pub fn leave(&mut self) {
+        self.invalidate();
         self.pending = PendingFocus::None;
     }
 
@@ -218,6 +245,11 @@ impl Focus {
     pub fn mirror(&mut self, key: String) {
         self.current = Some(key);
         self.pending = PendingFocus::None;
+    }
+
+    /// Nothing is focused any more.
+    pub(super) fn blur(&mut self) {
+        self.current = None;
     }
 
     /// `key` is being activated. `ask`: the caller asks for focus on it in the same change,
@@ -298,7 +330,7 @@ impl Focus {
         self.stored_in = self.builds.get();
     }
 
-    /// Whether a snapshot was stored since the last [`Focus::invalidate`].
+    /// Whether a snapshot was stored since the screen's focus was last reset.
     pub fn snapped(&self) -> bool {
         self.snapped
     }
@@ -318,7 +350,7 @@ impl Focus {
 
     /// Drop the geometry snapshot: the elements it describes belong to a screen that is no
     /// longer showing. Only the rects go.
-    pub fn invalidate(&mut self) {
+    pub(super) fn invalidate(&mut self) {
         self.items.clear();
         self.snapped = false;
     }
@@ -328,15 +360,6 @@ impl Focus {
             .iter()
             .find(|i| i.live(modal_open))
             .map(|i| i.key.clone())
-    }
-
-    /// The first candidate to focus. With none, nothing is focused any more.
-    pub fn first_or_blur(&mut self, modal_open: bool) -> Option<String> {
-        let first = self.first(modal_open);
-        if first.is_none() {
-            self.current = None;
-        }
-        first
     }
 
     /// Where an arrow in `dir` from `origin` goes, from the snapshot.

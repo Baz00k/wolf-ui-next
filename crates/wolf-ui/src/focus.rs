@@ -5,10 +5,10 @@
 //! snapshot refreshed by `on_layout` observers and re-read once from the presented frame when a
 //! commit since the last read may have changed the focusable set. Nothing runs per frame.
 
-use std::collections::HashMap;
-
 use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
-use wolf_ui_core::focus::{ActivationEcho, Focus, Navigation, PageTarget, Pointer, PointerFocus};
+use wolf_ui_core::focus::{
+    ActivationEcho, Focus, Navigation, OwedEntry, PageTarget, Pointer, PointerFocus,
+};
 
 use crate::state::{Screen, State};
 
@@ -19,34 +19,13 @@ use frame::Frame;
 
 pub use wolf_ui_core::focus::NavDirection;
 
-/// The screen-entry focus policy, one for every screen: on entering a screen, focus goes back to
-/// the control the user left there ([`remember`]) or, with nothing remembered, to the screen's
-/// entry control ([`crate::screens::entry_focus`]) once the screen has laid out. While that
-/// control does not exist yet the screen's first candidate stands in.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-enum Entry {
-    /// Owed: placed on the screen's first laid-out frame. The app starts here.
-    #[default]
-    Owed,
-    /// A scene starts with this key focused: placed on the first laid-out frame instead of the
-    /// screen's own entry control.
-    #[cfg(any(test, feature = "dev-scenes"))]
-    Seeded(String),
-    /// The first candidate stands in while the entry control is loading.
-    Fallback,
-    /// Placed: remembered focus was restored, the entry control (or a dialog) took focus.
-    Placed,
-}
-
 #[derive(Default)]
 pub struct FocusState {
-    /// The product focus and the geometry snapshot it navigates from. Its asks are Rune's
-    /// `Tx::focus` (resolved when the asking change commits) and `Tx::focus_when_shown` (kept by
-    /// Rune until an element with the key shows).
-    core: Focus,
-    entry: Entry,
-    /// Last focused key per screen (each profile's library has its own), so Back restores focus.
-    remembered: HashMap<Screen, String>,
+    /// The product focus, each screen's focus memory, and the geometry snapshot navigation runs
+    /// from. Its asks are Rune's `Tx::focus` (resolved when the asking change commits, i.e. the
+    /// next view build) and `Tx::focus_when_shown` (kept by Rune until an element with the key
+    /// shows).
+    core: Focus<Screen>,
     /// The key `activate_focused` synthesised, waiting for its one echo through
     /// `input::on_key_capture`.
     activation_echo: ActivationEcho<Key>,
@@ -86,9 +65,7 @@ impl FocusState {
     /// frame to focus from; the interactive path is [`focus_key`].
     #[cfg(any(test, feature = "dev-scenes"))]
     pub fn seed(&mut self, key: impl Into<String>) {
-        let key = key.into();
-        self.core.mirror(key.clone());
-        self.entry = Entry::Seeded(key);
+        self.core.seed(key.into());
     }
 
     /// A view commit is being built. The root views call this once per build; asks made before it
@@ -295,14 +272,8 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
 /// keys continues from where the user came from even while the grid is still loading. With
 /// nothing remembered the screen owes its entry focus, placed by [`resolve_entry`].
 pub fn screen_entered(s: &mut State, tx: &mut Tx) {
-    s.focus.core.invalidate();
-    match s.focus.remembered.get(&s.screen).cloned() {
-        Some(key) => {
-            s.focus.entry = Entry::Placed;
-            s.focus.core.ask(key.clone(), true);
-            tx.focus_when_shown(key, true);
-        }
-        None => s.focus.entry = Entry::Owed,
+    if let Some(key) = s.focus.core.enter(&s.screen) {
+        tx.focus_when_shown(key, true);
     }
 }
 
@@ -310,21 +281,14 @@ pub fn screen_entered(s: &mut State, tx: &mut Tx) {
 /// entry control (`entry_key`), else its first candidate standing in until [`entry_ready`]. The
 /// screen's first laid-out frame calls this: navigation happens before new elements have rects.
 pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option<String>) {
-    let key = match &s.focus.entry {
-        Entry::Fallback | Entry::Placed => return,
-        #[cfg(any(test, feature = "dev-scenes"))]
-        Entry::Seeded(key) => Some(key.clone()),
-        Entry::Owed => entry_key(s),
+    let key = match s.focus.core.owed_entry() {
+        None => return,
+        Some(OwedEntry::Seeded(key)) => Some(key),
+        Some(OwedEntry::Screen) => entry_key(s),
     };
-    match key {
-        Some(key) => {
-            s.focus.entry = Entry::Placed;
-            focus_key(s, tx, key);
-        }
-        None => {
-            s.focus.entry = Entry::Fallback;
-            restore_or_first(s, tx);
-        }
+    match s.focus.core.place_entry(key) {
+        Some(key) => focus_key(s, tx, key),
+        None => restore_or_first(s, tx),
     }
 }
 
@@ -332,8 +296,7 @@ pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option
 /// frame): it takes over from the first candidate that stood in for it. Focus the user or a
 /// scene already placed is left alone.
 pub fn entry_ready(s: &mut State, tx: &mut Tx, key: String) {
-    if matches!(s.focus.entry, Entry::Owed | Entry::Fallback) {
-        s.focus.entry = Entry::Placed;
+    if s.focus.core.entry_shown() {
         focus_key(s, tx, key);
     }
 }
@@ -344,11 +307,11 @@ pub fn entry_ready(s: &mut State, tx: &mut Tx, key: String) {
 /// place data lands, so a screen whose sections load into placeholder rows of the same size
 /// (Settings) needs no layout change to hand focus over.
 pub fn data_landed(s: &mut State, tx: &mut Tx, entry: fn(&State) -> Option<String>) {
-    if s.focus.entry != Entry::Fallback {
+    if !s.focus.core.standing_in() {
         return;
     }
     if let Some(key) = entry(s) {
-        s.focus.entry = Entry::Placed;
+        s.focus.core.entry_placed();
         request_when_shown(s, tx, key);
     }
 }
@@ -385,13 +348,13 @@ pub fn rect_of(s: &State, key: &str) -> Option<[f32; 4]> {
 /// Something placed the current screen's focus on purpose (a library landing, a dialog opening),
 /// so no entry focus is owed any more.
 pub fn entry_placed(s: &mut State) {
-    s.focus.entry = Entry::Placed;
+    s.focus.core.entry_placed();
 }
 
 /// Whether the current screen's first laid-out frame has placed its entry focus (or its stand-in).
 #[cfg(any(test, feature = "dev-scenes"))]
 pub fn entry_settled(s: &State) -> bool {
-    matches!(s.focus.entry, Entry::Fallback | Entry::Placed)
+    s.focus.core.entry_settled()
 }
 
 /// Restore the control remembered on this screen, else focus its first candidate.
@@ -399,22 +362,16 @@ pub fn entry_settled(s: &State) -> bool {
 /// Also a snapshot boundary: the first candidate needs this screen's laid-out frame, so the
 /// geometry is read again rather than resolved from rects that may belong to the screen before.
 fn restore_or_first(s: &mut State, tx: &mut Tx) {
-    s.focus.core.invalidate();
-    if let Some(key) = s.focus.remembered.get(&s.screen).cloned() {
-        s.focus.core.ask(key.clone(), true);
+    if let Some(key) = s.focus.core.restore(&s.screen) {
         tx.focus_when_shown(key, true);
         return;
     }
     read_elements_on_screen(s, tx, move |s: &mut State, elements, tx| {
-        // A specific control can claim focus while the screen is still drawing: a library that
-        // lands before its first frame calls `focus_after_load`, whose `focus_when_shown` Rune
-        // keeps until the card mounts. Landing the first candidate here would replace that ask.
-        let claimed = s.focus.core.awaiting_shown();
+        // A library that lands before its first frame calls `focus_after_load`, whose
+        // `focus_when_shown` Rune keeps until the card mounts.
+        let stand_in = s.focus.core.stand_in();
         s.focus.store(&s.screen, elements);
-        if claimed {
-            return;
-        }
-        if let Some(key) = s.focus.core.first_or_blur(modal_open(s)) {
+        if let Some(key) = s.focus.core.place_stand_in(stand_in, modal_open(s)) {
             land(s, tx, key);
         }
     });
@@ -431,8 +388,7 @@ pub fn refocus_screen(s: &mut State, tx: &mut Tx) {
 /// can never resolve against the previous screen's rects. A pending ask belongs to the screen
 /// being left and is dropped too: the new screen's entry focus claims focus.
 pub fn invalidate_snapshot(s: &mut State) {
-    s.focus.core.invalidate();
-    s.focus.core.cancel_ask();
+    s.focus.core.leave();
 }
 
 /// Remember `key` as the focus to restore when the current screen is shown again, without moving
@@ -441,7 +397,7 @@ pub fn invalidate_snapshot(s: &mut State) {
 /// Must run synchronously, on the screen being left: a snapshot read is deferred, and by then the
 /// screen has changed, so the outgoing card would be remembered under the *new* screen's slot.
 pub fn remember(s: &mut State, key: impl Into<String>) {
-    s.focus.remembered.insert(s.screen.clone(), key.into());
+    s.focus.core.remember(&s.screen, key.into());
 }
 
 /// Forget the remembered focus for the current screen.
@@ -450,7 +406,7 @@ pub fn remember(s: &mut State, key: impl Into<String>) {
 /// again on each mount. Without this [`screen_entered`] would put focus back on the last control
 /// of the previous visit.
 pub fn forget_screen(s: &mut State) {
-    s.focus.remembered.remove(&s.screen);
+    s.focus.core.forget(&s.screen);
 }
 
 /// Focus `key` explicitly (autofocus, a dialog opener, a list restoring its own row).
@@ -476,7 +432,7 @@ pub fn focus_key(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// a dialog control is not where Back should return on this screen.
 pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.core.ask(key.clone(), false);
+    s.focus.core.ask(key.clone());
     tx.focus(key, true);
 }
 
@@ -485,7 +441,7 @@ pub fn request(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
 /// so the first card takes focus when the data lands instead of the header staying focused.
 pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
-    s.focus.core.ask(key.clone(), true);
+    s.focus.core.ask_when_shown(key.clone());
     tx.focus_when_shown(key, true);
 }
 
@@ -566,10 +522,7 @@ fn land(s: &mut State, tx: &mut Tx, key: String) {
 /// [`land`] with the reveal step optional: hover focus moves the same focus state without
 /// scrolling.
 fn land_at(s: &mut State, tx: &mut Tx, key: String, reveal: bool) {
-    if s.focus.remembered.get(&s.screen) != Some(&key) {
-        s.focus.remembered.insert(s.screen.clone(), key.clone());
-    }
-    s.focus.core.ask(key.clone(), false);
+    s.focus.core.land(&s.screen, &key);
     tx.focus(key.clone(), true);
     if reveal {
         // Reveal the focused element on a 220 ms ease-out, just far enough, cancelling any glide

@@ -10,11 +10,13 @@
 //! [`Control`]s and applies the returned focus key, scroll page, or reread request.
 
 mod activation;
+mod screen;
 mod scroll;
 mod search;
 mod state;
 
 pub use activation::ActivationEcho;
+pub use screen::{OwedEntry, StandIn};
 pub use scroll::ScrollTarget;
 pub use search::Area;
 pub use state::{Control, Focus, Navigation, PageTarget, Pointer, PointerFocus, Viewport};
