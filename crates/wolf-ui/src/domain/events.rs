@@ -24,9 +24,8 @@ use crate::state::State;
 pub struct EventUpdate {
     /// What changed on screen.
     pub update: Update,
-    /// The apps screen's refresh timer pauses or resumes. The caller requests a poll so the poll
-    /// hook re-reads it.
-    pub poll: bool,
+    /// This session's joined lobby changed, so the apps screen's refresh timer pauses or resumes.
+    pub joined_lobby_changed: bool,
 }
 
 /// How long to wait before reconnecting after the stream ends (Wolf restarted, or the
@@ -61,10 +60,8 @@ pub fn start_listener(s: &State) {
                     move |event| {
                         events.update_if(move |s, tx| {
                             let applied = apply(s, &event);
-                            if applied.poll {
-                                tx.request_poll();
-                            }
-                            crate::api::commit(s, tx, applied.update)
+                            let update = crate::api::event_update(tx, applied);
+                            crate::api::commit(s, tx, update)
                         });
                     },
                 )
@@ -97,10 +94,7 @@ fn resync(s: &mut State) -> bool {
             |client| async move { client.lobbies().list().await },
             |s, tx, result| {
                 let applied = resync_lobbies(s, result);
-                if applied.poll {
-                    tx.request_poll();
-                }
-                applied.update
+                crate::api::event_update(tx, applied)
             },
         );
     }
@@ -114,7 +108,7 @@ fn resync_lobbies(s: &mut State, result: Result<LobbyListResponse, ApiError>) ->
             tracing::warn!(%error, "failed to resync lobbies after the event stream dropped");
             EventUpdate {
                 update: Update::Unchanged,
-                poll: false,
+                joined_lobby_changed: false,
             }
         }
     }
@@ -124,7 +118,7 @@ fn resync_lobbies(s: &mut State, result: Result<LobbyListResponse, ApiError>) ->
 /// this session is streaming. Returns what changed on screen and whether the apps screen's
 /// refresh timer pauses or resumes.
 fn apply_lobby_list(s: &mut State, lobbies: Vec<Lobby>) -> EventUpdate {
-    let mut poll = false;
+    let mut joined_lobby_changed = false;
     if let Ok(session_id) = &s.domain.session_id {
         let joined = lobbies
             .iter()
@@ -132,7 +126,7 @@ fn apply_lobby_list(s: &mut State, lobbies: Vec<Lobby>) -> EventUpdate {
             .map(|lobby| lobby.id.clone());
         if s.domain.joined_lobby != joined {
             s.domain.joined_lobby = joined;
-            poll = true;
+            joined_lobby_changed = true;
         }
     }
 
@@ -154,7 +148,7 @@ fn apply_lobby_list(s: &mut State, lobbies: Vec<Lobby>) -> EventUpdate {
     }
     EventUpdate {
         update: (listed | apps_changed).into(),
-        poll,
+        joined_lobby_changed,
     }
 }
 
@@ -162,16 +156,16 @@ pub fn apply(s: &mut State, event: &WolfEvent) -> EventUpdate {
     if let WolfEvent::PairRequested(_) = event {
         return EventUpdate {
             update: pairing::on_pair_requested(s).into(),
-            poll: false,
+            joined_lobby_changed: false,
         };
     }
 
     let changed = apply_lobby_event(s, event);
     // Nothing on screen changes, but the apps screen's refresh timer pauses or resumes.
-    let poll = follow_this_session(s, event);
+    let joined_lobby_changed = follow_this_session(s, event);
     EventUpdate {
         update: changed.into(),
-        poll,
+        joined_lobby_changed,
     }
 }
 

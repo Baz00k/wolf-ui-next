@@ -12,6 +12,7 @@ use std::sync::Arc;
 use rune::{AppHandle, Tx};
 
 use crate::domain::Outcome;
+use crate::domain::events::EventUpdate;
 use crate::state::State;
 
 /// What applying a background result did to [`State`].
@@ -34,6 +35,15 @@ impl From<bool> for Update {
             Self::Unchanged
         }
     }
+}
+
+/// Request the poll hook when this session's joined lobby changed, returning the update to
+/// commit. Requesting before [`commit`] lets the same frame rebuild with the timer's new state.
+pub(crate) fn event_update(tx: &mut Tx, applied: EventUpdate) -> Update {
+    if applied.joined_lobby_changed {
+        tx.request_poll();
+    }
+    applied.update
 }
 
 /// Commit an [`Update`] inside an `AppHandle::update_if`: returns whether the view must rebuild.
