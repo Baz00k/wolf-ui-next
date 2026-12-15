@@ -1,5 +1,5 @@
 //! The one interactive surface every control is built on: [`super::Button`], the bare
-//! [`super::focusable_tx`], grid cards, dialog action rows and the header icon buttons.
+//! [`super::list::ListRow`], grid cards, dialog action rows and the header icon buttons.
 //!
 //! Product rule: **focus is the only highlight.** A mouse hovering a control moves the one shared
 //! focus to it (`focus::hover_at`), so the hovered look *is* the keyboard/gamepad focus look.

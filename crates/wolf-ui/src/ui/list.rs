@@ -2,7 +2,7 @@
 //! rows that are one focus target each, with a title, a wrapping description and a trailing
 //! value, switch, status or action label.
 //!
-//! A row is the whole hit and focus target, built on [`super::focusable_tx`], so A / Enter /
+//! A row is the whole hit and focus target, built on [`super::interactive::interactive`], so A / Enter /
 //! Space / click / tap do one thing and the shared ring is the focus look. A busy row stays
 //! focusable (a press is ignored) so focus never drops out from under the player while a save
 //! or an update runs. Sizes are design points: the global UI scale ([`crate::theme::ui_scale`])
@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use rune::{Color, El, TextStr, TextStyle, Tx, col, el, row, text};
 
 use super::dialog::PointerHost;
-use super::interactive::Confirm;
+use super::interactive::{Confirm, Control, Look, Ring, interactive};
 use crate::theme::{border, bp, palette, radius, space};
 
 /// Widest a list column grows at this window width (`None`: the full width).
@@ -167,7 +167,14 @@ impl ListRow {
         let confirm = self.confirm;
         let content = self.content(false);
 
-        let mut row = super::focusable_tx(key, label, confirm, on_press, content).w_full();
+        let mut row = interactive(
+            Control::new(key, label, Look::Bare, Ring::Control).confirm(confirm),
+            on_press,
+        )
+        .radius(radius::LG)
+        .press_scale(0.985)
+        .child(content)
+        .w_full();
         if busy {
             row = row.aria_disabled(true);
         }
