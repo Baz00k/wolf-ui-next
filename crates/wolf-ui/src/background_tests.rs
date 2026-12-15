@@ -3,6 +3,7 @@
 //! event stream resyncs.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::time::Duration;
 
 use rune::{AppSpec, Cx, El, Env, Runtime};
@@ -29,7 +30,7 @@ fn views() -> usize {
 }
 
 /// The production app (poll hook, services on ready) talking to `wolf`, as session 4242 with
-/// every settings permission, once its profiles have loaded.
+/// every settings permission, once its profiles and their avatars have loaded.
 fn app(wolf: &MockWolf) -> Runtime<State> {
     let mut rt = boot(wolf);
     assert!(
@@ -40,6 +41,7 @@ fn app(wolf: &MockWolf) -> Runtime<State> {
         wolf.wait(|| wolf.event_streams() == 1),
         "the event stream opens"
     );
+    icons_land(&mut rt, wolf);
     rt
 }
 
@@ -102,6 +104,44 @@ fn settle(rt: &mut Runtime<State>) {
     for _ in 0..30 {
         rt.frame(0.001);
     }
+}
+
+/// Every icon path the loaded profiles and libraries draw.
+fn icon_paths(s: &State) -> HashSet<&str> {
+    let profiles = s
+        .domain
+        .profiles_ready()
+        .into_iter()
+        .flat_map(|data| data.profiles())
+        .map(|profile| profile.icon_png_path.as_str());
+    let apps = s
+        .domain
+        .loaded_apps()
+        .flat_map(|data| &data.apps)
+        .filter_map(|app| app.icon_png_path.as_deref());
+    profiles
+        .chain(apps)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .collect()
+}
+
+/// Run frames until every icon in [`icon_paths`] has landed. The stand-in Wolf has no icons
+/// (`get-icon` is a 404), so each ends as a monogram. Until then its disk-cache read or fetch is
+/// out and lands later as a request and a rebuild, inside a window a test expects to be quiet.
+fn icons_land(rt: &mut Runtime<State>, wolf: &MockWolf) {
+    let landed = |s: &State| {
+        let wanted = icon_paths(s).len();
+        let stats = crate::images::stats(s);
+        stats.entries == wanted && stats.failed == wanted
+    };
+    assert!(
+        pump(rt, landed),
+        "every icon on screen lands: {:?} {:?}",
+        crate::images::stats(&rt.state),
+        wolf.log()
+    );
+    settle(rt);
 }
 
 fn navigate(rt: &mut Runtime<State>, to: Screen) {
@@ -183,15 +223,7 @@ fn a_pair_request_away_from_settings_fetches_nothing() {
 #[test]
 fn an_unchanged_refresh_does_not_rebuild_the_view() {
     let wolf = MockWolf::start();
-    let mut rt = app(&wolf);
-    navigate(
-        &mut rt,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string(),
-        },
-    );
-    assert!(pump(&mut rt, apps_ready));
-    settle(&mut rt);
+    let mut rt = on_alices_apps(&wolf);
     let views_before = views();
     let requests_before = wolf.count("GET /api/v1/profiles");
 
@@ -249,7 +281,7 @@ fn on_alices_apps(wolf: &MockWolf) -> Runtime<State> {
         },
     );
     assert!(pump(&mut rt, apps_ready));
-    settle(&mut rt);
+    icons_land(&mut rt, wolf);
     rt
 }
 
