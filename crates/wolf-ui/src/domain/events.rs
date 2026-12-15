@@ -48,7 +48,7 @@ pub fn start_listener(s: &State) {
             let opened = handle.clone();
             let result = client
                 .events()
-                .listen_with_open(
+                .listen(
                     move || {
                         if reconnecting {
                             opened.update_if(|s, tx| {
