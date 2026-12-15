@@ -331,17 +331,17 @@ struct GridLayout {
     py: f32,
     /// The grid's border-box width, capped at [`GRID_MAX_WIDTH`].
     width: f32,
-    /// How many tracks `auto-fill` creates at this width: 4 at 1920, 5 at 2560.
+    /// How many tracks [`CardGrid::capacity`] creates at this width: 4 at 1920, 5 at 2560.
     columns: usize,
-    /// The whole track row: `columns * column + (columns - 1) * gap`. Empty `auto-fill` tracks
-    /// are kept, so a short last row stays left-aligned with this block rather than centred.
+    /// The whole track row: `columns * column + (columns - 1) * gap`. Empty tracks are kept,
+    /// so a short last row stays left-aligned with this block rather than centred.
     tracks_width: f32,
 }
 
 /// Grid track sizing.
 ///
-/// The breakpoints are 1280 and 1536 pt, and every size is a plain 16 pt rem rather than the
-/// app-wide couch scale. `auto-fill` counts tracks at the track's max (352 pt), so a 1920 pt
+/// The breakpoints are 1280 and 1536 pt, and every size is a plain 16 pt unit rather than the
+/// app-wide couch scale. [`CardGrid::capacity`] counts tracks at the 352 pt maximum, so a 1920 pt
 /// window shows four cards and a 2560 pt one shows five, with the leftover centred.
 fn grid_layout(window: f32) -> GridLayout {
     let grid = CardGrid::at(window);
@@ -354,7 +354,7 @@ fn grid_layout(window: f32) -> GridLayout {
     };
     let width = (window - 2.0 * gutter).clamp(0.0, GRID_MAX_WIDTH);
     let inner = width - 2.0 * grid.pad;
-    // `auto-fill` keeps every track it creates, so the columns are the full capacity.
+    // Empty tracks are kept, so the columns are the full capacity.
     let columns = grid.capacity(inner, APP_GRID_COLUMNS);
     let column = grid.track_width(inner, columns);
     GridLayout {
@@ -384,9 +384,9 @@ fn cell(index: usize, column: f32, card: El) -> El {
 
 /// A centred block of tracks.
 ///
-/// `auto-fill` keeps empty tracks, so a short last row would start at the grid's first track
-/// rather than follow the centred block. Building explicit rows and centring the block keeps a
-/// short row aligned with a full one.
+/// Empty tracks are kept, so a short last row starts at the grid's first track rather than
+/// following the centred block. Building explicit rows and centring the block keeps a short row
+/// aligned with a full one.
 fn grid(cells: Vec<El>, layout: GridLayout) -> El {
     let mut grid = col()
         .key("apps/grid")

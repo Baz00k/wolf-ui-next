@@ -1,8 +1,8 @@
-//! The auto-repeating track math the profiles and apps grids share.
+//! The track math the profiles and apps grids share.
 //!
-//! Every size is a plain rem (16 pt), so the grid does not follow the couch scale. Each screen
-//! builds its own rows from these numbers: profiles collapses the tracks no card occupies
-//! (`auto-fit`), the apps library keeps them (`auto-fill`).
+//! Every size is a plain 16 pt unit, so the grid does not follow the couch scale. Each screen
+//! builds its own rows from these numbers: profiles collapses the columns to the cards present,
+//! while the apps library keeps empty tracks so a short last row stays left-aligned.
 
 use crate::theme::{bp, space};
 
@@ -13,7 +13,8 @@ pub struct CardGrid {
     pub gap: f32,
     /// The grid's own padding.
     pub pad: f32,
-    /// One track's `minmax()` bounds.
+    /// One track's minimum and maximum width, the bounds [`CardGrid::capacity`] and
+    /// [`CardGrid::track_width`] size tracks within.
     min_track: f32,
     max_track: f32,
 }
@@ -74,7 +75,7 @@ mod tests {
 
     #[test]
     fn tracks_follow_the_breakpoints() {
-        // 1920: the 1752 pt content fits four 22 rem tracks; every card reaches the cap.
+        // 1920: the 1752 pt content fits four 352 pt tracks; every card reaches the cap.
         let grid = CardGrid::at(1920.0);
         assert_eq!((grid.gap, grid.pad), (space::S8, space::S5));
         assert_eq!(grid.capacity(1752.0, 6), 4);
@@ -83,7 +84,7 @@ mod tests {
         assert_eq!(grid.track_width(1752.0, 2), 352.0);
         // `max_columns` caps a wide row.
         assert_eq!(CardGrid::at(3840.0).capacity(3600.0, 5), 5);
-        // Below `sm:` the 14–18 rem ramp applies.
+        // Below `sm:` the 224–288 pt track bounds apply.
         let narrow = CardGrid::at(800.0);
         assert_eq!((narrow.gap, narrow.pad), (space::S4, space::S2));
         assert!(narrow.track_width(712.0, 3) <= 288.0);

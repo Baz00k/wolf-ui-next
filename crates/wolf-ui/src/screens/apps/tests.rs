@@ -111,8 +111,8 @@ fn grid_track_sizing_follows_the_breakpoints_and_max_width() {
 
 #[test]
 fn a_short_row_stays_left_aligned_with_the_grid_tracks() {
-    // Alice has three apps: `auto-fill` still lays out four 352 pt tracks, so the cards sit
-    // in the first three tracks (x = 208, 592, 976) instead of being centred as a group.
+    // Alice has three apps: empty tracks are kept, so the grid lays out four 352 pt tracks and
+    // the cards sit in the first three (x = 208, 592, 976) instead of being centred as a group.
     let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::covers);
     let ids = card_ids_for(&rt.state, fixtures::ALICE_PROFILE_ID);
     let xs = ids

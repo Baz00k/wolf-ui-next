@@ -36,7 +36,7 @@ pub struct ProfilesState {
     retried: bool,
 }
 
-/// The grid never draws more than five 22 rem tracks; narrow windows fit fewer.
+/// The grid never draws more than five 352 pt tracks; narrow windows fit fewer.
 const COLUMNS: usize = 5;
 
 /// At the 16 pt root: `352 * 5 + 32 * 4` points, the widest the grid gets even on ultra-wides.
@@ -181,12 +181,13 @@ fn loading_body(
         )
 }
 
-/// The persona card grid, centered and wrapping like `repeat(auto-fit, minmax(18rem, 22rem))`.
+/// The persona card grid, centered with its columns collapsed to the cards present.
 ///
-/// Track count comes from the repeat's maximum track size; tracks no card occupies collapse.
-/// The whole track block is centered, and every card keeps its column, so a short last row is
-/// left-aligned inside that block rather than centered under it. Building explicit rows around
-/// one centered block reproduces both behaviours; `flex-wrap` would center each row separately.
+/// [`CardGrid::capacity`] counts columns at the 352 pt maximum track; tracks no card occupies
+/// collapse, and [`CardGrid::track_width`] sizes the occupied columns. The whole track block is
+/// centered, and every card keeps its column, so a short last row is left-aligned inside that
+/// block rather than centered under it. Building explicit rows around one centered block keeps
+/// both behaviours.
 fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item = El>) -> El {
     let cards: Vec<El> = cards.into_iter().collect();
     let columns = grid.capacity(grid_width, COLUMNS);
