@@ -2,6 +2,7 @@
 
 use crate::state::State;
 
+/// The key of the element Rune shows focused, if any.
 pub fn focused(rt: &rune::Runtime<State>) -> Option<String> {
     rt.elements()
         .into_iter()
