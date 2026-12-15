@@ -1,84 +1,45 @@
-//! Input: gamepad (gilrs), keyboard mapping, key repeat, current input mode.
+//! Input: Rune's keyboard, pointer and touch events and the gamepad reader's events, applied to
+//! `State` through the decisions in [`wolf_ui_core::input`].
 
 mod gamepad;
 mod keyboard;
-mod repeat;
 
 use std::sync::mpsc;
 
 use rune::{AppHandle, KeyEvent, Tx};
+use wolf_ui_core::input::InputModeState;
+use wolf_ui_core::input::keyboard::{KeyPress, RepeatEvent};
 
 use crate::audio::Sound;
-use crate::focus::NavDirection;
 use crate::state::State;
 
-pub use gamepad::GamepadFamily;
 #[cfg(test)]
-pub(crate) use gamepad::{GamepadEvent, PadState, apply as apply_gamepad, tests::gilrs_press};
-
-/// Abstract UI action, produced by every input device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    Up,
-    Down,
-    Left,
-    Right,
-    Confirm,
-    Back,
-    /// Menu button / `Y` / `F`: screen-owned (the apps sort menu).
-    Menu,
-    PageUp,
-    PageDown,
-}
-
-/// Which device the user last touched, so footers can show matching button glyphs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum InputMode {
-    #[default]
-    Keyboard,
-    Pointer,
-    Touch,
-    Gamepad(GamepadFamily),
-}
+pub(crate) use gamepad::{apply as apply_gamepad, tests::gilrs_press};
+#[cfg(test)]
+pub(crate) use wolf_ui_core::input::gamepad::{GamepadEvent, PadState};
+pub use wolf_ui_core::input::{Action, GamepadFamily, InputMode};
 
 #[derive(Default)]
 pub struct InputState {
-    mode: InputMode,
+    mode: InputModeState,
     /// The last action that reached [`dispatch`], for tests and diagnostics.
     pub last_action: Option<Action>,
     /// How many actions reached [`dispatch`], for tests and diagnostics.
     pub dispatched: u64,
     /// Keyboard repeat worker; `None` headless or before `start_services`.
-    repeat: Option<mpsc::Sender<keyboard::RepeatEvent>>,
-    /// The keyboard or a gamepad drives, so the mouse cursor is hidden until it really moves.
-    cursor_hidden: bool,
-    /// Where the last mouse move put the pointer (window points). A move to the same point is
-    /// not the user moving the mouse: compositors re-send pointer enter/motion after the cursor
-    /// image changes, and Rune re-reports a still pointer when layout moves under it.
-    pointer_at: Option<(f32, f32)>,
+    repeat: Option<mpsc::Sender<RepeatEvent>>,
 }
 
 /// The last-used device family. Keyboard until something else is used.
 pub fn input_mode(s: &State) -> InputMode {
-    s.input.mode
+    s.input.mode.current()
 }
 
-/// Record the device the user just used. Every keyboard or gamepad action hides the mouse cursor
-/// (even when the mode did not change: a hover in between showed it again); the next real mouse
-/// move shows it ([`pointer_moved`]). Returns whether anything visible changed.
+/// Record the device the user just used ([`InputModeState::set`]): a keyboard or gamepad action
+/// hides the mouse cursor until the next real mouse move ([`pointer_moved`]). Returns whether
+/// anything visible changed.
 pub(crate) fn set_input_mode(s: &mut State, mode: InputMode) -> bool {
-    let hide = matches!(mode, InputMode::Keyboard | InputMode::Gamepad(_));
-    let cursor_changed = hide && !s.input.cursor_hidden;
-    if hide {
-        s.input.cursor_hidden = true;
-    }
-    if s.input.mode == mode {
-        return cursor_changed;
-    }
-
-    tracing::debug!(target: "wolf-ui-input", "input mode {:?} -> {:?}", s.input.mode, mode);
-    s.input.mode = mode;
-    true
+    s.input.mode.set(mode)
 }
 
 /// The mouse cursor for the root view `root`: the hand over controls (`not-allowed` over disabled
@@ -87,7 +48,7 @@ pub(crate) fn set_input_mode(s: &mut State, mode: InputMode) -> bool {
 /// an ancestor's explicit cursor, so they are left unset while hidden; every element then
 /// inherits the root's.
 pub fn pointer_cursor(s: &State, cx: &mut rune::Cx<State>, root: rune::El) -> rune::El {
-    if s.input.cursor_hidden {
+    if s.input.mode.cursor_hidden() {
         return root.cursor(rune::Cursor::Hidden);
     }
     cx.press_cursor(rune::Cursor::Pointer);
@@ -101,15 +62,12 @@ pub fn pointer_cursor(s: &State, cx: &mut rune::Cx<State>, root: rune::El) -> ru
 /// steal focus from the keyboard), and Rune re-reports a still pointer when layout moves under it
 /// (a keyboard scroll must not take focus).
 pub(crate) fn pointer_moved(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
-    if p.touch() {
-        return;
+    if s.input
+        .mode
+        .pointer_moved((p.window_x, p.window_y), p.touch())
+    {
+        crate::focus::hover_at(s, tx, p);
     }
-    let at = (p.window_x, p.window_y);
-    if s.input.pointer_at.replace(at) == Some(at) {
-        return;
-    }
-    s.input.cursor_hidden = false;
-    crate::focus::hover_at(s, tx, p);
 }
 
 /// Spawn the gamepad reader and the keyboard repeat worker (called once from
@@ -140,32 +98,31 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
-    // Typing and editing keys belong to a focused text field. Escape still blurs the field
-    // through Rune's own handling.
-    if tx.text_focused() {
+    // A focused text field keeps every key; Escape still blurs the field through Rune's own
+    // handling.
+    let press = wolf_ui_core::input::keyboard::key_pressed(
+        keyboard::core_key(&key.key),
+        tx.text_focused(),
+        tx.key_repeat(),
+    );
+    if press == KeyPress::Ignored {
         return false;
     }
-
-    let Some(action) = keyboard::map_key(&key.key) else {
-        return false;
-    };
 
     set_input_mode(s, InputMode::Keyboard);
 
-    // OS auto-repeat is not the product repeat: directions repeat on the 500/175 ms schedule and
-    // one-shot actions must not fire again while held. Paging and the menu keep their OS repeat
-    // (holding PageDown keeps scrolling). Escape must never pop several screens: repeating Back
-    // is a trap, not a feature.
-    if tx.key_repeat() && !matches!(action, Action::PageUp | Action::PageDown | Action::Menu) {
+    // OS auto-repeat is not the product repeat: the swallowed repeats act on the 500/175 ms
+    // schedule of the repeat worker (directions) or not at all (one-shot actions).
+    let KeyPress::Act(action) = press else {
         return true;
-    }
+    };
 
     match action {
         Action::Up | Action::Down | Action::Left | Action::Right => {
             dispatch(s, tx, action);
             if let Some(repeat) = &s.input.repeat {
                 // `Pressed` only arms the timer; the move above already happened.
-                let _ = repeat.send(keyboard::RepeatEvent::Pressed(action));
+                let _ = repeat.send(RepeatEvent::Pressed(action));
             }
         }
         // `activate_focused` presses the focused control with a synthesised Space/Return. The
@@ -183,19 +140,13 @@ pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Window-wide key-release hook (wired next to `on_key_capture` in main.rs).
 pub fn on_key_up_capture(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
-    let Some(action) = keyboard::map_key(&key.key) else {
+    let Some(action) = wolf_ui_core::input::keyboard::key_released(keyboard::core_key(&key.key))
+    else {
         return false;
     };
 
-    if !matches!(
-        action,
-        Action::Up | Action::Down | Action::Left | Action::Right
-    ) {
-        return false;
-    }
-
     if let Some(repeat) = &s.input.repeat {
-        let _ = repeat.send(keyboard::RepeatEvent::Released(action));
+        let _ = repeat.send(RepeatEvent::Released(action));
     }
 
     true
@@ -257,20 +208,17 @@ pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
     s.input.last_action = Some(action);
     s.input.dispatched = s.input.dispatched.wrapping_add(1);
 
-    match action {
-        Action::Up | Action::Down | Action::Left | Action::Right => {
-            let direction = match action {
-                Action::Up => NavDirection::Up,
-                Action::Down => NavDirection::Down,
-                Action::Left => NavDirection::Left,
-                _ => NavDirection::Right,
-            };
-            let moved = crate::focus::move_focus(s, tx, direction);
-            if moved {
-                crate::audio::play(s, Sound::Navigate);
-            }
-            moved
+    if let Some(direction) = action.direction() {
+        let moved = crate::focus::move_focus(s, tx, direction);
+        if moved {
+            crate::audio::play(s, Sound::Navigate);
         }
+        return moved;
+    }
+
+    match action {
+        // Moved focus above.
+        Action::Up | Action::Down | Action::Left | Action::Right => false,
         Action::Confirm => {
             let activated = crate::focus::activate_focused(s, tx);
             if activated {

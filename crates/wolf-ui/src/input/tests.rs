@@ -130,7 +130,11 @@ fn every_navigation_key_is_mapped_and_nothing_else_is() {
         (Key::Text("0".into()), None),
         (Key::Text("f ".into()), None),
     ] {
-        assert_eq!(keyboard::map_key(&key), action, "{key:?}");
+        assert_eq!(
+            wolf_ui_core::input::keyboard::map_key(keyboard::core_key(&key)),
+            action,
+            "{key:?}"
+        );
     }
 }
 
@@ -293,7 +297,7 @@ fn the_keyboard_hides_the_cursor_until_the_mouse_really_moves() {
     press(&mut rt, Key::Right);
     rt.frame(1.0 / 60.0);
     assert!(shows_focus(&rt, "two"), "the keyboard moved focus");
-    assert!(rt.state.input.cursor_hidden);
+    assert!(rt.state.input.mode.cursor_hidden());
     assert_eq!(
         rt.cursor(),
         rune::Cursor::Hidden,
