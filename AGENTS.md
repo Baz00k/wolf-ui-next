@@ -4,7 +4,7 @@ Wolf UI is the launcher and first-screen experience for [Games on Whales](https:
 
 It is the thing users see before they play. If it feels slow, awkward, unreadable, or hostile to their controller, the whole streaming session feels broken before the game even launches.
 
-We are replacing the old Godot-based Wolf UI with a Rust + Rune application that feels native, modern, fast, and invisible in the right ways.
+Wolf UI is a Rust + Rune application that should feel native, modern, fast, and invisible in the right ways.
 
 ## Who we are building for
 
