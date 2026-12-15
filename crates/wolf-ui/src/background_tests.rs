@@ -144,6 +144,22 @@ fn icons_land(rt: &mut Runtime<State>, wolf: &MockWolf) {
     settle(rt);
 }
 
+/// Push `event`, then run frames until the app has applied it. Wolf has one stream and the app
+/// applies its events in order, so a marker pushed after `event` proves it: this session joining
+/// a lobby nobody lists, which changes nothing the view reads. Leaves the session in that lobby.
+fn push_applied(rt: &mut Runtime<State>, wolf: &MockWolf, event: &str, data: &str) {
+    assert!(!rt.state.domain.in_lobby());
+    wolf.push_event(event, data);
+    wolf.push_event(
+        "wolf::core::events::JoinLobbyEvent",
+        &format!(r#"{{"lobby_id":"marker","moonlight_session_id":"{SESSION_ID}"}}"#),
+    );
+    assert!(
+        pump(rt, |s| s.domain.in_lobby()),
+        "the event and the marker after it are applied"
+    );
+}
+
 fn navigate(rt: &mut Runtime<State>, to: Screen) {
     rt.update(move |s, tx| crate::screens::navigate(s, tx, to));
 }
@@ -208,15 +224,28 @@ fn a_pair_request_away_from_settings_fetches_nothing() {
     settle(&mut rt);
     let views_before = views();
 
-    wolf.push_event(
+    push_applied(
+        &mut rt,
+        &wolf,
         "wolf::core::events::PairSignal",
         r#"{"client_ip":"192.168.1.77","host_ip":"192.168.1.2"}"#,
     );
+    assert!(
+        rt.state.domain.pairing.requests.data.is_not_loaded()
+            && !rt.state.domain.pairing.requests.in_flight(),
+        "nothing started loading the pair requests"
+    );
+    // Room for a request started some other way to reach the stand-in Wolf.
     std::thread::sleep(Duration::from_millis(100));
     for _ in 0..20 {
         assert!(!rt.frame(0.001), "nothing on the profiles screen changed");
     }
-    assert_eq!(wolf.count("GET /api/v1/pair/pending"), 0);
+    assert_eq!(
+        wolf.count("GET /api/v1/pair/pending"),
+        0,
+        "{:?}",
+        wolf.log()
+    );
     assert_eq!(views(), views_before, "and the view was not rebuilt");
 }
 
@@ -248,11 +277,12 @@ fn an_unchanged_refresh_does_not_rebuild_the_view() {
 
     // A lobby event for a lobby nobody lists is noise too.
     let views_before = views();
-    wolf.push_event(
+    push_applied(
+        &mut rt,
+        &wolf,
         "wolf::core::events::StopLobbyEvent",
         r#"{"lobby_id":"not-listed"}"#,
     );
-    std::thread::sleep(Duration::from_millis(100));
     for _ in 0..20 {
         assert!(!rt.frame(0.001));
     }
