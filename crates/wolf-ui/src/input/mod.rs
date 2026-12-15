@@ -208,17 +208,16 @@ pub fn dispatch(s: &mut State, tx: &mut Tx, action: Action) -> bool {
     s.input.last_action = Some(action);
     s.input.dispatched = s.input.dispatched.wrapping_add(1);
 
-    if let Some(direction) = action.direction() {
-        let moved = crate::focus::move_focus(s, tx, direction);
-        if moved {
-            crate::audio::play(s, Sound::Navigate);
-        }
-        return moved;
-    }
-
     match action {
-        // Moved focus above.
-        Action::Up | Action::Down | Action::Left | Action::Right => false,
+        Action::Up | Action::Down | Action::Left | Action::Right => {
+            let moved = action
+                .direction()
+                .is_some_and(|direction| crate::focus::move_focus(s, tx, direction));
+            if moved {
+                crate::audio::play(s, Sound::Navigate);
+            }
+            moved
+        }
         Action::Confirm => {
             let activated = crate::focus::activate_focused(s, tx);
             if activated {
