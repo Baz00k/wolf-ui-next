@@ -51,8 +51,8 @@ pub struct Toasts {
 }
 
 impl Toasts {
-    /// Show a toast; returns its id. Auto-dismisses after [`DEFAULT_AUTO_HIDE`] with no polling
-    /// timer while idle.
+    /// Show a toast. Auto-dismisses after [`DEFAULT_AUTO_HIDE`] with no polling timer while
+    /// idle.
     ///
     /// Takes the commit's [`Tx`]: a toast usually arrives from an async result, and asking for
     /// motion is what lets the entrance play in a commit no input caused ([`Tx::animated`]).
@@ -62,7 +62,7 @@ impl Toasts {
         kind: ToastKind,
         title: impl Into<String>,
         description: Option<String>,
-    ) -> u64 {
+    ) {
         self.push_with(tx, kind, title, description, Some(DEFAULT_AUTO_HIDE))
     }
 
@@ -74,7 +74,7 @@ impl Toasts {
         title: impl Into<String>,
         description: Option<String>,
         auto_hide: Option<Duration>,
-    ) -> u64 {
+    ) {
         // A toast is authored feedback even when a network reply or an image update brings it,
         // and those commits are unprompted: Rune would mount it at its final opacity and place.
         // `asked_motion` survives a later `tx.instant()` in the same update, and the toast's
@@ -91,16 +91,10 @@ impl Toasts {
             auto_hide,
             deadline: None,
         });
-        id
     }
 
     pub fn messages(&self) -> &[ToastMessage] {
         &self.items
-    }
-
-    #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
     }
 
     /// Called from the toast element's `on_mount`: turn the relative duration into an absolute
@@ -120,7 +114,10 @@ impl Toasts {
     /// Returns true when the tree must rebuild. Costs one comparison per toast per poll; polls
     /// only run when something asked for them.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let changed = self.expire(clock);
+        let before = self.items.len();
+        self.items
+            .retain(|toast| toast.deadline.is_none_or(|deadline| clock < deadline));
+        let changed = self.items.len() != before;
         if changed {
             // A toast's deadline arrives as a wake, not as a key or a click, so Rune would call
             // this commit unprompted and unmount the toast in the frame it expires. Dismissal is
@@ -139,14 +136,6 @@ impl Toasts {
         }
         changed
     }
-
-    /// The pure part of [`Toasts::poll`], for tests and for a host with its own clock.
-    fn expire(&mut self, clock: f64) -> bool {
-        let before = self.items.len();
-        self.items
-            .retain(|toast| toast.deadline.is_none_or(|deadline| clock < deadline));
-        self.items.len() != before
-    }
 }
 
 /// Bottom-center stack for the newest toast. A keyed absolute layer that is always mounted: it
@@ -156,7 +145,7 @@ impl Toasts {
 ///
 /// The oldest toast sits closest to the bottom edge and newer ones stack above it: a plain column
 /// iterated newest-first draws the newest at the top, which is the same arrangement.
-fn view_bottom(s: &State) -> El {
+pub fn viewport(s: &State) -> El {
     let messages = s.toasts.messages();
     let c = palette();
     let mut stack = col()
@@ -261,11 +250,6 @@ fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
                 .gap(space::S3)
                 .child(body),
         )
-}
-
-/// Overlay layer drawn above every screen by `screens::view`.
-pub fn viewport(s: &State) -> El {
-    view_bottom(s)
 }
 
 #[cfg(test)]

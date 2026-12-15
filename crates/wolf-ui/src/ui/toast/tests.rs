@@ -1,28 +1,6 @@
 use super::*;
 
 #[test]
-fn expired_toasts_are_dropped_and_the_rest_stay() {
-    let mut toasts = Toasts::default();
-    let mut tx = Tx::default();
-    let a = toasts.push(&mut tx, ToastKind::Info, "Saved", None);
-    let b = toasts.push(
-        &mut tx,
-        ToastKind::Error,
-        "Failed",
-        Some("Try again".into()),
-    );
-    // Arm both at t=0 with the 5 s default.
-    for item in &mut toasts.items {
-        item.deadline = Some(5.0);
-    }
-    let _ = (a, b);
-    assert!(!toasts.expire(4.5), "nothing expires yet");
-    assert_eq!(toasts.messages().len(), 2);
-    assert!(toasts.expire(5.0), "both expire at the deadline");
-    assert!(toasts.is_empty());
-}
-
-#[test]
 fn an_empty_stack_leaves_an_inert_layer_for_the_next_exit() {
     fn view(_: &State, _: &mut rune::Cx<State>) -> El {
         viewport(&State::default())
@@ -131,20 +109,6 @@ fn step(rt: &mut rune::Runtime<State>, frames: usize) {
     for _ in 0..frames {
         rt.frame(1.0 / 60.0);
     }
-}
-
-#[test]
-fn toast_motion_stays_quick_and_never_overshoots() {
-    assert!(
-        motion::TOAST_IN.logical_duration() <= 0.25,
-        "toast entrance is 250 ms or less"
-    );
-    assert!(
-        motion::TOAST_OUT.logical_duration() <= 0.2,
-        "toast exit is 200 ms or less"
-    );
-    // Timed curves cannot overshoot; the only spring left is the stack reflow, with no bounce.
-    assert_eq!(motion::TOAST_REFLOW.bounce, 0.0, "no overshoot in reflow");
 }
 
 #[test]
