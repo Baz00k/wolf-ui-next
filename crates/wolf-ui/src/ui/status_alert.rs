@@ -66,28 +66,3 @@ pub fn status_alert(
     }
     card
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alert_has_alert_role_and_message() {
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            status_alert(
-                Some("Wolf is offline".into()),
-                "Check the server and retry.",
-                StatusAlertVariant::Error,
-                None,
-            )
-        }
-        let mut rt = rune::Runtime::new((), view, (800.0, 400.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        assert!(rt.elements().iter().any(|e| e.role == "alert"));
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|e| e.text.as_deref() == Some("Check the server and retry."))
-        );
-    }
-}

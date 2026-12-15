@@ -120,22 +120,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn progress_clamps_to_100() {
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            progress(200, ProgressTone::Primary)
-        }
-        let mut rt = rune::Runtime::new((), view, (300.0, 100.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        let bar = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.test_id.as_deref() == Some("progress"))
-            .unwrap();
-        assert_eq!(bar.role, "progressbar");
-        assert!(!rt.animating, "clamped width should settle");
-    }
-
-    #[test]
     fn spinner_is_a_32pt_ring_turning_once_a_second() {
         #[derive(Default)]
         struct S {

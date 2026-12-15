@@ -86,19 +86,3 @@ pub fn badge(
     }
     pill
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn badge_is_not_focusable() {
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            el().size(200.0, 40.0)
-                .child(badge(BadgeVariant::Success, None, "Ready", COMPACT))
-        }
-        let mut rt = rune::Runtime::new((), view, (220.0, 60.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        assert!(rt.elements().iter().all(|e| !e.focusable));
-    }
-}

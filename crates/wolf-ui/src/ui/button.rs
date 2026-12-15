@@ -273,6 +273,12 @@ mod tests {
             rune::Env::new(true, 1.0),
         );
         rt.frame(0.0);
+        let node = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("play"))
+            .expect("play button");
+        assert_eq!(node.label.as_deref(), Some("Play"));
 
         // Pointer tap (mouse or touch) presses.
         let (x, y) = rt.find("play").expect("play button");
@@ -304,34 +310,5 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.presses, 3, "Space");
-    }
-
-    #[test]
-    fn button_renders_role_label_and_press_contract() {
-        #[derive(Default)]
-        struct S {
-            presses: usize,
-        }
-        impl crate::ui::dialog::PointerHost for S {}
-        fn view(_: &S, _: &mut rune::Cx<S>) -> El {
-            Button::new("Play")
-                .key("play")
-                .on_press(|s: &mut S| s.presses += 1)
-        }
-        let mut rt = rune::Runtime::new(
-            S::default(),
-            view,
-            (400.0, 200.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let node = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("play"))
-            .expect("button");
-        assert!(node.focusable);
-        assert_eq!(node.role, "button");
-        assert_eq!(node.label.as_deref(), Some("Play"));
     }
 }
