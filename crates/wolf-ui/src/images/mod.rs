@@ -148,7 +148,13 @@ impl ImagesState {
 
     fn disk(&self) -> Option<Arc<DiskCache>> {
         self.disk
-            .get_or_init(|| DiskCache::from_env().map(Arc::new))
+            .get_or_init(|| {
+                // Tests never share the host's cache directory; the disk tests build their own.
+                if cfg!(test) {
+                    return None;
+                }
+                DiskCache::from_env().map(Arc::new)
+            })
             .clone()
     }
 
