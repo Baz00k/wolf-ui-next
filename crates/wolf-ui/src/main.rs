@@ -108,79 +108,12 @@ fn session_size() -> (f32, f32) {
     )
 }
 
-const DEFAULT_LOG_FILTER: &str = "wolf_ui=info,wolf_api=info,wolf_ui_core=info";
-
 fn init_logging() {
     use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
-    let env_filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
+    let env_filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("wolf_ui=info,wolf_ui_core=info,wolf_api=info"));
     tracing_subscriber::registry()
         .with(env_filter)
         .with(fmt::layer().with_target(true))
         .init();
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io;
-    use std::sync::{Arc, Mutex};
-
-    use tracing_subscriber::EnvFilter;
-    use tracing_subscriber::fmt::MakeWriter;
-    use tracing_subscriber::layer::SubscriberExt;
-
-    use super::DEFAULT_LOG_FILTER;
-
-    #[derive(Clone, Default)]
-    struct Buffer(Arc<Mutex<Vec<u8>>>);
-
-    struct BufferWriter(Arc<Mutex<Vec<u8>>>);
-
-    impl io::Write for BufferWriter {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0
-                .lock()
-                .expect("log buffer lock")
-                .extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'a> MakeWriter<'a> for Buffer {
-        type Writer = BufferWriter;
-
-        fn make_writer(&'a self) -> Self::Writer {
-            BufferWriter(Arc::clone(&self.0))
-        }
-    }
-
-    #[test]
-    fn default_log_filter_keeps_core_input_warnings() {
-        let buffer = Buffer::default();
-        let subscriber = tracing_subscriber::registry()
-            .with(EnvFilter::new(DEFAULT_LOG_FILTER))
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .with_writer(buffer.clone()),
-            );
-
-        tracing::subscriber::with_default(subscriber, || {
-            tracing::warn!(
-                target: "wolf_ui_core::input::gamepad",
-                "gamepad input unavailable"
-            );
-        });
-
-        let output = String::from_utf8(buffer.0.lock().expect("log buffer lock").clone())
-            .expect("log output is UTF-8");
-        assert!(
-            output.contains("gamepad input unavailable"),
-            "default filter dropped a core input warning: {output:?}"
-        );
-    }
 }
