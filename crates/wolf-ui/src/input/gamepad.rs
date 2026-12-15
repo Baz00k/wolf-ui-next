@@ -47,9 +47,7 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use gilrs::Button;
     use rune::{App, AppSpec, Cx, El, Env, Runtime};
-    use wolf_ui_core::input::gamepad::PadEvent;
 
     use super::*;
     use crate::input::{Action, GamepadFamily, input_mode};
@@ -135,16 +133,5 @@ pub(crate) mod tests {
             input_mode(&rt.state),
             InputMode::Gamepad(GamepadFamily::Xbox)
         );
-    }
-
-    /// One physical press and release of a digital button, exactly as gilrs emits it: `Pressed`,
-    /// `Changed(1.0)`, `Released`, `Changed(0.0)`. A D-pad hat emits the same pairs.
-    pub(crate) fn gilrs_press(button: Button) -> [PadEvent; 4] {
-        [
-            PadEvent::Pressed(button),
-            PadEvent::Changed(button, 1.0),
-            PadEvent::Released(button),
-            PadEvent::Changed(button, 0.0),
-        ]
     }
 }

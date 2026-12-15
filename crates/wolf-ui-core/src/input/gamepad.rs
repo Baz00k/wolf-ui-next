@@ -7,7 +7,9 @@
 
 use std::time::{Duration, Instant};
 
-use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs};
+use gilrs::{Axis, Event, EventType, Gamepad, GamepadId, Gilrs};
+
+pub use gilrs::Button;
 
 use super::Action;
 use super::repeat::{DirectionRepeat, HeldDirections};
@@ -148,6 +150,8 @@ impl Reader {
 
 /// One gilrs input event without its platform `Code` (gilrs offers no public constructor for it,
 /// nor for `GamepadId`), so tests can replay the exact sequence gilrs emits.
+///
+/// Public only for `wolf-ui`'s tests.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PadEvent {
     Pressed(Button),
@@ -157,6 +161,18 @@ pub enum PadEvent {
 }
 
 impl PadEvent {
+    /// One physical press and release of a digital button, exactly as gilrs emits it: `Pressed`,
+    /// `Changed(1.0)`, `Released`, `Changed(0.0)`. A D-pad hat emits the same pairs.
+    #[must_use]
+    pub const fn press(button: Button) -> [Self; 4] {
+        [
+            Self::Pressed(button),
+            Self::Changed(button, 1.0),
+            Self::Released(button),
+            Self::Changed(button, 0.0),
+        ]
+    }
+
     fn from_gilrs(event: EventType) -> Option<Self> {
         match event {
             EventType::ButtonPressed(button, _) => Some(Self::Pressed(button)),
@@ -255,6 +271,8 @@ impl<K: Copy + PartialEq> Pads<K> {
 
 /// What one gamepad is holding, and the held direction's repeat. A button press acts once; a
 /// release only acts when it uncovers another direction that is still held.
+///
+/// Public only for `wolf-ui`'s tests.
 #[derive(Default)]
 pub struct PadState {
     repeat: DirectionRepeat,
@@ -263,6 +281,7 @@ pub struct PadState {
 }
 
 impl PadState {
+    /// Public only for `wolf-ui`'s tests.
     pub fn apply(&mut self, event: PadEvent) -> Option<Action> {
         match event {
             PadEvent::Pressed(button) => match dpad_action(button) {
@@ -467,17 +486,6 @@ mod tests {
         }
     }
 
-    /// One physical press and release of a digital button, exactly as gilrs emits it: `Pressed`,
-    /// `Changed(1.0)`, `Released`, `Changed(0.0)`. A D-pad hat emits the same pairs.
-    fn gilrs_press(button: Button) -> [PadEvent; 4] {
-        [
-            PadEvent::Pressed(button),
-            PadEvent::Changed(button, 1.0),
-            PadEvent::Released(button),
-            PadEvent::Changed(button, 0.0),
-        ]
-    }
-
     fn replay(events: &[PadEvent]) -> Vec<Action> {
         let mut pad = PadState::default();
         events
@@ -497,7 +505,7 @@ mod tests {
             (Button::DPadLeft, Action::Left),
         ] {
             assert_eq!(
-                replay(&gilrs_press(button)),
+                replay(&PadEvent::press(button)),
                 [action],
                 "{button:?}: gilrs' press + release sequence must act exactly once"
             );

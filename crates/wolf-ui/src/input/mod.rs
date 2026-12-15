@@ -14,9 +14,9 @@ use crate::audio::Sound;
 use crate::state::State;
 
 #[cfg(test)]
-pub(crate) use gamepad::{apply as apply_gamepad, tests::gilrs_press};
+pub(crate) use gamepad::apply as apply_gamepad;
 #[cfg(test)]
-pub(crate) use wolf_ui_core::input::gamepad::{GamepadEvent, PadState};
+pub(crate) use wolf_ui_core::input::gamepad::{Button, GamepadEvent, PadEvent, PadState};
 pub use wolf_ui_core::input::{Action, GamepadFamily, InputMode};
 
 #[derive(Default)]

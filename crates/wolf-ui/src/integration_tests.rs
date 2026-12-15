@@ -146,9 +146,9 @@ fn gamepad_press(
     handle: &rune::AppHandle<State>,
     rt: &mut Runtime<State>,
     pad: &mut input::PadState,
-    button: gilrs::Button,
+    button: input::Button,
 ) {
-    for event in input::gilrs_press(button) {
+    for event in input::PadEvent::press(button) {
         if let Some(action) = pad.apply(event) {
             input::apply_gamepad(
                 handle,
@@ -227,7 +227,7 @@ impl Walk {
                     &self.handle,
                     &mut self.rt,
                     &mut self.pad,
-                    gilrs::Button::South,
+                    input::Button::South,
                 );
             }
             Device::Mouse => click(&mut self.rt, key),
@@ -244,7 +244,7 @@ impl Walk {
                 &self.handle,
                 &mut self.rt,
                 &mut self.pad,
-                gilrs::Button::East,
+                input::Button::East,
             ),
             Device::Mouse => pointer_back(&mut self.rt),
             Device::Touch => tap(&mut self.rt, touch_back),
@@ -296,7 +296,7 @@ fn every_input_device_walks_the_same_journey() {
         if matches!(device, Device::Keyboard | Device::Gamepad) {
             match device {
                 Device::Keyboard => key(&mut w.rt, Key::Right),
-                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, gilrs::Button::DPadRight),
+                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, input::Button::DPadRight),
             }
             w.expect_focus(&cards[1]);
         }
@@ -328,7 +328,7 @@ fn every_input_device_walks_the_same_journey() {
         if matches!(device, Device::Keyboard | Device::Gamepad) {
             match device {
                 Device::Keyboard => key(&mut w.rt, Key::Up),
-                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, gilrs::Button::DPadUp),
+                _ => gamepad_press(&w.handle, &mut w.rt, &mut w.pad, input::Button::DPadUp),
             }
             w.expect_focus("shell/settings");
         }
@@ -351,7 +351,7 @@ fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
 
     let dispatched = rt.state.input.dispatched;
-    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
+    gamepad_press(&handle, &mut rt, &mut pad, input::Button::South);
     assert_eq!(
         rt.state.input.dispatched,
         dispatched + 1,
@@ -372,7 +372,7 @@ fn one_gamepad_press_opens_the_app_dialog_without_pressing_inside_it() {
     assert!(rt.state.dialogs.open.is_none());
 
     let dispatched = rt.state.input.dispatched;
-    gamepad_press(&handle, &mut rt, &mut pad, gilrs::Button::South);
+    gamepad_press(&handle, &mut rt, &mut pad, input::Button::South);
     assert_eq!(
         rt.state.input.dispatched,
         dispatched + 1,

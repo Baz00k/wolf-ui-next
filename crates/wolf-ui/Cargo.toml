@@ -27,10 +27,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"
 # Content hash for the persistent image cache (`src/image_cache.rs`). Already in Rune's graph.
 blake3 = "1.8"
 
-[dev-dependencies]
-# Tests replay real gilrs button sequences through the core's gamepad mapping.
-gilrs.workspace = true
-
 [features]
 # Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs
 # (`mise run scene`). Off in the release image; tests always compile them.
