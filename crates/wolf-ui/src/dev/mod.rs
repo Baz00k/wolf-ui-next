@@ -9,11 +9,9 @@ mod images;
 mod primitives;
 pub mod scenes;
 
-use rune::{Cx, El, Tx, el};
+use rune::{Cx, El, el};
 
-use crate::domain::Loadable;
-use crate::domain::apps::AppsData;
-use crate::state::{Screen, State};
+use crate::state::State;
 
 pub use scenes::SCENES;
 
@@ -43,9 +41,6 @@ pub struct DevState {
     /// The showcase drawn instead of `State::screen`, if any.
     pub screen: Option<DevScreen>,
     pub focus_grid: focus_grid::FocusGridState,
-    /// `apps-sort-scroll`: a library that arrives one frame after the skeleton has laid out,
-    /// like the real `/apps` response ([`poll`]).
-    pub late_apps: Option<AppsData>,
 }
 
 fn show(s: &mut State, screen: DevScreen) {
@@ -78,21 +73,4 @@ pub fn framed(screen: DevScreen, s: &State, cx: &mut Cx<State>) -> El {
 /// Whether a showcase's own modal owns input (the `focus-grid-modal` dialog).
 pub fn modal_open(s: &State) -> bool {
     s.dev.focus_grid.dialog
-}
-
-/// The app's poll hook in a dev build: delivers `apps-sort-scroll`'s late library, then
-/// [`crate::state::poll`].
-pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    if let Screen::ProfileApps { profile_id } = &s.screen
-        && crate::focus::entry_settled(s)
-        && let Some(data) = s.dev.late_apps.take()
-    {
-        let profile_id = profile_id.clone();
-        s.domain
-            .profile_apps
-            .insert(profile_id.clone(), Loadable::Ready(data).into());
-        crate::screens::apps::focus_after_load(s, tx, &profile_id);
-        return true;
-    }
-    crate::state::poll(s, clock, tx)
 }

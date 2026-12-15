@@ -158,11 +158,6 @@ impl<S> Focus<S> {
         self.screens.entry = Entry::Placed;
     }
 
-    /// Whether the screen's first laid-out frame placed its entry focus or a stand-in.
-    pub fn entry_settled(&self) -> bool {
-        matches!(self.screens.entry, Entry::Fallback | Entry::Placed)
-    }
-
     /// Take as a read for a stand-in arrives, before storing it.
     pub fn stand_in(&self) -> StandIn {
         StandIn {

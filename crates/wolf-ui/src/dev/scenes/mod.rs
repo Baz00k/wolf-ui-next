@@ -150,8 +150,6 @@ pub const SCENES: &[Scene] = &[
     ("apps-pulling", apps::pulling),
     ("apps-scrolled", apps::scrolled),
     ("apps-covers", apps::covers),
-    ("apps-sort-scroll", apps::sort_scroll),
-    ("apps-sort-action", apps::sort_action),
     ("dialog-app", dialogs::app),
     ("dialog-app-playing", dialogs::app_playing),
     ("dialog-app-missing", dialogs::app_missing),

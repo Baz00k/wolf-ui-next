@@ -1,9 +1,9 @@
 //! Apps library scenes (`apps*`): the stress profile's 12 apps plus every load state, a seeded
-//! scrolled grid, the cover path with real fixture icons and the late-load sort cases.
+//! scrolled grid and the cover path with real fixture icons.
 
 use crate::dev::fixtures;
 use crate::domain::Loadable;
-use crate::domain::apps::{AppFilter, AppsData};
+use crate::domain::apps::AppsData;
 use crate::screens::apps::{card_key, cards_for};
 use crate::state::{Screen, State};
 
@@ -86,32 +86,6 @@ pub fn scrolled(s: &mut State) {
     if let Some(key) = last {
         s.focus.seed(key);
     }
-}
-
-/// Proof scene for the late library: the screen boots the loading skeleton, and eight apps arrive
-/// on the next frame with their order reversed, so the alphabetical first card is the last one of
-/// the availability order. The grid keeps the skeleton's box (same rows), so its layout callback
-/// never fires and the focus snapshot keeps the skeleton's targets: the state where a hover or an
-/// arrow can miss.
-pub fn sort_scroll(s: &mut State) {
-    common(s, fixtures::STRESS_PROFILE_ID);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-    let mut data = fixtures::apps_data(fixtures::STRESS_PROFILE_ID);
-    data.apps.truncate(8);
-    data.apps.reverse();
-    decorate_icons(&mut data);
-    s.domain.profile_apps.insert(
-        fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Loading.into(),
-    );
-    s.dev.late_apps = Some(data);
-}
-
-/// `apps-sort-scroll` starting sorted A-Z, so the footer Sort action (Menu, then Confirm on
-/// Available) re-sorts while a card is focused. The same stale-snapshot state as `sort_scroll`.
-pub fn sort_action(s: &mut State) {
-    sort_scroll(s);
-    s.apps.filter = AppFilter::Alphabetical;
 }
 
 /// The stress profile's synthetic process apps have no icon paths. Give them the dev Wolf's

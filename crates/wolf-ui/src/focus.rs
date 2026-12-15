@@ -339,12 +339,6 @@ pub fn entry_placed(s: &mut State) {
     s.focus.core.entry_placed();
 }
 
-/// Whether the current screen's first laid-out frame has placed its entry focus (or its stand-in).
-#[cfg(any(test, feature = "dev-scenes"))]
-pub fn entry_settled(s: &State) -> bool {
-    s.focus.core.entry_settled()
-}
-
 /// Restore the control remembered on this screen, else focus its first candidate.
 ///
 /// Also a snapshot boundary: the first candidate needs this screen's laid-out frame, so the

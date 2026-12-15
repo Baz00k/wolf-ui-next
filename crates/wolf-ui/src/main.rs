@@ -62,7 +62,7 @@ fn main() {
 }
 
 /// The routed app's spec: the root view and the one poll hook. Dev builds add the scenes
-/// (`--scene <name>`) and the poll that feeds their scene-only data.
+/// (`--scene <name>`).
 pub(crate) fn spec(size: (f32, f32), init: fn() -> State) -> AppSpec<State> {
     let spec = AppSpec {
         poll: Some(state::poll),
@@ -71,7 +71,6 @@ pub(crate) fn spec(size: (f32, f32), init: fn() -> State) -> AppSpec<State> {
     #[cfg(any(test, feature = "dev-scenes"))]
     let spec = AppSpec {
         scenes: dev::SCENES,
-        poll: Some(dev::poll),
         ..spec
     };
     spec
