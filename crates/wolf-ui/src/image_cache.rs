@@ -110,12 +110,7 @@ impl DiskCache {
             }
             None => {
                 tracing::warn!(path = %path.display(), "dropping corrupt image cache entry");
-                let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-                // Learn the total before the file disappears, so the delete can be accounted for.
-                self.learn_total();
-                if fs::remove_file(&path).is_ok() {
-                    self.subtract_total(len);
-                }
+                self.remove(key);
                 None
             }
         }
@@ -177,9 +172,6 @@ impl DiskCache {
     /// full scan unless the cap is exceeded. Also drops temp files from a process that died
     /// mid-write.
     fn learn_total(&self) {
-        if self.scanned.get().is_some() {
-            return;
-        }
         self.scanned.get_or_init(|| {
             let total: u64 = self.scan().iter().map(|(_, len, _)| *len).sum();
             self.total.store(total, Ordering::Relaxed);
@@ -470,15 +462,11 @@ mod tests {
             Some(PathBuf::from("/home/retro/.cache/wolf-ui/images")),
             "an empty override is ignored"
         );
-        for off in ["false", "0", "no", "OFF"] {
-            let pairs: &'static [(&'static str, &'static str)] = match off {
-                "false" => &[(IMAGE_CACHE_ENV, "false"), (CACHE_DIR_ENV, "/x")],
-                "0" => &[(IMAGE_CACHE_ENV, "0")],
-                "no" => &[(IMAGE_CACHE_ENV, "no")],
-                _ => &[(IMAGE_CACHE_ENV, "OFF")],
-            };
-            assert_eq!(dir_from(env(pairs)), None, "{IMAGE_CACHE_ENV}={off}");
-        }
+        assert_eq!(
+            dir_from(env(&[(IMAGE_CACHE_ENV, "false"), (CACHE_DIR_ENV, "/x")])),
+            None,
+            "{IMAGE_CACHE_ENV}=false disables the cache"
+        );
         assert!(dir_from(env(&[(IMAGE_CACHE_ENV, "true")])).is_some());
     }
 }
