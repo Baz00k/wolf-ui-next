@@ -4,9 +4,6 @@
 //! asks `Tx::wake_at` for that one wake; `poll` dismisses at the deadline and asks for the next.
 //! No polls run while no toast is on screen.
 //!
-//! There is no separate success tone: [`ToastKind::Success`] renders exactly like
-//! [`ToastKind::Info`].
-//!
 //! Motion: a toast rises 12 pt and fades in over 200 ms; a dismissal fades it back down over
 //! 160 ms while the stack glides into the freed slot. Most toasts come from an async result (a
 //! network reply, an image update), which is a commit no input caused; Rune would mount such a
@@ -28,7 +25,6 @@ const DEFAULT_AUTO_HIDE: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Info,
-    Success,
     Error,
 }
 
@@ -176,10 +172,9 @@ pub fn viewport(s: &State) -> El {
 }
 
 fn toast_el(c: &crate::theme::Palette, toast: &ToastMessage) -> El {
-    // Info is a near-opaque card; error is the destructive tone. Success messages use the info
-    // look.
+    // Info is a near-opaque card; error is the destructive tone.
     let (fill, border, title_color) = match toast.kind {
-        ToastKind::Info | ToastKind::Success => (c.toast_card, c.border, c.card_foreground),
+        ToastKind::Info => (c.toast_card, c.border, c.card_foreground),
         ToastKind::Error => (
             c.destructive.alpha(0.3),
             c.destructive,

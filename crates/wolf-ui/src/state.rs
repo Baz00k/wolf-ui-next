@@ -116,8 +116,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
         } => {
             match &result {
                 Ok(()) if action == LobbyAction::Stop => {
-                    s.toasts
-                        .push(tx, ToastKind::Success, "Lobby stopped.", None);
+                    s.toasts.push(tx, ToastKind::Info, "Lobby stopped.", None);
                 }
                 Ok(()) => {}
                 Err(error) => {
@@ -130,7 +129,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
         }
         Outcome::Paired { request, outcome } => {
             let kind = if outcome.is_success() {
-                ToastKind::Success
+                ToastKind::Info
             } else {
                 ToastKind::Error
             };

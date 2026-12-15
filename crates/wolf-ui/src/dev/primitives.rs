@@ -29,7 +29,7 @@ pub fn showcase_toasts(s: &mut State) {
     );
     s.toasts.push(
         &mut tx,
-        ToastKind::Success,
+        ToastKind::Info,
         "Profile saved",
         Some("Big Screen is ready to play.".into()),
     );

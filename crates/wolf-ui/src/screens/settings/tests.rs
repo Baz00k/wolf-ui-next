@@ -633,7 +633,7 @@ fn a_confirmed_pairing_closes_the_pad_and_says_the_device_can_stream() {
     assert!(rt.state.dialogs.open.is_none());
     assert_eq!(focused(&rt), Some(fixture_pair_key()));
     let toast = &rt.state.toasts.messages()[0];
-    assert_eq!(toast.kind, crate::ui::toast::ToastKind::Success);
+    assert_eq!(toast.kind, crate::ui::toast::ToastKind::Info);
     assert_eq!(toast.title, "Device paired");
     assert_eq!(
         toast.description.as_deref(),
