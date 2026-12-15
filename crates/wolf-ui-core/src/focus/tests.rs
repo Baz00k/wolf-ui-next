@@ -4,6 +4,74 @@ use super::NavDirection;
 use super::scroll::reveal_offset;
 use super::search::{Area, nearest};
 use super::state::Candidate;
+use super::{Focus, Navigation, Node, Pointer, PointerFocus, Rect, Scope};
+
+const SCOPE: Scope<'static> = Scope {
+    content: "screen/content/main",
+    content_prefix: "screen/content/",
+    header: "shell/header",
+};
+
+struct El {
+    key: String,
+    path: String,
+    rect: Rect,
+    focusable: bool,
+    inert: bool,
+    scroll_axes: [bool; 2],
+    scrolled: [f32; 2],
+}
+
+fn el(key: &str, rect: Rect) -> El {
+    El {
+        key: key.to_owned(),
+        path: format!("root/{key}"),
+        rect,
+        focusable: true,
+        inert: false,
+        scroll_axes: [false; 2],
+        scrolled: [0.0; 2],
+    }
+}
+
+impl El {
+    fn under(mut self, parent: &str) -> Self {
+        self.path = format!("{parent}/{}", self.key);
+        self
+    }
+
+    fn node(&self) -> Node<'_> {
+        Node {
+            key: Some(&self.key),
+            path: &self.path,
+            rect: self.rect,
+            focusable: self.focusable,
+            focused: false,
+            inert: self.inert,
+            exiting: false,
+            scroll_axes: self.scroll_axes,
+            scrolled: self.scrolled,
+            confirm: None,
+        }
+    }
+}
+
+fn store(elements: &[El]) -> Focus {
+    let mut focus = Focus::default();
+    assert!(focus.store(elements, El::node, SCOPE));
+    focus
+}
+
+/// A grid of `r<row>c<col>` nodes, one row per slice of rects.
+fn grid(rows: &[&[Rect]]) -> Vec<El> {
+    let mut elements = Vec::new();
+    for (r, row) in rows.iter().enumerate() {
+        for (c, rect) in row.iter().copied().enumerate() {
+            elements.push(el(&format!("r{}c{}", r + 1, c + 1), rect));
+        }
+    }
+    elements
+}
 
 #[test]
 fn reveal_offset_aligns_the_crossed_edge() {
@@ -54,4 +122,231 @@ fn wide_rows_under_a_small_control_are_straight_ahead() {
         None,
         "no wrap at the edge"
     );
+}
+
+/// Zero-size, disabled and inert controls are skipped: focus starts on the first live control.
+#[test]
+fn focus_starts_on_the_first_focusable() {
+    let elements = [
+        el("zero", [10.0, 10.0, 0.0, 40.0]),
+        El {
+            focusable: false,
+            ..el("disabled", [10.0, 60.0, 80.0, 40.0])
+        },
+        El {
+            inert: true,
+            ..el("inert", [10.0, 110.0, 80.0, 40.0])
+        },
+        el("first", [10.0, 160.0, 80.0, 40.0]),
+        el("second", [10.0, 210.0, 80.0, 40.0]),
+    ];
+    assert_eq!(store(&elements).first(true).as_deref(), Some("first"));
+}
+
+/// Right and Left walk one row and stop at its ends; an end is an Edge, not a wrap.
+#[test]
+fn right_and_left_walk_a_row_and_stop_at_its_ends() {
+    let focus = store(&grid(&[&[
+        [56.0, 232.0, 216.0, 88.0],
+        [288.0, 232.0, 216.0, 88.0],
+        [520.0, 232.0, 216.0, 88.0],
+    ]]));
+    let go = |origin: &str, dir| focus.navigate(Some(origin), dir, false);
+    assert_eq!(
+        go("r1c1", NavDirection::Right),
+        Navigation::Move("r1c2".into())
+    );
+    assert_eq!(
+        go("r1c2", NavDirection::Right),
+        Navigation::Move("r1c3".into())
+    );
+    assert_eq!(go("r1c3", NavDirection::Right), Navigation::Edge);
+    assert_eq!(go("r1c1", NavDirection::Left), Navigation::Edge);
+    assert_eq!(
+        go("r1c3", NavDirection::Left),
+        Navigation::Move("r1c2".into())
+    );
+    assert_eq!(
+        go("r1c2", NavDirection::Left),
+        Navigation::Move("r1c1".into())
+    );
+}
+
+/// Down keeps the column: row 1 column 3 lands on row 2 column 3, not on the next index.
+#[test]
+fn down_from_a_row_keeps_the_column() {
+    let row = [
+        [56.0, 232.0, 216.0, 88.0],
+        [288.0, 232.0, 216.0, 88.0],
+        [520.0, 232.0, 216.0, 88.0],
+        [752.0, 232.0, 216.0, 88.0],
+    ];
+    let below = [
+        [56.0, 344.0, 216.0, 88.0],
+        [288.0, 344.0, 216.0, 88.0],
+        [520.0, 344.0, 216.0, 88.0],
+        [752.0, 344.0, 216.0, 88.0],
+    ];
+    let focus = store(&grid(&[&row, &below]));
+    assert_eq!(
+        focus.navigate(Some("r1c3"), NavDirection::Down, false),
+        Navigation::Move("r2c3".into())
+    );
+}
+
+/// Header and body are ordered areas: arrows cross between them, and the header row wins over
+/// the grid below.
+#[test]
+fn header_and_body_areas_cross_and_walk_in_order() {
+    let mut elements = vec![
+        El {
+            focusable: false,
+            ..el("shell/header", [0.0, 0.0, 1280.0, 120.0])
+        },
+        el("back", [48.0, 40.0, 64.0, 64.0]).under("root/shell/header"),
+        el("next", [360.0, 40.0, 120.0, 64.0]).under("root/shell/header"),
+    ];
+    elements.extend(grid(&[&[
+        [60.0, 120.0, 160.0, 100.0],
+        [700.0, 120.0, 200.0, 100.0],
+    ]]));
+    let focus = store(&elements);
+    let go = |origin: &str, dir| focus.navigate(Some(origin), dir, false);
+
+    assert_eq!(
+        go("back", NavDirection::Down),
+        Navigation::Move("r1c1".into())
+    );
+    assert_eq!(
+        go("r1c1", NavDirection::Up),
+        Navigation::Move("back".into())
+    );
+    assert_eq!(
+        go("next", NavDirection::Right),
+        Navigation::Move("r1c2".into())
+    );
+    // The card below is nearer than the next header button, but the header comes first.
+    assert_eq!(
+        go("back", NavDirection::Right),
+        Navigation::Move("next".into())
+    );
+}
+
+/// Down from the end of a long row reaches a shorter row below through the 85° fallback.
+#[test]
+fn down_from_the_end_of_a_long_row_reaches_a_short_row_below() {
+    let focus = store(&grid(&[
+        &[
+            [56.0, 232.0, 216.0, 88.0],
+            [288.0, 232.0, 216.0, 88.0],
+            [520.0, 232.0, 216.0, 88.0],
+            [752.0, 232.0, 216.0, 88.0],
+        ],
+        &[[56.0, 344.0, 216.0, 88.0]],
+    ]));
+    assert_eq!(
+        focus.navigate(Some("r1c4"), NavDirection::Down, false),
+        Navigation::Move("r2c1".into())
+    );
+}
+
+/// An open modal traps focus in its dialog; inert controls behind it are never candidates.
+#[test]
+fn open_modal_traps_focus_in_the_dialog() {
+    let elements = [
+        El {
+            inert: true,
+            ..el("behind", [340.0, 100.0, 360.0, 100.0])
+        },
+        el("dialog/quit", [340.0, 300.0, 180.0, 48.0]),
+        el("dialog/keep", [532.0, 300.0, 180.0, 48.0]),
+    ];
+    let focus = store(&elements);
+    assert_eq!(focus.first(true).as_deref(), Some("dialog/quit"));
+    for origin in ["dialog/quit", "dialog/keep"] {
+        for dir in [
+            NavDirection::Up,
+            NavDirection::Down,
+            NavDirection::Left,
+            NavDirection::Right,
+        ] {
+            let next = focus.navigate(Some(origin), dir, true);
+            assert!(
+                matches!(next, Navigation::Edge)
+                    || matches!(&next, Navigation::Move(key) if key.starts_with("dialog/")),
+                "{origin} {dir:?} escaped the dialog to {next:?}"
+            );
+        }
+    }
+}
+
+/// Hover lands on an unfocused control and stays on the shown one; press lands for a mouse and
+/// mirrors for touch, except a mouse press on the shown control mirrors too.
+#[test]
+fn pointer_hover_and_press_focus_rules() {
+    let focus = Focus::default();
+    let key = "grid/card-0";
+    let elsewhere = "grid/card-1";
+
+    assert_eq!(
+        focus.pointer(Pointer::Hover, key, Some(elsewhere)),
+        PointerFocus::Land
+    );
+    assert_eq!(
+        focus.pointer(Pointer::Hover, key, Some(key)),
+        PointerFocus::Stay
+    );
+    assert_eq!(
+        focus.pointer(Pointer::Press { touch: false }, key, Some(elsewhere)),
+        PointerFocus::Land
+    );
+    assert_eq!(
+        focus.pointer(Pointer::Press { touch: false }, key, Some(key)),
+        PointerFocus::Mirror
+    );
+    assert_eq!(
+        focus.pointer(Pointer::Press { touch: true }, key, Some(elsewhere)),
+        PointerFocus::Mirror
+    );
+    assert_eq!(
+        focus.pointer(Pointer::Press { touch: true }, key, Some(key)),
+        PointerFocus::Mirror
+    );
+}
+
+/// Reveal scrolls a control into the padded viewport; one already visible needs no scroll.
+#[test]
+fn reveal_brings_a_control_into_the_padded_viewport() {
+    let viewport = [200.0, 100.0, 300.0, 400.0];
+    let visible = [220.0, 140.0, 200.0, 100.0];
+    let below = [220.0, 660.0, 200.0, 100.0];
+    let elements = [
+        El {
+            focusable: false,
+            scroll_axes: [false, true],
+            ..el("list/scroll", viewport)
+        },
+        el("card-0", visible).under("root/list/scroll"),
+        el("card-1", below).under("root/list/scroll"),
+    ];
+    let margin = 24.0;
+    let mut focus = Focus::default();
+    focus.set_scroll_margin("list/scroll".into(), margin);
+    assert!(focus.store(&elements, El::node, SCOPE));
+
+    assert_eq!(
+        focus.navigate(Some("card-0"), NavDirection::Down, false),
+        Navigation::Move("card-1".into())
+    );
+    let target = focus
+        .reveal("card-1")
+        .expect("control sits in a scroll viewport");
+    assert_eq!(target.viewport, "list/scroll");
+    let revealed_bottom = below[1] - target.offset[1] + below[3];
+    assert_eq!(revealed_bottom, viewport[1] + viewport[3] - margin);
+
+    let still = focus
+        .reveal("card-0")
+        .expect("control sits in a scroll viewport");
+    assert_eq!(still.offset, [0.0, 0.0]);
 }
