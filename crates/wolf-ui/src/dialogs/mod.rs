@@ -149,6 +149,22 @@ pub struct DialogState {
     pub(crate) opener: Option<(String, Option<[f32; 4]>)>,
 }
 
+impl DialogState {
+    /// Put the open app menu on `step` directly.
+    pub fn set_app_step(&mut self, next: AppStep) {
+        if let Some(Dialog::AppActions { step, .. }) = &mut self.open {
+            *step = next;
+        }
+    }
+
+    /// Put the open lobby menu on `step` directly.
+    pub fn set_lobby_step(&mut self, next: LobbyStep) {
+        if let Some(Dialog::LobbyActions { step, .. }) = &mut self.open {
+            *step = next;
+        }
+    }
+}
+
 #[cfg(test)]
 impl DialogState {
     /// Digits typed into the keypad on screen; empty when no keypad is showing.
@@ -171,19 +187,6 @@ impl DialogState {
         match &self.open {
             Some(Dialog::LobbyActions { step, .. }) => Some(step),
             _ => None,
-        }
-    }
-
-    /// Put the open app or lobby menu on `step` directly (tests that start mid-flow).
-    pub fn set_app_step(&mut self, next: AppStep) {
-        if let Some(Dialog::AppActions { step, .. }) = &mut self.open {
-            *step = next;
-        }
-    }
-
-    pub fn set_lobby_step(&mut self, next: LobbyStep) {
-        if let Some(Dialog::LobbyActions { step, .. }) = &mut self.open {
-            *step = next;
         }
     }
 }

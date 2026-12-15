@@ -40,54 +40,28 @@ fn action_list(s: &State, lobby: &Lobby) -> El {
         .map(|pending| pending.action);
     let disabled = pending.is_some();
 
-    let join = {
+    let mut body = col().key("dialog-lobby-actions").w_full().gap(space::S3);
+    for action in [LobbyAction::Join, LobbyAction::Stop] {
         let lobby_id = lobby.id.clone();
-        action_row(
-            focus_key_action(LobbyAction::Join),
-            LobbyAction::Join.submit_label(),
+        body = body.child(action_row(
+            focus_key_action(action),
+            action.submit_label(),
             Confirm::Name,
-            action_icon(LobbyAction::Join),
+            action_icon(action),
             RowState {
-                loading: pending == Some(LobbyAction::Join),
+                loading: pending == Some(action),
                 disabled,
-                autofocus: true,
+                autofocus: action == LobbyAction::Join,
             },
-            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby_id, LobbyAction::Join),
-        )
-    };
-    let stop = {
-        let lobby_id = lobby.id.clone();
-        action_row(
-            focus_key_action(LobbyAction::Stop),
-            LobbyAction::Stop.submit_label(),
-            Confirm::Name,
-            action_icon(LobbyAction::Stop),
-            RowState {
-                loading: pending == Some(LobbyAction::Stop),
-                disabled,
-                autofocus: false,
-            },
-            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby_id, LobbyAction::Stop),
-        )
-    };
-    let body = col()
-        .key("dialog-lobby-actions")
-        .w_full()
-        .gap(space::S3)
-        .child(join)
-        .child(stop);
+            move |s: &mut State, tx: &mut Tx| request(s, tx, &lobby_id, action),
+        ));
+    }
     let footer = cancel_button("dialog/lobby/cancel", disabled).on_press_tx(back_press);
 
     DialogShell::new("dialog", lobby.name.clone(), body)
         .description("Select lobby action")
         .footer(footer)
         .modal(super::back)
-}
-
-fn set_step(s: &mut State, next: LobbyStep) {
-    if let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open {
-        *step = next;
-    }
 }
 
 /// Join/stop, asking for a PIN first when the flow needs one.
@@ -108,7 +82,7 @@ fn request(s: &mut State, tx: &mut Tx, lobby_id: &str, action: LobbyAction) {
         LobbyStep::Actions
     };
     if step != LobbyStep::Actions {
-        set_step(s, step);
+        s.dialogs.set_lobby_step(step);
         crate::focus::request(s, tx, pin::digit_key(1));
         return;
     }
@@ -148,11 +122,11 @@ fn submit_pin(s: &mut State, tx: &mut Tx) {
         LobbyStep::Actions => {}
         LobbyStep::LobbyPin { pin, .. } | LobbyStep::OwnerPin(pin) if pin.is_empty() => {}
         LobbyStep::LobbyPin { action, pin } => {
-            set_step(s, LobbyStep::Actions);
+            s.dialogs.set_lobby_step(LobbyStep::Actions);
             crate::domain::run_lobby_action(s, action, lobby_id, Some(pin));
         }
         LobbyStep::OwnerPin(pin) => {
-            set_step(s, LobbyStep::Actions);
+            s.dialogs.set_lobby_step(LobbyStep::Actions);
             let expected = lobby(s, &lobby_id)
                 .and_then(|lobby| s.domain.profile_pin(&lobby.started_by_profile_id));
             if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &pin) {

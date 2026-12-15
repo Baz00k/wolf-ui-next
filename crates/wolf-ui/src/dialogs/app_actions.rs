@@ -79,19 +79,13 @@ fn open_card(s: &State) -> Option<(String, AppCardData)> {
     Some((profile_id.clone(), app_card(s, profile_id, app_id)?))
 }
 
-fn set_step(s: &mut State, next: AppStep) {
-    if let Some(Dialog::AppActions { step, .. }) = &mut s.dialogs.open {
-        *step = next;
-    }
-}
-
 /// Press an action. Co-op branches to the PIN question first; everything else runs now.
 fn press(s: &mut State, tx: &mut Tx, action: AppAction) {
     if s.domain.pending_app_action.is_some() {
         return;
     }
     if action == AppAction::StartCoop {
-        set_step(s, AppStep::ProtectCoop);
+        s.dialogs.set_app_step(AppStep::ProtectCoop);
         crate::focus::request(s, tx, PROTECT_NO);
         return;
     }
@@ -103,7 +97,7 @@ fn run(s: &mut State, tx: &mut Tx, action: AppAction, pin: Option<Vec<i64>>) {
         close(s, tx);
         return;
     };
-    set_step(s, AppStep::Actions);
+    s.dialogs.set_app_step(AppStep::Actions);
     crate::domain::run_app_action(s, profile_id, card, action, pin);
     // A pull runs in the background and dismisses the menu at once; a lobby request keeps the
     // dialog open with its busy row until Wolf answers.
@@ -148,7 +142,7 @@ fn protect() -> El {
             c.primary_foreground,
         ))
         .on_press_tx(|s: &mut State, tx: &mut Tx| {
-            set_step(s, AppStep::CoopPin(Vec::new()));
+            s.dialogs.set_app_step(AppStep::CoopPin(Vec::new()));
             crate::focus::request(s, tx, pin::digit_key(1));
         });
     let footer = row()

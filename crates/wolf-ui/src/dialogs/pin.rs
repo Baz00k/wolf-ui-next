@@ -41,9 +41,6 @@ fn push_digit(s: &mut State, digit: i64) {
         Some(Dialog::PairDevice { .. }) => crate::domain::pairing::PIN_DIGITS,
         _ => MAX_PIN_DIGITS,
     };
-    if !(0..=9).contains(&digit) {
-        return;
-    }
     if let Some(pin) = editable(s).filter(|pin| pin.len() < max) {
         pin.push(digit);
     }
@@ -97,12 +94,7 @@ pub(super) fn body_with(display: El) -> El {
         .gap(space::S5)
         .items_center()
         .child(display)
-        .child(numpad(
-            PREFIX,
-            |s: &mut State, digit: i64| push_digit(s, digit),
-            |s: &mut State| backspace(s),
-            |s: &mut State| clear(s),
-        ))
+        .child(numpad(PREFIX, push_digit, backspace, clear))
 }
 
 fn display(len: usize) -> El {

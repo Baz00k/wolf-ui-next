@@ -35,7 +35,7 @@ pub fn app_protect(s: &mut State) {
             ALICE_STEAM.to_string(),
         ),
     );
-    set_app_step(s, AppStep::ProtectCoop);
+    s.dialogs.set_app_step(AppStep::ProtectCoop);
     s.focus.seed("dialog/protect/no");
     rune::scene_focus("dialog/protect/no", true);
 }
@@ -50,7 +50,7 @@ pub fn app_coop_pin(s: &mut State) {
             ALICE_STEAM.to_string(),
         ),
     );
-    set_app_step(s, AppStep::CoopPin(vec![1, 2]));
+    s.dialogs.set_app_step(AppStep::CoopPin(vec![1, 2]));
     s.focus.seed(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
@@ -169,10 +169,4 @@ fn apps_base(s: &mut State, profile_id: &str) {
 
 fn open(s: &mut State, dialog: Dialog) {
     crate::dialogs::open(s, &mut rune::Tx::default(), dialog);
-}
-
-fn set_app_step(s: &mut State, next: AppStep) {
-    if let Some(Dialog::AppActions { step, .. }) = &mut s.dialogs.open {
-        *step = next;
-    }
 }
