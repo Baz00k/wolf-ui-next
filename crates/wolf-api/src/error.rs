@@ -36,8 +36,4 @@ impl ApiError {
             Self::Transport(error)
         }
     }
-
-    pub(crate) fn from_serde_json(error: serde_json::Error) -> Self {
-        Self::EventDecode(error)
-    }
 }

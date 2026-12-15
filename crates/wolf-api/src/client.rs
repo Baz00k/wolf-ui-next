@@ -168,7 +168,7 @@ impl WolfApi {
             .await
     }
 
-    pub(crate) fn url(&self, path: &str) -> String {
+    fn url(&self, path: &str) -> String {
         let mut url = String::with_capacity(self.base_url.len() + path.len());
         url.push_str(&self.base_url);
         url.push_str(path);
@@ -270,31 +270,19 @@ impl WolfApi {
     }
 }
 
-pub(crate) async fn decode_json<T>(response: reqwest::Response) -> Result<T, ApiError>
+async fn decode_json<T>(response: reqwest::Response) -> Result<T, ApiError>
 where
     T: DeserializeOwned,
 {
-    let status = response.status();
-
-    if status.is_success() {
+    if response.status().is_success() {
         return response.json().await.map_err(ApiError::from_reqwest);
     }
 
-    let body = response.text().await.map_err(ApiError::from_reqwest)?;
-    if let Ok(error) = serde_json::from_str::<types::GenericErrorResponse>(&body) {
-        return Err(ApiError::Wolf {
-            status,
-            message: error.error,
-        });
-    }
-
-    Err(ApiError::Status { status, body })
+    Err(response_error(response).await)
 }
 
-pub(crate) async fn decode_bytes(response: reqwest::Response) -> Result<Vec<u8>, ApiError> {
-    let status = response.status();
-
-    if status.is_success() {
+async fn decode_bytes(response: reqwest::Response) -> Result<Vec<u8>, ApiError> {
+    if response.status().is_success() {
         return response
             .bytes()
             .await
@@ -302,15 +290,7 @@ pub(crate) async fn decode_bytes(response: reqwest::Response) -> Result<Vec<u8>,
             .map_err(ApiError::from_reqwest);
     }
 
-    let body = response.text().await.map_err(ApiError::from_reqwest)?;
-    if let Ok(error) = serde_json::from_str::<types::GenericErrorResponse>(&body) {
-        return Err(ApiError::Wolf {
-            status,
-            message: error.error,
-        });
-    }
-
-    Err(ApiError::Status { status, body })
+    Err(response_error(response).await)
 }
 
 pub(crate) async fn response_error(response: reqwest::Response) -> ApiError {

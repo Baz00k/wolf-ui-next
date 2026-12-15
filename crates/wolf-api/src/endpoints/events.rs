@@ -152,7 +152,7 @@ fn parse_json<T>(data: &str) -> Result<T, ApiError>
 where
     T: DeserializeOwned,
 {
-    serde_json::from_str(data).map_err(ApiError::from_serde_json)
+    serde_json::from_str(data).map_err(ApiError::EventDecode)
 }
 
 #[cfg(test)]

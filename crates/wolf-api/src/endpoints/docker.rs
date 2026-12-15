@@ -44,19 +44,18 @@ impl<'api> Docker<'api> {
     where
         F: FnMut(f64),
     {
+        let path = "/api/v1/docker/images/pull";
         let response = self
             .api
             .post_stream(
-                "/api/v1/docker/images/pull",
+                path,
                 &crate::types::DockerPullImageRequest {
                     image_name: image_name.to_string(),
                 },
             )
             .await?;
 
-        let context = self
-            .api
-            .request_context("POST", "/api/v1/docker/images/pull");
+        let context = self.api.request_context("POST", path);
         let result = read_pull_stream(response, &mut on_progress).await;
         result.inspect_err(|error| {
             self.api
@@ -93,7 +92,7 @@ where
             }
 
             let event =
-                serde_json::from_str::<PullProgress>(&line).map_err(ApiError::from_serde_json)?;
+                serde_json::from_str::<PullProgress>(&line).map_err(ApiError::EventDecode)?;
             if event.success.unwrap_or(false) {
                 on_progress(100.0);
                 return Ok(downloaded);
