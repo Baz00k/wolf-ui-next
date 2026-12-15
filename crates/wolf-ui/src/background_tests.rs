@@ -418,6 +418,12 @@ fn back_and_re_entry_show_cached_data_and_refresh_without_stacking() {
     rt.frame(0.001);
     rt.frame(crate::screens::apps::ACTIVE_POLL_DELAY.as_secs_f64() + 1.0);
     rt.frame(0.001);
+    assert!(
+        wolf.wait(|| wolf.count("GET /api/v1/profiles") - before >= 2),
+        "the profiles reload and the library refresh go out: {:?}",
+        wolf.log()
+    );
+    // Room for a stacked request, started in the same frames, to reach the stand-in Wolf.
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(
         wolf.count("GET /api/v1/profiles") - before,
@@ -427,9 +433,13 @@ fn back_and_re_entry_show_cached_data_and_refresh_without_stacking() {
     );
 
     wolf.release();
-    assert!(wolf.wait(|| wolf.count("GET /api/v1/docker") > 0));
-    settle(&mut rt);
-    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        pump(&mut rt, |s| {
+            !s.domain.apps_in_flight(ALICE) && !s.domain.profiles.in_flight()
+        }),
+        "both land once Wolf answers: {:?}",
+        wolf.log()
+    );
     settle(&mut rt);
     assert!(apps_ready(&rt.state));
     assert!(shows(&rt, "apps/card/"));
