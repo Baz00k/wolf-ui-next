@@ -9,7 +9,7 @@ const MAX_REGION_FALLBACK_ANGLE: f32 = 85.0 * std::f32::consts::PI / 180.0;
 /// Where a focusable sits in the frame. Arrows stay in the origin's area while it has a control
 /// that way, then cross to the next area in the pressed direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Area {
+pub enum Area {
     /// The shell's header layer.
     Header,
     /// Everything else: the screen body, or an open dialog while one is.
@@ -96,11 +96,11 @@ fn direction_score(dir: NavDirection, current: Rect, cand: Rect, max_angle: f32)
 
 /// The live candidate whose centre is nearest the centre of `rect` (where a control that is gone
 /// used to be).
-pub(super) fn nearest_to(items: &[Candidate], rect: Rect, allow_inert: bool) -> Option<String> {
+pub(super) fn nearest_to(items: &[Candidate], rect: Rect, modal_open: bool) -> Option<String> {
     let (x, y) = center(rect);
     items
         .iter()
-        .filter(|item| !item.inert || allow_inert)
+        .filter(|item| item.live(modal_open))
         .map(|item| {
             let (cx, cy) = center(item.rect);
             ((cx - x).hypot(cy - y), item)
@@ -119,14 +119,14 @@ pub(super) fn nearest<'a>(
     items: &'a [Candidate],
     origin: &str,
     dir: NavDirection,
-    allow_inert: bool,
+    modal_open: bool,
 ) -> Option<&'a str> {
     let from = items.iter().find(|i| i.key == origin)?;
     let origin_rect = from.rect;
     let pick = |area: Area, max_angle: f32| {
         let mut best: Option<(f32, f32, &str)> = None;
         for item in items {
-            if item.key == origin || item.area != area || (item.inert && !allow_inert) {
+            if item.key == origin || item.area != area || !item.live(modal_open) {
                 continue;
             }
             let Some(score) = direction_score(dir, origin_rect, item.rect, max_angle) else {

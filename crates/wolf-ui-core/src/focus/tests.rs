@@ -4,73 +4,39 @@ use super::NavDirection;
 use super::scroll::reveal_offset;
 use super::search::{Area, nearest};
 use super::state::Candidate;
-use super::{Focus, Navigation, Node, Pointer, PointerFocus, Rect, Scope};
+use super::{Control, Focus, Navigation, Pointer, PointerFocus, Rect, Viewport};
 
-const SCOPE: Scope<'static> = Scope {
-    content: "screen/content/main",
-    content_prefix: "screen/content/",
-    header: "shell/header",
-};
-
-struct El {
-    key: String,
-    path: String,
-    rect: Rect,
-    focusable: bool,
-    inert: bool,
-    scroll_axes: [bool; 2],
-    scrolled: [f32; 2],
-}
-
-fn el(key: &str, rect: Rect) -> El {
-    El {
-        key: key.to_owned(),
-        path: format!("root/{key}"),
+fn el(key: &'static str, rect: Rect) -> Control<'static> {
+    Control {
+        key,
         rect,
-        focusable: true,
+        area: Area::Body,
         inert: false,
-        scroll_axes: [false; 2],
+        confirm: None,
         scrolled: [0.0; 2],
+        viewport: None,
     }
 }
 
-impl El {
-    fn under(mut self, parent: &str) -> Self {
-        self.path = format!("{parent}/{}", self.key);
-        self
-    }
-
-    fn node(&self) -> Node<'_> {
-        Node {
-            key: Some(&self.key),
-            path: &self.path,
-            rect: self.rect,
-            focusable: self.focusable,
-            focused: false,
-            inert: self.inert,
-            exiting: false,
-            scroll_axes: self.scroll_axes,
-            scrolled: self.scrolled,
-            confirm: None,
-        }
-    }
-}
-
-fn store(elements: &[El]) -> Focus {
+fn store(controls: &[Control<'_>]) -> Focus {
     let mut focus = Focus::default();
-    assert!(focus.store(elements, El::node, SCOPE));
+    focus.store(controls.iter().copied(), None);
     focus
 }
 
-/// A grid of `r<row>c<col>` nodes, one row per slice of rects.
-fn grid(rows: &[&[Rect]]) -> Vec<El> {
-    let mut elements = Vec::new();
-    for (r, row) in rows.iter().enumerate() {
-        for (c, rect) in row.iter().copied().enumerate() {
-            elements.push(el(&format!("r{}c{}", r + 1, c + 1), rect));
+/// A grid of `r<row>c<col>` controls, one row per slice of rects: up to two rows of four.
+fn grid(rows: &[&[Rect]]) -> Vec<Control<'static>> {
+    const KEYS: [[&str; 4]; 2] = [
+        ["r1c1", "r1c2", "r1c3", "r1c4"],
+        ["r2c1", "r2c2", "r2c3", "r2c4"],
+    ];
+    let mut controls = Vec::new();
+    for (keys, row) in KEYS.iter().zip(rows) {
+        for (key, rect) in keys.iter().zip(row.iter().copied()) {
+            controls.push(el(key, rect));
         }
     }
-    elements
+    controls
 }
 
 #[test]
@@ -124,16 +90,12 @@ fn wide_rows_under_a_small_control_are_straight_ahead() {
     );
 }
 
-/// Zero-size, disabled and inert controls are skipped: focus starts on the first live control.
+/// Zero-size and inert controls are skipped: focus starts on the first live control.
 #[test]
 fn focus_starts_on_the_first_focusable() {
     let elements = [
         el("zero", [10.0, 10.0, 0.0, 40.0]),
-        El {
-            focusable: false,
-            ..el("disabled", [10.0, 60.0, 80.0, 40.0])
-        },
-        El {
+        Control {
             inert: true,
             ..el("inert", [10.0, 110.0, 80.0, 40.0])
         },
@@ -198,13 +160,13 @@ fn down_from_a_row_keeps_the_column() {
 /// the grid below.
 #[test]
 fn header_and_body_areas_cross_and_walk_in_order() {
+    let header = |key, rect| Control {
+        area: Area::Header,
+        ..el(key, rect)
+    };
     let mut elements = vec![
-        El {
-            focusable: false,
-            ..el("shell/header", [0.0, 0.0, 1280.0, 120.0])
-        },
-        el("back", [48.0, 40.0, 64.0, 64.0]).under("root/shell/header"),
-        el("next", [360.0, 40.0, 120.0, 64.0]).under("root/shell/header"),
+        header("back", [48.0, 40.0, 64.0, 64.0]),
+        header("next", [360.0, 40.0, 120.0, 64.0]),
     ];
     elements.extend(grid(&[&[
         [60.0, 120.0, 160.0, 100.0],
@@ -254,7 +216,7 @@ fn down_from_the_end_of_a_long_row_reaches_a_short_row_below() {
 #[test]
 fn open_modal_traps_focus_in_the_dialog() {
     let elements = [
-        El {
+        Control {
             inert: true,
             ..el("behind", [340.0, 100.0, 360.0, 100.0])
         },
@@ -320,19 +282,26 @@ fn reveal_brings_a_control_into_the_padded_viewport() {
     let viewport = [200.0, 100.0, 300.0, 400.0];
     let visible = [220.0, 140.0, 200.0, 100.0];
     let below = [220.0, 660.0, 200.0, 100.0];
+    let scroll = Viewport {
+        key: "list/scroll",
+        rect: viewport,
+        scrolled: [0.0; 2],
+        axes: [false, true],
+    };
     let elements = [
-        El {
-            focusable: false,
-            scroll_axes: [false, true],
-            ..el("list/scroll", viewport)
+        Control {
+            viewport: Some(scroll),
+            ..el("card-0", visible)
         },
-        el("card-0", visible).under("root/list/scroll"),
-        el("card-1", below).under("root/list/scroll"),
+        Control {
+            viewport: Some(scroll),
+            ..el("card-1", below)
+        },
     ];
     let margin = 24.0;
     let mut focus = Focus::default();
     focus.set_scroll_margin("list/scroll".into(), margin);
-    assert!(focus.store(&elements, El::node, SCOPE));
+    focus.store(elements, None);
 
     assert_eq!(
         focus.navigate(Some("card-0"), NavDirection::Down, false),

@@ -8,12 +8,14 @@
 use std::collections::HashMap;
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
-use wolf_ui_core::focus::{
-    ActivationEcho, Focus, Navigation, Node, PageTarget, Pointer, PointerFocus, Scope,
-};
+use wolf_ui_core::focus::{ActivationEcho, Focus, Navigation, PageTarget, Pointer, PointerFocus};
 
 use crate::state::{Screen, State};
+
+mod frame;
+
 use crate::theme::motion;
+use frame::Frame;
 
 pub use wolf_ui_core::focus::NavDirection;
 
@@ -92,7 +94,7 @@ impl FocusState {
     /// A view commit is being built. The root views call this once per build; asks made before it
     /// resolve in it.
     pub fn committing(&self) {
-        self.core.committing();
+        self.core.building();
     }
 
     /// Whether the key now arriving through the window capture hook is the synthetic activation
@@ -103,43 +105,21 @@ impl FocusState {
         self.activation_echo.take(key)
     }
 
+    /// Store `elements` as the snapshot, unless the read belongs to the screen that was left.
     fn store(&mut self, screen: &Screen, elements: &[ElementInfo]) {
-        let content = crate::shell::content_key(screen);
-        let scope = Scope {
-            content: &content,
-            content_prefix: crate::shell::CONTENT_PREFIX,
-            header: crate::shell::HEADER_KEY,
-        };
-        let stored = self.core.store(elements, node, scope);
-        #[cfg(test)]
-        if stored {
-            self.stores += 1;
+        if let Some(frame) = Frame::of(screen, elements) {
+            self.core.store(frame.controls(), frame.shown());
+            #[cfg(test)]
+            {
+                self.stores += 1;
+            }
         }
-        #[cfg(not(test))]
-        let _ = stored;
     }
 
     /// View commits built so far (a test seam for idle checks).
     #[cfg(test)]
     pub fn commits(&self) -> u64 {
-        self.core.commits()
-    }
-}
-
-/// What the focus rules need of one Rune element. Rune reports `inert` for everything behind an
-/// open modal, and lists a disabled control as not focusable.
-fn node(e: &ElementInfo) -> Node<'_> {
-    Node {
-        key: e.key.as_deref(),
-        path: &e.path,
-        rect: e.rect,
-        focusable: e.focusable,
-        focused: e.focused,
-        inert: e.inert,
-        exiting: e.exiting,
-        scroll_axes: e.scroll_axes,
-        scrolled: e.scrolled,
-        confirm: e.description.as_deref(),
+        self.core.builds()
     }
 }
 
@@ -533,7 +513,7 @@ fn after_commit(
 ) {
     /// Frames to wait for the commit. A change that commits nothing has nothing to wait for.
     const FRAMES: u8 = 4;
-    let asked = s.focus.core.commits();
+    let asked = s.focus.core.builds();
     when_committed(s, tx, asked, FRAMES, Box::new(f));
 }
 
@@ -541,7 +521,7 @@ type ElementsFn = Box<dyn FnOnce(&mut State, &[ElementInfo], &mut Tx)>;
 
 fn when_committed(s: &State, tx: &mut Tx, asked: u64, frames: u8, f: ElementsFn) {
     read_elements_on_screen(s, tx, move |s, elements, tx| {
-        if s.focus.core.commits() != asked {
+        if s.focus.core.builds() != asked {
             f(s, elements, tx);
         } else if let Some(frames) = frames.checked_sub(1) {
             when_committed(s, tx, asked, frames, f);

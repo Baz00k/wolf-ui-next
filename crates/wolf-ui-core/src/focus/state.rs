@@ -5,39 +5,34 @@ use super::scroll::{ScrollTarget, reveal_target};
 use super::search::{Area, nearest, nearest_to};
 use super::{NavDirection, Rect};
 
-/// One element of a layout read, borrowed from the caller's own element type.
+/// One control the view layer drew that takes focus: shown, enabled and keyed, on the screen
+/// on show or in the chrome around it.
 #[derive(Debug, Clone, Copy)]
-pub struct Node<'a> {
-    pub key: Option<&'a str>,
-    /// The element's place in the tree: `/`-joined, unique in one read, and every ancestor's path
-    /// is a prefix of it.
-    pub path: &'a str,
+pub struct Control<'a> {
+    pub key: &'a str,
     pub rect: Rect,
-    /// Takes focus: shown and enabled.
-    pub focusable: bool,
-    pub focused: bool,
+    pub area: Area,
     /// Behind an open modal.
     pub inert: bool,
-    /// Leaving the tree: gone as far as focus is concerned.
-    pub exiting: bool,
-    /// Whether the element is a scroll viewport on the x and y axes.
-    pub scroll_axes: [bool; 2],
+    /// The Confirm verb the control declares: the footer's Confirm hint.
+    pub confirm: Option<&'a str>,
     /// How far its enclosing scroll viewports carry it: `rect` sits this much left and up of its
     /// unscrolled place.
     pub scrolled: [f32; 2],
-    /// The Confirm verb the control declares: the footer's Confirm hint.
-    pub confirm: Option<&'a str>,
+    /// The nearest scroll viewport around it, which reveals it when focus lands.
+    pub viewport: Option<Viewport<'a>>,
 }
 
-/// Which keyed wrappers in a layout read decide where its controls belong.
+/// A scroll viewport, as a control inside it sees it.
 #[derive(Debug, Clone, Copy)]
-pub struct Scope<'a> {
-    /// The key of the screen on show's content wrapper.
-    pub content: &'a str,
-    /// The key prefix every screen's content wrapper shares.
-    pub content_prefix: &'a str,
-    /// The key of the header layer.
-    pub header: &'a str,
+pub struct Viewport<'a> {
+    /// Names the viewport to scroll, and the margin [`Focus::set_scroll_margin`] declared for it.
+    pub key: &'a str,
+    pub rect: Rect,
+    /// As [`Control::scrolled`], for the viewport itself inside any outer viewport.
+    pub scrolled: [f32; 2],
+    /// Whether it scrolls on the x and y axes.
+    pub axes: [bool; 2],
 }
 
 /// One focusable element as of the last snapshot.
@@ -54,16 +49,16 @@ pub(super) struct Candidate {
     confirm: Option<String>,
 }
 
-/// A focus asked for and not yet seen realized. An ask resolves when the change that made it
-/// commits; until then the ask is newer than the realized focus, and afterwards the realized
-/// focus is the truth.
+/// A focus asked for and not yet seen realized. An ask resolves in the next frame the view layer
+/// builds; until then the ask is newer than the realized focus, and afterwards the realized focus
+/// is the truth.
 #[derive(Debug, Default)]
 enum PendingFocus {
     #[default]
     None,
-    /// Resolved when the asking change commits.
-    NextCommit(String),
-    /// Survives any number of commits until an element with the key shows. Still the product's
+    /// Resolved by the next frame the view layer builds.
+    NextBuild(String),
+    /// Survives any number of built frames until a control with the key shows. Still the product's
     /// intent while the screen only offers a placeholder.
     WhenShown(String),
 }
@@ -72,7 +67,7 @@ impl PendingFocus {
     fn key(&self) -> Option<&str> {
         match self {
             Self::None => None,
-            Self::NextCommit(key) | Self::WhenShown(key) => Some(key),
+            Self::NextBuild(key) | Self::WhenShown(key) => Some(key),
         }
     }
 }
@@ -116,22 +111,23 @@ pub struct PageTarget {
 
 /// The product's focus and the snapshot it navigates from.
 ///
-/// The caller reports what the UI realized (`realized`: the key the UI has focused right now),
-/// builds of the view ([`Focus::committing`]) and layout reads ([`Focus::store`]); the methods
-/// answer where focus goes. A read must describe the frame on screen when it is stored.
+/// The caller reports what the view layer realized (`realized`: the key it has focused right now),
+/// each frame it builds ([`Focus::building`]) and reads of the frame on screen ([`Focus::store`]);
+/// the methods answer where focus goes. A read must describe the frame on screen when it is
+/// stored.
 #[derive(Debug, Default)]
 pub struct Focus {
     /// The last key focus moved to or was seen on: the ring the views draw.
     current: Option<String>,
     /// The ask the UI has not confirmed yet.
     pending: PendingFocus,
-    /// How many view commits have been built. Interior mutability because views build from shared
-    /// state.
-    commits: Cell<u64>,
-    /// `commits` when focus was last asked for. Until the count grows past it the ask has not
-    /// committed, so the realized focus and element reads describe the frame before it.
+    /// How many frames the view layer has built. Interior mutability because views build from
+    /// shared state.
+    builds: Cell<u64>,
+    /// `builds` when focus was last asked for. Until the count grows past it the ask has not been
+    /// built, so the realized focus and reads describe the frame before it.
     asked_in: u64,
-    /// `commits` when `items` was read. A later commit may have added, enabled or re-ordered
+    /// `builds` when `items` was read. A later build may have added, enabled or re-ordered
     /// controls without moving a box, so the snapshot is only trusted while this is current.
     stored_in: u64,
     /// Focusable rects from the last snapshot, in tree order.
@@ -179,29 +175,32 @@ impl Focus {
             .and_then(|item| item.scroll.clone())
     }
 
-    /// A view commit is being built. Asks made before it resolve in it.
-    pub fn committing(&self) {
-        self.commits.set(self.commits.get().wrapping_add(1));
+    /// The view layer is building a frame from the product state. Asks made before it resolve in
+    /// it.
+    pub fn building(&self) {
+        self.builds.set(self.builds.get().wrapping_add(1));
     }
 
-    pub fn commits(&self) -> u64 {
-        self.commits.get()
+    /// How many frames the view layer has built: a caller waiting for the frame a change builds
+    /// compares it with the count when it asked.
+    pub fn builds(&self) -> u64 {
+        self.builds.get()
     }
 
-    /// Record an ask for `key`. A `when_shown` ask survives commits until the element exists.
+    /// Record an ask for `key`. A `when_shown` ask survives built frames until the control shows.
     pub fn ask(&mut self, key: String, when_shown: bool) {
         self.current = Some(key.clone());
-        self.asked_in = self.commits.get();
+        self.asked_in = self.builds.get();
         self.pending = if when_shown {
             PendingFocus::WhenShown(key)
         } else {
-            PendingFocus::NextCommit(key)
+            PendingFocus::NextBuild(key)
         };
     }
 
-    /// Whether the change that last asked for focus has committed.
-    fn ask_committed(&self) -> bool {
-        self.commits.get() > self.asked_in
+    /// Whether a frame has been built since focus was last asked for.
+    fn ask_built(&self) -> bool {
+        self.builds.get() > self.asked_in
     }
 
     /// Whether a `when_shown` ask is still waiting for its control.
@@ -226,18 +225,18 @@ impl Focus {
     pub fn activate(&mut self, key: String, ask: bool) {
         self.current = Some(key);
         if ask {
-            self.asked_in = self.commits.get();
+            self.asked_in = self.builds.get();
         }
     }
 
-    /// Settle a pending ask against the realized focus. Within the change that asked, the ask is
-    /// newer than the realized focus and stays the origin; after that change commits, the realized
-    /// focus is authoritative — it may be our key, or another control something else focused since.
+    /// Settle a pending ask against the realized focus. Until a frame is built, the ask is newer
+    /// than the realized focus and stays the origin; after that the realized focus is
+    /// authoritative: it may be our key, or another control something else focused since.
     pub fn reconcile(&mut self, realized: Option<&str>) {
         let Some(pending) = self.pending.key() else {
             return;
         };
-        if self.ask_committed() {
+        if self.ask_built() {
             if let Some(focused) = realized
                 && self.current.as_deref() != Some(focused)
             {
@@ -249,8 +248,8 @@ impl Focus {
         }
     }
 
-    /// The key focus should act from: an ask still waiting for its commit, else the realized
-    /// focus, else the last key seen.
+    /// The key focus should act from: an ask still waiting for its frame, else the realized focus,
+    /// else the last key seen.
     pub fn origin(&self, realized: Option<&str>) -> Option<String> {
         self.pending
             .key()
@@ -259,91 +258,33 @@ impl Focus {
             .map(str::to_owned)
     }
 
-    /// Store a layout read of the frame on screen as the snapshot. `node` describes one of
-    /// `elements`. Returns false when the read belongs to another screen and was ignored.
-    pub fn store<'e, E>(
+    /// Store a read of the frame on screen as the snapshot: its `controls` in tree order, and
+    /// `shown`, the key the view layer draws focused in it.
+    pub fn store<'a>(
         &mut self,
-        elements: &'e [E],
-        node: impl Fn(&'e E) -> Node<'e>,
-        scope: Scope<'_>,
-    ) -> bool {
-        // The frame that swaps screens still lists the outgoing content wrapper while that tree
-        // unmounts, and its body controls belong to the screen the user left. Only controls inside
-        // *this* screen's wrapper (plus the shared header, footer and dialog chrome outside every
-        // wrapper) are current geometry.
-        let own_content = elements
-            .iter()
-            .map(&node)
-            .find(|e| e.key == Some(scope.content))
-            .map(|e| e.path);
-        let content_paths: Vec<&str> = elements
-            .iter()
-            .map(&node)
-            .filter(|e| {
-                e.key
-                    .is_some_and(|key| key.starts_with(scope.content_prefix))
-            })
-            .map(|e| e.path)
-            .collect();
-        // A read that does not show this screen's wrapper at all is delayed from the screen that
-        // was left. A view rendered without the shell (unit tests, scenes drawing a body directly)
-        // has no wrapper for any screen, and is accepted.
-        if own_content.is_none() && !content_paths.is_empty() {
-            return false;
-        }
-        let header = elements
-            .iter()
-            .map(&node)
-            .find(|e| e.key == Some(scope.header))
-            .map(|e| e.path);
+        controls: impl IntoIterator<Item = Control<'a>>,
+        shown: Option<&str>,
+    ) {
         self.items.clear();
-        // Ancestor walks go by the unique element path.
-        let by_path: HashMap<&str, usize> = elements
-            .iter()
-            .enumerate()
-            .map(|(index, element)| (node(element).path, index))
-            .collect();
-        let node_at = |path: &str| by_path.get(path).and_then(|&i| elements.get(i)).map(&node);
-        for e in elements.iter().map(&node) {
-            if !e.focusable || e.exiting {
+        for control in controls {
+            // Collapsed to nothing: not shown, so not a target.
+            if !(control.rect[2] > 0.5 && control.rect[3] > 0.5) {
                 continue;
             }
-            if !(e.rect[2] > 0.5 && e.rect[3] > 0.5) {
-                continue;
-            }
-            let Some(key) = e.key else {
-                continue;
-            };
-            if let Some(own) = own_content
-                && content_paths
-                    .iter()
-                    .any(|content| *content != own && within_path(e.path, content))
-            {
-                continue;
-            }
-            let area = if header.is_some_and(|header| within_path(e.path, header)) {
-                Area::Header
-            } else {
-                Area::Body
-            };
             self.items.push(Candidate {
-                key: key.to_owned(),
-                rect: e.rect,
-                area,
-                inert: e.inert,
-                scroll: reveal_target(&e, node_at, &self.scroll_margins),
-                confirm: e.confirm.map(str::to_owned),
+                key: control.key.to_owned(),
+                rect: control.rect,
+                area: control.area,
+                inert: control.inert,
+                scroll: reveal_target(&control, &self.scroll_margins),
+                confirm: control.confirm.map(str::to_owned),
             });
         }
-        // Adopt focus the UI moved itself (pointer press, Tab traversal), but not from a read
-        // taken before our own ask committed, and not while a `when_shown` ask is still owed: the
-        // UI's loading fallback would replace the card the ask is waiting for.
-        if self.ask_committed()
-            && let Some(focused) = elements
-                .iter()
-                .map(&node)
-                .find(|e| e.focused)
-                .and_then(|e| e.key)
+        // Adopt focus the view layer moved itself (pointer press, Tab traversal), but not from a
+        // read taken before our own ask was built, and not while a `when_shown` ask is still owed:
+        // a loading stand-in would replace the control the ask is waiting for.
+        if self.ask_built()
+            && let Some(focused) = shown
             && (self.pending.key() == Some(focused) || !self.awaiting_shown())
         {
             // The ask landed (or something else was focused instead): either way it is no longer
@@ -354,8 +295,7 @@ impl Focus {
             }
         }
         self.snapped = true;
-        self.stored_in = self.commits.get();
-        true
+        self.stored_in = self.builds.get();
     }
 
     /// Whether a snapshot was stored since the last [`Focus::invalidate`].
@@ -363,18 +303,17 @@ impl Focus {
         self.snapped
     }
 
-    /// Whether the snapshot describes the frame on screen: read, and no view commit since.
+    /// Whether the snapshot describes the frame on screen: read, and no frame built since.
     fn fresh(&self) -> bool {
-        self.snapped && self.stored_in == self.commits.get()
+        self.snapped && self.stored_in == self.builds.get()
     }
 
     /// Whether `key` is a candidate in the snapshot. An open modal traps focus: what lies behind
     /// it is not.
     pub fn has(&self, key: &str, modal_open: bool) -> bool {
-        let allow_inert = !modal_open;
         self.items
             .iter()
-            .any(|i| i.key == key && (!i.inert || allow_inert))
+            .any(|i| i.key == key && i.live(modal_open))
     }
 
     /// Drop the geometry snapshot: the elements it describes belong to a screen that is no
@@ -385,10 +324,9 @@ impl Focus {
     }
 
     pub fn first(&self, modal_open: bool) -> Option<String> {
-        let allow_inert = !modal_open;
         self.items
             .iter()
-            .find(|i| !i.inert || allow_inert)
+            .find(|i| i.live(modal_open))
             .map(|i| i.key.clone())
     }
 
@@ -414,7 +352,7 @@ impl Focus {
         if !(self.fresh() && self.has(origin, modal_open)) {
             return Navigation::Reread;
         }
-        match nearest(&self.items, origin, dir, !modal_open) {
+        match nearest(&self.items, origin, dir, modal_open) {
             Some(key) => Navigation::Move(key.to_owned()),
             None => Navigation::Edge,
         }
@@ -433,7 +371,7 @@ impl Focus {
             .filter(|k| self.has(k, modal_open))
             .or_else(|| self.current.clone().filter(|k| self.has(k, modal_open)));
         match origin {
-            Some(origin) => nearest(&self.items, &origin, dir, !modal_open).map(str::to_owned),
+            Some(origin) => nearest(&self.items, &origin, dir, modal_open).map(str::to_owned),
             None => self.first(modal_open),
         }
     }
@@ -452,7 +390,7 @@ impl Focus {
         }
     }
 
-    /// Where focus goes after a dialog closed, once the close has committed and a read of it is
+    /// Where focus goes after a dialog closed, once the close has been built and a read of it is
     /// stored. `landed`: the read shows a focused control.
     ///
     /// Nothing when focus landed or a claim made since is waiting for its control. Otherwise the
@@ -473,7 +411,7 @@ impl Focus {
         self.current
             .clone()
             .filter(live)
-            .or_else(|| was.and_then(|rect| nearest_to(&self.items, rect, !modal_open)))
+            .or_else(|| was.and_then(|rect| nearest_to(&self.items, rect, modal_open)))
             .or_else(|| entry().filter(live))
             .or_else(|| self.first(modal_open))
     }
@@ -485,8 +423,8 @@ impl Focus {
             // Compare with the focus the UI actually shows, not the product's last-known key. A
             // press on the background blurs the UI's focus and a pointer press hides its ring,
             // while `current` still names the control (so the next arrow resumes from it):
-            // deduping against `current` would make hovering that control again a no-op. An ask
-            // not committed yet counts as shown.
+            // deduping against `current` would make hovering that control again a no-op. A pending
+            // ask counts as shown.
             Pointer::Hover => {
                 if shown != Some(key) && self.pending.key() != Some(key) {
                     PointerFocus::Land
@@ -528,12 +466,11 @@ impl Focus {
     }
 }
 
-/// Whether `path` is `root` or one of its descendants (element paths are `/`-joined).
-fn within_path(path: &str, root: &str) -> bool {
-    path == root
-        || (path.len() > root.len()
-            && path.starts_with(root)
-            && path.as_bytes()[root.len()] == b'/')
+impl Candidate {
+    /// Whether focus can reach it: an open modal traps focus, so what lies behind it is not.
+    pub(super) fn live(&self, modal_open: bool) -> bool {
+        !self.inert || !modal_open
+    }
 }
 
 #[cfg(test)]

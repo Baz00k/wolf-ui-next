@@ -1,46 +1,36 @@
 use std::collections::HashMap;
 
-use super::state::Node;
+use super::state::Control;
 
 #[derive(Debug, Clone)]
 pub struct ScrollTarget {
-    /// The scroll viewport's key, or its path when unkeyed.
+    /// The scroll viewport's key.
     pub viewport: String,
     /// Target `[x, y]` offsets. Axes the viewport does not scroll keep their current offset.
     pub offset: [f32; 2],
 }
 
-/// The nearest scroll viewport ancestor of `element` (`node_at` finds a node by path) and the
-/// offsets that reveal it, or `None` when there is no scroll viewport.
+/// The offsets of `control`'s scroll viewport that reveal it, or `None` outside one.
 ///
 /// Rects and `scrolled` are presented values, so `rect + scrolled` is stable while a glide runs
 /// and key repeat can retarget from the frame on screen without jitter.
-pub(super) fn reveal_target<'a>(
-    element: &Node<'a>,
-    node_at: impl Fn(&str) -> Option<Node<'a>>,
+pub(super) fn reveal_target(
+    control: &Control<'_>,
     margins: &HashMap<String, f32>,
 ) -> Option<ScrollTarget> {
-    let mut path = element.path;
-    let viewport = loop {
-        path = path.rsplit_once('/')?.0;
-        let node = node_at(path)?;
-        if node.scroll_axes[0] || node.scroll_axes[1] {
-            break node;
-        }
-    };
-    let viewport_key = viewport.key.unwrap_or(viewport.path).to_owned();
-    let margin = margins.get(&viewport_key).copied().unwrap_or(0.0);
+    let viewport = control.viewport.as_ref()?;
+    let margin = margins.get(viewport.key).copied().unwrap_or(0.0);
 
     let mut offset = [0.0; 2];
     for axis in 0..2 {
-        let current = element.scrolled[axis] - viewport.scrolled[axis];
+        let current = control.scrolled[axis] - viewport.scrolled[axis];
         offset[axis] = current;
-        if !viewport.scroll_axes[axis] {
+        if !viewport.axes[axis] {
             continue;
         }
-        let content = (element.rect[axis] + element.scrolled[axis])
+        let content = (control.rect[axis] + control.scrolled[axis])
             - (viewport.rect[axis] + viewport.scrolled[axis]);
-        let extent = element.rect[axis + 2];
+        let extent = control.rect[axis + 2];
         let viewport_extent = viewport.rect[axis + 2];
         // A card that cannot fit the padded band keeps as much padding as fits, so a tall
         // focused card still shows whole instead of losing its top to the padding.
@@ -48,7 +38,7 @@ pub(super) fn reveal_target<'a>(
         offset[axis] = reveal_offset(current, content, extent, viewport_extent, margin);
     }
     Some(ScrollTarget {
-        viewport: viewport_key,
+        viewport: viewport.key.to_owned(),
         offset,
     })
 }

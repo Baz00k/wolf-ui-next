@@ -6,8 +6,8 @@
 //! two ordered areas, header above body: an arrow searches the origin's area, then crosses to the
 //! next area that way with an 85° cone, then retries the origin's area the same way.
 //!
-//! [`Focus`] decides from a snapshot of the frame on screen; the caller stores layout reads and
-//! applies the returned focus key, scroll page, or reread request.
+//! [`Focus`] decides from a snapshot of the frame on screen; the caller stores reads of it as
+//! [`Control`]s and applies the returned focus key, scroll page, or reread request.
 
 mod activation;
 mod scroll;
@@ -16,7 +16,8 @@ mod state;
 
 pub use activation::ActivationEcho;
 pub use scroll::ScrollTarget;
-pub use state::{Focus, Navigation, Node, PageTarget, Pointer, PointerFocus, Scope};
+pub use search::Area;
+pub use state::{Control, Focus, Navigation, PageTarget, Pointer, PointerFocus, Viewport};
 
 /// A box on screen: `[x, y, width, height]` in logical points.
 pub type Rect = [f32; 4];
