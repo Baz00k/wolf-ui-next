@@ -103,11 +103,16 @@ pub enum PointerFocus {
     Land,
 }
 
-/// Page the scroll viewport around `key` by `step` pages.
+/// What activating the focused control needs first.
 #[derive(Debug, PartialEq, Eq)]
-pub struct PageTarget {
-    pub key: String,
-    pub step: i32,
+pub enum Activation {
+    /// Nothing is focused: nothing to activate.
+    Nothing,
+    /// The view layer has the control focused already.
+    Focused,
+    /// Ask the view layer for focus on this key in the same change as the press, so the press
+    /// reaches the control the product focus is on while the realized focus lags.
+    Ask(String),
 }
 
 /// The product's focus and the snapshot it navigates from.
@@ -162,11 +167,6 @@ impl<S> Focus<S> {
     /// The key focus is on, as far as the product knows. Views can style with it.
     pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
-    }
-
-    /// The snapshot's keys and rects, in tree order.
-    pub fn candidates(&self) -> impl Iterator<Item = (&str, Rect)> {
-        self.items.iter().map(|item| (item.key.as_str(), item.rect))
     }
 
     /// The Confirm verb `key` declared in the last snapshot.
@@ -252,42 +252,40 @@ impl<S> Focus<S> {
         self.current = None;
     }
 
-    /// `key` is being activated. `ask`: the caller asks for focus on it in the same change,
-    /// because the realized focus lags.
-    pub fn activate(&mut self, key: String, ask: bool) {
-        self.current = Some(key);
-        if ask {
-            self.asked_in = self.builds.get();
-        }
-    }
-
-    /// Settle a pending ask against the realized focus. Until a frame is built, the ask is newer
-    /// than the realized focus and stays the origin; after that the realized focus is
-    /// authoritative: it may be our key, or another control something else focused since.
-    pub fn reconcile(&mut self, realized: Option<&str>) {
-        let Some(pending) = self.pending.key() else {
-            return;
-        };
-        if self.ask_built() {
-            if let Some(focused) = realized
-                && self.current.as_deref() != Some(focused)
-            {
-                self.current = Some(focused.to_owned());
+    /// Settle a pending ask against the realized focus, and return the key focus acts from.
+    ///
+    /// Until a frame is built, the ask is newer than the realized focus and stays the origin;
+    /// after that the realized focus is authoritative: it may be our key, or another control
+    /// something else focused since. With neither, the last key seen.
+    pub fn settle<'a>(&'a mut self, realized: Option<&'a str>) -> Option<&'a str> {
+        if let Some(pending) = self.pending.key() {
+            if self.ask_built() {
+                if let Some(focused) = realized
+                    && self.current.as_deref() != Some(focused)
+                {
+                    self.current = Some(focused.to_owned());
+                }
+                self.pending = PendingFocus::None;
+            } else if Some(pending) == realized {
+                self.pending = PendingFocus::None;
             }
-            self.pending = PendingFocus::None;
-        } else if Some(pending) == realized {
-            self.pending = PendingFocus::None;
         }
+        self.pending.key().or(realized).or(self.current.as_deref())
     }
 
-    /// The key focus should act from: an ask still waiting for its frame, else the realized focus,
-    /// else the last key seen.
-    pub fn origin(&self, realized: Option<&str>) -> Option<String> {
-        self.pending
-            .key()
-            .or(realized)
-            .or(self.current.as_deref())
-            .map(str::to_owned)
+    /// The focused control is being activated: [`Focus::settle`] against the realized focus,
+    /// then what the press needs first.
+    pub fn activate(&mut self, realized: Option<&str>) -> Activation {
+        let Some(key) = self.settle(realized).map(str::to_owned) else {
+            return Activation::Nothing;
+        };
+        if realized == Some(key.as_str()) {
+            self.current = Some(key);
+            return Activation::Focused;
+        }
+        self.current = Some(key.clone());
+        self.asked_in = self.builds.get();
+        Activation::Ask(key)
     }
 
     /// Store a read of the frame on screen as the snapshot: its `controls` in tree order, and
@@ -466,21 +464,6 @@ impl<S> Focus<S> {
                 }
             }
         }
-    }
-
-    /// Page `pages` (by sign) around the realized focus, else the product focus. `None` for no
-    /// pages or with nothing focused, i.e. nothing to scroll around.
-    pub fn page_target(&self, pages: i32, realized: Option<&str>) -> Option<PageTarget> {
-        if pages == 0 {
-            return None;
-        }
-        let key = realized
-            .map(str::to_owned)
-            .or_else(|| self.current.clone())?;
-        Some(PageTarget {
-            key,
-            step: pages.signum(),
-        })
     }
 
     /// Declare the padding a scroll viewport keeps between a revealed element and its edge.

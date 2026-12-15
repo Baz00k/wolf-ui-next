@@ -7,15 +7,14 @@
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
 use wolf_ui_core::focus::{
-    ActivationEcho, Focus, Navigation, OwedEntry, PageTarget, Pointer, PointerFocus,
+    Activation, ActivationEcho, Focus, Navigation, OwedEntry, Pointer, PointerFocus,
 };
 
 use crate::state::{Screen, State};
-
-mod frame;
-
 use crate::theme::motion;
 use frame::Frame;
+
+mod frame;
 
 pub use wolf_ui_core::focus::NavDirection;
 
@@ -43,15 +42,6 @@ impl FocusState {
     /// The key focus is on, as far as this module knows. Views can style with it.
     pub fn current(&self) -> Option<&str> {
         self.core.current()
-    }
-
-    /// Test seam: the geometry snapshot's keyed rects, in tree order.
-    #[cfg(test)]
-    pub fn item_rects(&self) -> Vec<(String, [f32; 4])> {
-        self.core
-            .candidates()
-            .map(|(key, rect)| (key.to_owned(), rect))
-            .collect()
     }
 
     /// The Confirm verb `key` declared in the last snapshot ([`crate::ui::interactive::Confirm`]):
@@ -105,8 +95,7 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
     // One focus model: a request this module made (not yet committed) wins over Rune's realized
     // focus, which wins over the last key seen. Starting from a key Rune has not caught up to
     // resolves the arrow from a control that is no longer the visible focus.
-    s.focus.core.reconcile(tx.focused());
-    let origin = s.focus.core.origin(tx.focused());
+    let origin = s.focus.core.settle(tx.focused()).map(str::to_owned);
 
     match s.focus.core.navigate(origin.as_deref(), dir, modal_open(s)) {
         Navigation::Move(key) => {
@@ -132,26 +121,21 @@ pub fn move_focus(s: &mut State, tx: &mut Tx, dir: NavDirection) -> bool {
 
 /// Activate (press) the focused element, as Enter / gamepad A would. Returns false if none.
 pub fn activate_focused(s: &mut State, tx: &mut Tx) -> bool {
-    s.focus.core.reconcile(tx.focused());
-    let Some(key) = s.focus.core.origin(tx.focused()) else {
-        // Nothing focused: make the first candidate focusable instead of doing nothing.
-        read_elements_on_screen(s, tx, |s: &mut State, elements, tx| {
-            s.focus.store(&s.screen, elements);
-            if let Some(key) = s.focus.core.first(modal_open(s)) {
-                land(s, tx, key);
-            }
-        });
-        return false;
-    };
-
-    // One focus model: the product key is the truth. Make Rune focus it in this same change so
-    // the synthetic press below is routed to the control the ring is on, even when Rune's focus
-    // still lagged (Rune resolves a `Tx::focus` before the queued key).
-    if tx.focused() != Some(key.as_str()) {
-        s.focus.core.activate(key.clone(), true);
-        tx.focus(key, true);
-    } else {
-        s.focus.core.activate(key, false);
+    match s.focus.core.activate(tx.focused()) {
+        Activation::Nothing => {
+            // Nothing focused: make the first candidate focusable instead of doing nothing.
+            read_elements_on_screen(s, tx, |s: &mut State, elements, tx| {
+                s.focus.store(&s.screen, elements);
+                if let Some(key) = s.focus.core.first(modal_open(s)) {
+                    land(s, tx, key);
+                }
+            });
+            return false;
+        }
+        Activation::Focused => {}
+        // Rune resolves a `Tx::focus` before the queued key, so the synthetic press below is
+        // routed to the control the ring is on.
+        Activation::Ask(key) => tx.focus(key, true),
     }
     // Return commits a text field; Space presses any other focused control (Rune's rule).
     let key = if tx.text_focused() {
@@ -183,10 +167,14 @@ pub fn recover(s: &mut State, tx: &mut Tx) {
 /// Page the scroll viewport nearest the focused element, by most of a viewport, as PageUp /
 /// PageDown do. Returns false when nothing is focused, i.e. there is nothing to scroll around.
 pub fn page(s: &mut State, tx: &mut Tx, pages: i32) -> bool {
-    let Some(PageTarget { key, step }) = s.focus.core.page_target(pages, tx.focused()) else {
+    if pages == 0 {
+        return false;
+    }
+    // The ring Rune draws, else the product focus a pointer press hid the ring of.
+    let Some(key) = tx.focused().or(s.focus.current()).map(str::to_owned) else {
         return false;
     };
-    tx.scroll_page(key, step);
+    tx.scroll_page(key, pages.signum());
     true
 }
 
@@ -219,7 +207,7 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
         refresh(s, tx);
     }
     // Settle our own focus request against Rune's commit before comparing with it.
-    s.focus.core.reconcile(tx.focused());
+    s.focus.core.settle(tx.focused());
     // What Rune shows right now. The pick below runs deferred, with a `Tx` that does not carry
     // the realized focus, so the comparison is taken here.
     let shown = tx

@@ -283,11 +283,9 @@ fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
     });
     settle(&mut rt);
     assert!(
-        rt.state
-            .focus
-            .item_rects()
-            .iter()
-            .all(|(key, _)| !key.starts_with(CARD_PREFIX)),
+        card_ids(&rt.state).iter().all(|id| {
+            crate::focus::rect_of(&rt.state, &format!("{CARD_PREFIX}{id}")).is_none()
+        }),
         "precondition: the late library is on screen but the geometry snapshot is the skeleton"
     );
     rt

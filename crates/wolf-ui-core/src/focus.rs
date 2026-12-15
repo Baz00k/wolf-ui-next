@@ -19,7 +19,7 @@ pub use activation::ActivationEcho;
 pub use screen::{OwedEntry, StandIn};
 pub use scroll::ScrollTarget;
 pub use search::Area;
-pub use state::{Control, Focus, Navigation, PageTarget, Pointer, PointerFocus, Viewport};
+pub use state::{Activation, Control, Focus, Navigation, Pointer, PointerFocus, Viewport};
 
 /// A box on screen: `[x, y, width, height]` in logical points.
 pub type Rect = [f32; 4];
