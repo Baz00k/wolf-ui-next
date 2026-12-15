@@ -10,7 +10,6 @@
 
 pub mod footer;
 pub mod header;
-pub mod session;
 
 use rune::{Cx, El, col, el};
 

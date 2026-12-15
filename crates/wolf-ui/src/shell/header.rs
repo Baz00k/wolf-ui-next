@@ -16,8 +16,6 @@ use crate::theme::{bp, palette, type_};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
-use super::session;
-
 /// The header row's 64 pt square control; never scaled.
 const CONTROL: f32 = 64.0;
 
@@ -137,7 +135,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .grow(1.0)
                         .items_center()
                         .justify_end()
-                        .child(session::control(s, width)),
+                        .child(session_button(s, width)),
                 )
         }
         Screen::ProfileApps { .. } => {
@@ -159,9 +157,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 )
                 .child(el().key("shell/header/spacer").grow(1.0));
             if filter_wraps(&s.screen, width) {
-                let top = top
-                    .key("shell/header/top")
-                    .child(session::control(s, width));
+                let top = top.key("shell/header/top").child(session_button(s, width));
                 // `top` already carries the side padding; the filter row gets the same.
                 rune::col()
                     .key("shell/header/row")
@@ -183,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .h_full()
                     .pt(pad_top(&s.screen, width))
                     .child(crate::screens::apps::filter_control(s))
-                    .child(session::control(s, width))
+                    .child(session_button(s, width))
             }
         }
         Screen::Settings => row()
@@ -207,7 +203,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The shared header control, styled so the header looks, focuses and hovers exactly like every
 /// other button.
-pub(super) fn icon_button(
+fn icon_button(
     key: &'static str,
     label: &'static str,
     disabled: bool,
@@ -255,16 +251,28 @@ fn settings_button(width: f32) -> El {
     )
 }
 
+/// The logout icon button shown on the profiles and apps headers; the icon is 28 → 32 pt by
+/// breakpoint.
+fn session_button(s: &State, width: f32) -> El {
+    let size = bp::at(width, 28.0, 32.0, 32.0, 32.0);
+    icon_button(
+        "shell/session",
+        "End session",
+        s.domain.stopping_session,
+        Sound::Select,
+        icon(Icon::Logout, size, palette().foreground),
+        |s: &mut State, tx: &mut rune::Tx| {
+            crate::dialogs::open(s, tx, crate::dialogs::Dialog::EndSession { failed: false });
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use rune::{Cx, El, Env, Runtime};
+    use rune::{Env, Runtime};
 
     use super::*;
     use crate::dev::fixtures;
-
-    fn view(s: &State, cx: &mut Cx<State>) -> El {
-        super::view(s, cx)
-    }
 
     fn profiles_state() -> State {
         let mut s = State::default();
@@ -396,7 +404,7 @@ mod tests {
             },
             ..State::default()
         };
-        let mut rt = Runtime::new(state, view, (1000.0, 300.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(state, super::view, (1000.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.0);
 
         let (x, y) = rt.find("shell/back").expect("back button");
