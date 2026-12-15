@@ -296,7 +296,7 @@ fn filter_button(s: &State, item: AppFilter) -> El {
                     // Not `focus_key`: a sort is not a focus move through the old list. Its
                     // snapshot still describes the old order, so revealing from it scrolls to
                     // the wrong row. Focus the card, then rebuild the snapshot from the new order.
-                    crate::focus::request_after_reorder(s, tx, first);
+                    crate::focus::request_when_shown(s, tx, first);
                 }
             }
             // The new order starts at the top, not where the old one was scrolled to.

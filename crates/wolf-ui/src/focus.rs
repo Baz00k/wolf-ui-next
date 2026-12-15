@@ -161,7 +161,7 @@ pub fn recover(s: &mut State, tx: &mut Tx) {
     if tx.focused().is_some() {
         return;
     }
-    restore_or_first(s, tx);
+    refocus_screen(s, tx);
 }
 
 /// Page the scroll viewport nearest the focused element, by most of a viewport, as PageUp /
@@ -276,7 +276,7 @@ pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option
     };
     match s.focus.core.place_entry(key) {
         Some(key) => focus_key(s, tx, key),
-        None => restore_or_first(s, tx),
+        None => refocus_screen(s, tx),
     }
 }
 
@@ -349,7 +349,7 @@ pub fn entry_settled(s: &State) -> bool {
 ///
 /// Also a snapshot boundary: the first candidate needs this screen's laid-out frame, so the
 /// geometry is read again rather than resolved from rects that may belong to the screen before.
-fn restore_or_first(s: &mut State, tx: &mut Tx) {
+pub fn refocus_screen(s: &mut State, tx: &mut Tx) {
     if let Some(key) = s.focus.core.restore(&s.screen) {
         tx.focus_when_shown(key, true);
         return;
@@ -363,12 +363,6 @@ fn restore_or_first(s: &mut State, tx: &mut Tx) {
             land(s, tx, key);
         }
     });
-}
-
-/// The library changed under the current focus and has nothing better to offer: restore the
-/// remembered control or the screen's first candidate.
-pub fn refocus_screen(s: &mut State, tx: &mut Tx) {
-    restore_or_first(s, tx);
 }
 
 /// Drop the cached element geometry because the screen is changing. [`crate::screens::navigate`]
@@ -431,17 +425,6 @@ pub fn request_when_shown(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
     let key = key.into();
     s.focus.core.ask_when_shown(key.clone());
     tx.focus_when_shown(key, true);
-}
-
-/// Move focus to `key` after a change that re-orders keyed controls without moving any box (a
-/// card grid being sorted). The screen brings the view back to its own anchor (the grid asks for
-/// offset 0).
-///
-/// [`focus_key`] would reveal `key` from the snapshot taken *before* the re-order, gliding to the
-/// card's old position. This asks for the focus without any reveal; the re-order's commit retires
-/// the old snapshot, so the next arrow reads the new order.
-pub fn request_after_reorder(s: &mut State, tx: &mut Tx, key: impl Into<String>) {
-    request_when_shown(s, tx, key);
 }
 
 /// Run `f` with the elements of the frame this change commits, once it is on screen.
