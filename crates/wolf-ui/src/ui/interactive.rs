@@ -147,7 +147,7 @@ pub fn interactive<S: PointerHost>(
 }
 
 /// [`interactive`] without a press handler: a disabled or purely decorative control.
-pub fn surface(control: Control) -> El {
+pub(super) fn surface(control: Control) -> El {
     let Control {
         key,
         label,

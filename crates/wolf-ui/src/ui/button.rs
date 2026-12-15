@@ -43,14 +43,14 @@ pub enum ButtonSize {
     IconLg,
 }
 
-/// Height, horizontal padding, type style and corner radius for one size.
-fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle, f32, bool) {
+/// Height, horizontal padding and type style for one size.
+fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle) {
     match size {
-        ButtonSize::Default => (56.0, space::S6, type_::BUTTON, radius::LG, false),
-        ButtonSize::Sm => (48.0, space::S4, type_::BUTTON, radius::LG, false),
-        ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG, radius::LG, false),
-        ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL, radius::LG, false),
-        ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG, radius::LG, true),
+        ButtonSize::Default => (56.0, space::S6, type_::BUTTON),
+        ButtonSize::Sm => (48.0, space::S4, type_::BUTTON),
+        ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG),
+        ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL),
+        ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG),
     }
 }
 
@@ -160,7 +160,8 @@ impl Button {
     /// [`Control`] into the element (with or without a press handler).
     fn finish(self, control: impl FnOnce(Control) -> El) -> El {
         let c = palette();
-        let (height, pad, size_font, corner, icon_only) = metrics(self.size);
+        let (height, pad, size_font) = metrics(self.size);
+        let icon_only = self.size == ButtonSize::IconLg;
         let font = self.font.unwrap_or(size_font);
         let look = match self.variant {
             ButtonVariant::Default => Look::Solid {
@@ -197,7 +198,7 @@ impl Button {
         .h(height)
         .center()
         .gap(space::S3)
-        .radius(corner)
+        .radius(radius::LG)
         .press_scale(0.97);
 
         b = if icon_only {

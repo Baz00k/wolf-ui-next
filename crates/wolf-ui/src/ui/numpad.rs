@@ -45,7 +45,6 @@ pub fn numpad<S: PointerHost>(
         .content(action_label(
             icon(Icon::Backspace, 20.0, c.foreground),
             "Delete",
-            false,
         ))
         .on_press(on_backspace);
     let clear = Button::new("Clear")
@@ -54,11 +53,7 @@ pub fn numpad<S: PointerHost>(
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Lg)
         .grow()
-        .content(action_label(
-            icon(Icon::Trash, 20.0, c.foreground),
-            "Clear",
-            false,
-        ))
+        .content(action_label(icon(Icon::Trash, 20.0, c.foreground), "Clear"))
         .on_press(on_clear);
 
     pad.child(
@@ -89,13 +84,8 @@ fn digit_key<S: PointerHost>(
 }
 
 /// Icon + label content in the button's own 12 pt gap rhythm.
-fn action_label(icon: El, label: &str, muted: bool) -> El {
+fn action_label(icon: El, label: &str) -> El {
     let c = palette();
-    let color = if muted {
-        c.muted_foreground
-    } else {
-        c.foreground
-    };
     row()
         .key("content")
         .items_center()
@@ -105,7 +95,7 @@ fn action_label(icon: El, label: &str, muted: bool) -> El {
             text(label.to_owned())
                 .key("label")
                 .font(type_::BUTTON_LG)
-                .color(color)
+                .color(c.foreground)
                 .a11y_hidden(),
         )
 }
