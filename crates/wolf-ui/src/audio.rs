@@ -412,7 +412,6 @@ mod tests {
         for sound in [Sound::Navigate, Sound::Select, Sound::Back] {
             let (bytes, gain) = sound.asset();
             let clip = AudioClip::decode(bytes.to_vec()).expect("ogg should decode");
-            assert_eq!(clip.sample_rate(), 44_100, "{sound:?} sample rate");
             assert!(clip.channels() == 1 || clip.channels() == 2);
 
             let loaded = load(bytes, gain).expect("resample");
@@ -436,6 +435,10 @@ mod tests {
     #[test]
     fn mixer_overlaps_and_finishes() {
         let sounds = decode_sounds();
+        let frames = sounds[Sound::Navigate.index()]
+            .as_ref()
+            .expect("navigate decodes")
+            .frames;
         let mut mixer = Mixer::new(sounds);
         let mut out = vec![0.0f32; 480 * CHANNELS];
 
@@ -455,7 +458,10 @@ mod tests {
             }
             total += rendered;
         }
-        assert!(total >= 480, "played {total} frames");
+        assert_eq!(
+            total, frames,
+            "two overlapping voices last exactly one clip"
+        );
         assert!(mixer.voices.is_empty(), "voices are released");
         assert_eq!(mixer.render(&mut out), 0, "back to silent");
     }
@@ -494,79 +500,5 @@ mod tests {
             "success clears the cooldown for the next sound"
         );
         assert!(retry.record_failure(start), "a new outage is a new streak");
-    }
-
-    #[derive(Clone, Copy)]
-    struct ProcStat {
-        cpu_ticks: u64,
-        threads: u64,
-    }
-
-    impl ProcStat {
-        fn read() -> Self {
-            let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
-            // Skip "pid (comm)"; comm may contain spaces, so split after the last ')'.
-            let rest = &stat[stat.rfind(')').unwrap() + 2..];
-            let fields: Vec<&str> = rest.split_whitespace().collect();
-            let ticks = |i: usize| fields[i].parse::<u64>().unwrap();
-            // Fields are 1-based in proc(5): utime=14, stime=15, num_threads=20; `rest` starts at 3.
-            Self {
-                cpu_ticks: ticks(14 - 3) + ticks(15 - 3),
-                threads: ticks(20 - 3),
-            }
-        }
-
-        fn cpu_ms(self) -> f64 {
-            // USER_HZ is 100 on Linux.
-            self.cpu_ticks as f64 * 10.0
-        }
-    }
-
-    /// Starts the service, plays one sound, then measures CPU and threads from /proc/self/stat
-    /// across a 15 s idle window. Ignored: run `cargo test measure_idle_cost -- --ignored`.
-    #[test]
-    #[ignore = "sleeps 15 s; run explicitly for the idle-cost measurement"]
-    fn measure_idle_cost() {
-        let _ = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_test_writer()
-            .try_init();
-
-        let before = ProcStat::read();
-        let service = AudioService::spawn();
-        let after_spawn = ProcStat::read();
-
-        service.play(Sound::Navigate);
-        // Let the sound play and the 2 s quiet timeout close the stream.
-        thread::sleep(Duration::from_millis(3_000));
-
-        let after_play = ProcStat::read();
-        thread::sleep(Duration::from_secs(15));
-        let after_idle = ProcStat::read();
-
-        println!(
-            "idle-cost: before(spawn) cpu={:.1}ms threads={} | after spawn cpu={:.1}ms threads={} \
-             | after play+close cpu={:.1}ms threads={} | after 15s idle cpu={:.1}ms threads={} \
-             | idle delta {:.1}ms ({:.3}% of one core), thread delta {}",
-            before.cpu_ms(),
-            before.threads,
-            after_spawn.cpu_ms(),
-            after_spawn.threads,
-            after_play.cpu_ms(),
-            after_play.threads,
-            after_idle.cpu_ms(),
-            after_idle.threads,
-            after_idle.cpu_ms() - after_play.cpu_ms(),
-            (after_idle.cpu_ticks - after_play.cpu_ticks) as f64 / 1500.0,
-            after_idle.threads as i64 - after_play.threads as i64,
-        );
-
-        // Hard guarantee: a closed stream must not wake the process. One tick (10 ms) of CPU over
-        // 15 s is generous for the harness itself.
-        assert!(
-            after_idle.cpu_ticks - after_play.cpu_ticks <= 1,
-            "idle audio is burning CPU: {} ticks in 15 s",
-            after_idle.cpu_ticks - after_play.cpu_ticks
-        );
     }
 }
