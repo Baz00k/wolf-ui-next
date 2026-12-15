@@ -120,7 +120,7 @@ mod tests {
             PathBuf::from("/home/retro/.config/wolf-ui/preferences.json")
         );
         assert_eq!(
-            path_from_env(env(&[("XDG_CONFIG_HOME", "")])),
+            path_from_env(env(&[("XDG_CONFIG_HOME", " ")])),
             PathBuf::from("/home/retro/.config/wolf-ui/preferences.json")
         );
     }

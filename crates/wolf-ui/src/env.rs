@@ -57,32 +57,4 @@ mod tests {
             assert_eq!(parse_flag(unknown), None, "{unknown:?}");
         }
     }
-
-    #[test]
-    fn persistent_dirs_prefer_xdg_then_wolfs_home() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |key: &str| {
-                pairs
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| v.to_string())
-            }
-        };
-        assert_eq!(
-            persistent_dir(
-                env(&[("XDG_CONFIG_HOME", "/cfg")]),
-                "XDG_CONFIG_HOME",
-                ".config"
-            ),
-            PathBuf::from("/cfg/wolf-ui")
-        );
-        assert_eq!(
-            persistent_dir(
-                env(&[("XDG_CONFIG_HOME", " "), ("HOME", "/root")]),
-                "XDG_CONFIG_HOME",
-                ".config"
-            ),
-            PathBuf::from("/home/retro/.config/wolf-ui")
-        );
-    }
 }

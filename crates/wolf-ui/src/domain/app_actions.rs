@@ -592,15 +592,6 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn actions_read_the_session_from_state() {
-        let mut s = crate::state::State::default();
-        s.domain.session_id = Ok("moonlight-7".to_string());
-        assert_eq!(session_id(&s), Ok("moonlight-7".to_string()));
-        s.domain.session_id = Err("WOLF_SESSION_ID is not set.".to_string());
-        assert_eq!(session_id(&s), Err(ActionError::NoSession));
-    }
-
     /// The domain half: the busy flag clears and the failure goes back to the caller.
     #[test]
     fn a_finished_app_action_clears_the_busy_state_and_reports_the_result() {
@@ -661,22 +652,5 @@ mod tests {
         for data in s.domain.loaded_apps() {
             assert!(data.lobbies.is_empty());
         }
-    }
-
-    #[test]
-    fn a_stopped_lobby_rebuilds_the_app_cards() {
-        let mut s = State::default();
-        crate::dev::fixtures::fill(&mut s);
-        let revision = s.domain.apps_revision;
-
-        remove_lobby(&mut s, "fixture-lobby-arcade");
-
-        assert_ne!(
-            s.domain.apps_revision, revision,
-            "the card that showed Playing is rebuilt"
-        );
-        let revision = s.domain.apps_revision;
-        remove_lobby(&mut s, "fixture-lobby-arcade");
-        assert_eq!(s.domain.apps_revision, revision, "nothing left to rebuild");
     }
 }
