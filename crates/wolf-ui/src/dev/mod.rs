@@ -22,11 +22,9 @@ pub enum DevScreen {
     Images,
     /// Spatial-focus proof grid (`focus-grid*`).
     FocusGrid,
-    /// Design-system showcase (`primitives*`) and its per-family stills.
-    Primitives,
+    /// Design-system showcase (`primitives-*`): the toast stack.
     PrimitivesToasts,
     PrimitivesStatus,
-    PrimitivesSkeletons,
     PrimitivesProgress,
     /// Every [`crate::ui::icon::Icon`] at 32 and 64 pt (`icons`).
     Icons,
@@ -49,10 +47,8 @@ pub fn framed(screen: DevScreen, s: &State, cx: &mut Cx<State>) -> El {
     let body = match screen {
         DevScreen::Images => images::view(s),
         DevScreen::FocusGrid => focus_grid::view(s),
-        DevScreen::Primitives => primitives::view(s, cx),
         DevScreen::PrimitivesToasts => primitives::view_toasts(s, cx),
         DevScreen::PrimitivesStatus => primitives::view_status(s, cx),
-        DevScreen::PrimitivesSkeletons => primitives::view_skeletons(s, cx),
         DevScreen::PrimitivesProgress => primitives::view_progress(s, cx),
         DevScreen::Icons => primitives::view_icons(s, cx),
     };

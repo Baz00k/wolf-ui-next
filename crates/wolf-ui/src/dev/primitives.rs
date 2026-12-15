@@ -1,78 +1,20 @@
-//! The `primitives*` headless scenes: every shared primitive in one frame plus focused stills
-//! for each feedback/loading family (toasts, status alerts, skeletons, progress/spinners).
+//! The `primitives-*` headless scenes: focused stills of the toast stack, status alerts and
+//! progress, plus every icon.
 
 use rune::{Cx, El, col, el, row, text};
 
 use crate::state::State;
-use crate::theme::{palette, radius, space, type_};
-use crate::ui::badge::{COMPACT, badge};
-use crate::ui::dialog::DialogShell;
+use crate::theme::{palette, space, type_};
 use crate::ui::icon::{Icon, icon};
 use crate::ui::progress::spinner_keyed;
 use crate::ui::toast::ToastKind;
 use crate::ui::{
-    BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone, StatusAlertVariant,
-    card_trigger, numpad, progress, pulse, skeleton_still, spinner, status_alert,
+    Button, ButtonSize, ProgressTone, StatusAlertVariant, progress, spinner, status_alert,
 };
 
 use super::{DevScreen, show};
 
 const CAPTION: rune::TextStyle = rune::TextStyle::new(14.0, 400.0).lh(24.0);
-
-/// One toast of each kind plus a focus and a hover target, so both states show in a single still.
-pub fn showcase(s: &mut State) {
-    show(s, DevScreen::Primitives);
-    let mut tx = rune::Tx::default();
-    s.toasts.push(
-        &mut tx,
-        ToastKind::Info,
-        "Library refreshed",
-        Some("12 games available.".into()),
-    );
-    s.toasts.push(
-        &mut tx,
-        ToastKind::Success,
-        "Profile saved",
-        Some("Big Screen is ready to play.".into()),
-    );
-    s.toasts.push(
-        &mut tx,
-        ToastKind::Error,
-        "Wolf is offline",
-        Some("Check the server connection and retry.".into()),
-    );
-    rune::scene_hover("showcase-button-hover");
-    rune::scene_focus("showcase-card-focus", true);
-}
-
-/// Focus-on-a-button variant of [`showcase`]: the focused control here is the button, so proof
-/// shows the button ring and the card ring in separate stills (one focus system, one target).
-pub fn showcase_button(s: &mut State) {
-    show(s, DevScreen::Primitives);
-    let mut tx = rune::Tx::default();
-    s.toasts.push(
-        &mut tx,
-        ToastKind::Info,
-        "Saved",
-        Some("Settings updated.".into()),
-    );
-    s.toasts.push(
-        &mut tx,
-        ToastKind::Error,
-        "Wolf is offline",
-        Some("Retry in a moment.".into()),
-    );
-    rune::scene_hover("showcase-card-1");
-    rune::scene_focus("showcase-button-focus", true);
-}
-
-/// [`showcase`] without the toast layer, so progress, alerts and the spinner are unobstructed
-/// in proof stills.
-pub fn showcase_plain(s: &mut State) {
-    show(s, DevScreen::Primitives);
-    rune::scene_hover("showcase-button-hover");
-    rune::scene_focus("showcase-card-focus", true);
-}
 
 /// `--scene primitives-toasts`: the toast stack alone. Four toasts prove the corner, 448 pt max
 /// width, 12 pt gap and newest-above-oldest order against a 64 pt footer mock.
@@ -112,65 +54,10 @@ pub fn showcase_status(s: &mut State) {
     rune::scene_focus("status/retry", true);
 }
 
-/// `--scene primitives-skeletons`: the loading skeletons (three persona cards, one app card) at
-/// their real sizes, so the pulse and the reserved caption row are provable.
-pub fn showcase_skeletons(s: &mut State) {
-    show(s, DevScreen::PrimitivesSkeletons);
-}
-
 /// `--scene primitives-progress`: determinate bars in both tones, their labelled panels, and the
 /// spinner, the only indeterminate loading state.
 pub fn showcase_progress(s: &mut State) {
     show(s, DevScreen::PrimitivesProgress);
-}
-
-pub fn view(_s: &State, cx: &mut Cx<State>) -> El {
-    let c = palette();
-    let (w, h) = cx.window_size();
-    col()
-        .key("showcase")
-        .w_full()
-        .h_full()
-        .fill(c.background)
-        .padding(space::S8)
-        .gap(space::S4)
-        .child(
-            row()
-                .key("showcase-header")
-                .w_full()
-                .items_center()
-                .gap(space::S3)
-                .child(
-                    text("Wolf UI primitives")
-                        .key("showcase-title")
-                        .font(type_::DIALOG_TITLE)
-                        .color(c.foreground),
-                )
-                .child(badge(BadgeVariant::Success, None, "Theme", COMPACT))
-                .child(badge(
-                    BadgeVariant::Neutral,
-                    None,
-                    format!("{}×{}", w.round(), h.round()),
-                    COMPACT,
-                ))
-                .child(badge(
-                    BadgeVariant::Neutral,
-                    None,
-                    format!("scale {:.2}", cx.env().scale),
-                    COMPACT,
-                )),
-        )
-        .child(
-            row()
-                .key("showcase-main")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(space::S6)
-                .items_start()
-                .child(left_column())
-                .child(right_column()),
-        )
 }
 
 /// Shared frame for the single-family proof scenes.
@@ -231,7 +118,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
                         .color(c.foreground),
                 )
                 .child(
-                    text("Toast viewport: fixed inset-x-4 bottom-16 z-1000, flex-col-reverse, items-center, gap-3, w-[min(28rem,100vw-2rem)], rounded-lg, border, px-4 py-3, text-sm font-semibold leading-6")
+                    text("Newest above oldest, ending at the footer's top edge.")
                         .key("hint")
                         .font(CAPTION)
                         .color(c.muted_foreground)
@@ -249,7 +136,7 @@ pub fn view_toasts(_s: &State, _cx: &mut Cx<State>) -> El {
                 .fill(c.card)
                 .border(1.0, c.border)
                 .child(
-                    text("footer mock — toasts end exactly at its top edge (bottom-16)")
+                    text("Footer mock: toasts end at its top edge.")
                         .key("footer-hint")
                         .font(CAPTION)
                         .color(c.muted_foreground),
@@ -288,115 +175,13 @@ pub fn view_status(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Status alerts",
-        "Status alert: max-w-2xl (672 pt), rounded-xl, border, px-8 py-8, gap-4, centered text; error = destructive/40 border + destructive/10 fill + destructive-foreground heading",
+        "Error and info status alerts at their 672 pt width cap.",
         body,
     )
 }
 
 fn alert_slot(alert: El) -> El {
     col().grow(1.0).min_w(0.0).max_w(672.0).child(alert)
-}
-
-pub fn view_skeletons(_s: &State, cx: &mut Cx<State>) -> El {
-    let body = row()
-        .key("primitives-skeletons/body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_start()
-        .justify_center()
-        .gap(space::S6)
-        .children((0..3).map(persona_skeleton))
-        .child(app_skeleton());
-    scene_root(
-        cx,
-        "Loading skeletons",
-        "Pulse: 2 s (1 → 0.5 → 1) on bg-muted, rounded-md; persona avatar 176 round, label 160×40; app poster aspect 3/4 with 20+28 badge placeholders and a 144 icon placeholder",
-        body,
-    )
-}
-
-fn persona_skeleton(index: usize) -> El {
-    let c = palette();
-    el().key(format!("persona-skeleton-{index}"))
-        .w(288.0)
-        .aspect_ratio(0.75)
-        .radius(radius::XL)
-        .border(2.0, c.border)
-        .fill(c.card)
-        .child(
-            col()
-                .key("persona")
-                .w_full()
-                .h_full()
-                .items_center()
-                .child(
-                    col()
-                        .key("persona-media")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .items_center()
-                        .justify_center()
-                        .pt(space::S16)
-                        .child(
-                            skeleton_block(crate::images::AVATAR, crate::images::AVATAR)
-                                .radius(radius::FULL)
-                                .mb(space::S6),
-                        ),
-                )
-                .child(
-                    col()
-                        .key("persona-label")
-                        .w_full()
-                        .items_center()
-                        .px(space::S6)
-                        .pb(space::S12)
-                        .child(skeleton_block(160.0, 40.0).radius(radius::MD)),
-                ),
-        )
-}
-
-fn app_skeleton() -> El {
-    let c = palette();
-    col()
-        .key("app-skeleton")
-        .w(288.0)
-        .child(
-            el().key("app-skeleton/poster")
-                .w_full()
-                .aspect_ratio(0.75)
-                .radius(radius::XL)
-                .layer_opacity(0.7)
-                .child(
-                    skeleton_block(288.0, 384.0)
-                        .radius(radius::XL)
-                        .border(1.0, c.border)
-                        .child(
-                            row()
-                                .key("app-skeleton/badges")
-                                .absolute(space::S6, space::S6)
-                                .w(288.0 - space::S6 * 2.0)
-                                .items_start()
-                                .justify_between()
-                                .gap(space::S3)
-                                .child(skeleton_block(64.0, 20.0).radius(radius::FULL))
-                                .child(skeleton_block(112.0, 28.0).radius(radius::FULL)),
-                        )
-                        .child(
-                            col()
-                                .key("app-skeleton/icon")
-                                .absolute(0.0, 0.0)
-                                .w_full()
-                                .h_full()
-                                .items_center()
-                                .justify_center()
-                                .child(skeleton_block(144.0, 144.0).radius(radius::XL)),
-                        ),
-                ),
-        )
-        // Reserve the 36 pt caption row so loaded cards don't shift the grid.
-        .child(el().key("app-skeleton/caption").h(36.0))
 }
 
 pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
@@ -459,182 +244,9 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
     scene_root(
         cx,
         "Progress",
-        "Progress: h-1.5 (6 pt) rounded-full bg-background/80, filled h-full bg-primary (warning: bg-yellow-300), transition width 300 ms",
+        "Determinate bars in the primary and warning tones.",
         body,
     )
-}
-
-fn left_column() -> El {
-    col()
-        .key("showcase-left")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(space::S4)
-        .child(
-            row()
-                .key("showcase-buttons")
-                .w_full()
-                .gap(space::S3)
-                .items_center()
-                .child(
-                    Button::new("Focused")
-                        .key("showcase-button-focus")
-                        .size(ButtonSize::Lg)
-                        .on_press(|_: &mut State| {}),
-                )
-                .child(
-                    Button::new("Hovered")
-                        .key("showcase-button-hover")
-                        .variant(ButtonVariant::Secondary)
-                        .size(ButtonSize::Lg)
-                        .on_press(|_: &mut State| {}),
-                )
-                .child(
-                    Button::new("Outline")
-                        .key("showcase-button-outline")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Lg)
-                        .on_press(|_: &mut State| {}),
-                )
-                .child(
-                    Button::new("Delete")
-                        .key("showcase-button-destructive")
-                        .variant(ButtonVariant::Destructive)
-                        .size(ButtonSize::Lg)
-                        .on_press(|_: &mut State| {}),
-                )
-                .child(
-                    Button::new("Disabled")
-                        .key("showcase-button-disabled")
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Lg)
-                        .disabled(true)
-                        .build(),
-                ),
-        )
-        .child(
-            row()
-                .key("showcase-badges")
-                .w_full()
-                .gap(space::S2)
-                .items_center()
-                .child(badge(BadgeVariant::Neutral, None, "Online", COMPACT))
-                .child(badge(BadgeVariant::Success, None, "Ready", COMPACT))
-                .child(badge(BadgeVariant::Warning, None, "Update", COMPACT))
-                .child(badge(BadgeVariant::Overlay, None, "HDR", COMPACT)),
-        )
-        .child(
-            row()
-                .key("showcase-cards")
-                .w_full()
-                .gap(space::S5)
-                .items_start()
-                .child(card("showcase-card-1", "Hades II", 0))
-                .child(card("showcase-card-focus", "Elden Ring", 1))
-                .child(card("showcase-card-3", "Celeste", 2)),
-        )
-        .child(status_alert(
-            Some("Connection lost".into()),
-            "Wolf UI will retry automatically. You can also pick another profile.",
-            StatusAlertVariant::Error,
-            None,
-        ))
-}
-
-fn right_column() -> El {
-    let c = palette();
-    col()
-        .key("showcase-right")
-        .w(380.0)
-        .gap(space::S4)
-        .child(
-            // Slightly larger than the panel's own radius.
-            el().key("showcase-dialog").radius(14.4).child(
-                DialogShell::<State>::new(
-                    "showcase-panel",
-                    "Enter PIN",
-                    col()
-                        .key("pin-display")
-                        .w_full()
-                        .h(56.0)
-                        .center()
-                        .radius(radius::LG)
-                        .fill(c.background)
-                        .border(2.0, c.input)
-                        .child(
-                            text("• • • •")
-                                .key("pin-dots")
-                                .font(type_::NUMPAD)
-                                .color(c.foreground),
-                        ),
-                )
-                .description("4-digit profile PIN")
-                .panel(),
-            ),
-        )
-        .child(
-            el().key("showcase-numpad")
-                .w_full()
-                .radius(radius::XL)
-                .fill(c.card)
-                .border(2.0, c.border)
-                .padding(space::S4)
-                .child(numpad(
-                    "showcase-pin",
-                    |_: &mut State, _| {},
-                    |_: &mut State| {},
-                    |_: &mut State| {},
-                )),
-        )
-        .child(progress(90, ProgressTone::Primary))
-        .child(
-            row()
-                .key("showcase-loading")
-                .w_full()
-                .gap(space::S4)
-                .items_center()
-                .padding(space::S2)
-                .child(spinner(24.0, c.muted_foreground))
-                .child(
-                    col()
-                        .key("loading-lines")
-                        .grow(1.0)
-                        .gap(space::S2)
-                        .child(pulse(skeleton_still(1.0, 10.0).w_full()))
-                        .child(pulse(skeleton_still(1.0, 10.0).w_full())),
-                ),
-        )
-}
-
-fn card(key: &str, title: &str, hue: usize) -> El {
-    let c = palette();
-    let top = match hue {
-        0 => rune::oklch(0.32, 0.06, 264.0),
-        1 => rune::oklch(0.34, 0.07, 30.0),
-        _ => rune::oklch(0.30, 0.05, 180.0),
-    };
-    let bottom = rune::oklch(0.12, 0.01, 264.0);
-    el().key(format!("{key}-cell")).w(150.0).child(card_trigger(
-        key,
-        format!("Launch {title}"),
-        |_: &mut State, _: &mut rune::Tx| {},
-        col()
-            .key("poster")
-            .w_full()
-            .h_full()
-            .justify_end()
-            .padding(space::S3)
-            .radius(radius::XL)
-            .fill(c.card)
-            .gradient(top, bottom)
-            .child(
-                text(title)
-                    .key("poster-title")
-                    .font(type_::BODY)
-                    .color(c.foreground)
-                    .truncate(),
-            ),
-    ))
 }
 
 pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
@@ -681,8 +293,4 @@ pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
                 .color(c.foreground),
         )
         .child(rows)
-}
-
-fn skeleton_block(width: f32, height: f32) -> El {
-    pulse(skeleton_still(width, height))
 }

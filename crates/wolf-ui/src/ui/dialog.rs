@@ -47,7 +47,7 @@ pub trait PointerHost: 'static {
 type Back<S> = dyn Fn(&mut S, &mut Tx) -> bool;
 
 /// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
-/// on a scrim as a modal layer; `DialogShell::panel` (dev scenes only) is the bare card.
+/// on a scrim as a modal layer.
 pub struct DialogShell<S> {
     key: String,
     title: String,
@@ -144,7 +144,7 @@ impl<S: PointerHost> DialogShell<S> {
             }
         };
         let panel = self
-            .card(Some(pointer_back.clone()))
+            .card(pointer_back.clone())
             .modal_tx(true, move |s: &mut S, tx: &mut Tx| {
                 pointer_back(s, tx);
             })
@@ -159,14 +159,8 @@ impl<S: PointerHost> DialogShell<S> {
             .child(panel)
     }
 
-    /// The card alone, with no scrim or modal behaviour.
-    #[cfg(any(test, feature = "dev-scenes"))]
-    pub fn panel(self) -> El {
-        self.card(None)
-    }
-
     /// The card. `back_outside` runs for the mouse's back button pressed off the card.
-    fn card(self, back_outside: Option<Rc<Back<S>>>) -> El {
+    fn card(self, back_outside: Rc<Back<S>>) -> El {
         let c = palette();
         let dialog_label = self.title.clone();
 
@@ -216,11 +210,8 @@ impl<S: PointerHost> DialogShell<S> {
             .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
                 s.pointer_pressed(button, p, tx);
                 let off_card = p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h;
-                if button == PointerButton::Back
-                    && off_card
-                    && let Some(back) = &back_outside
-                {
-                    back(s, tx);
+                if button == PointerButton::Back && off_card {
+                    back_outside(s, tx);
                 }
             })
             .role("dialog")

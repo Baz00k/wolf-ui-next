@@ -244,7 +244,7 @@ impl Button {
     }
 
     /// Finish a disabled or purely decorative button: no handler.
-    #[cfg(any(test, feature = "dev-scenes"))]
+    #[cfg(test)]
     pub fn build(self) -> El {
         self.finish(super::interactive::surface)
     }

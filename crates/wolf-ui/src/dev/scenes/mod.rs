@@ -95,15 +95,8 @@ pub const SCENES: &[Scene] = &[
         s.focus.seed("grid/card-12");
     }),
     ("icons", |s| show(s, DevScreen::Icons)),
-    ("primitives", super::primitives::showcase),
-    ("primitives-plain", super::primitives::showcase_plain),
-    ("primitives-button", super::primitives::showcase_button),
     ("primitives-toasts", super::primitives::showcase_toasts),
     ("primitives-status", super::primitives::showcase_status),
-    (
-        "primitives-skeletons",
-        super::primitives::showcase_skeletons,
-    ),
     ("primitives-progress", super::primitives::showcase_progress),
     // `settings` is what the cog opens; the rest are its states.
     ("settings", settings::settings),
