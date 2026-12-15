@@ -289,14 +289,20 @@ fn an_unchanged_refresh_does_not_rebuild_the_view() {
     assert_eq!(views(), views_before);
 }
 
-/// Two minutes on the apps screen, on Rune's frame clock (one-second frames; replies land in
-/// real time between them). Returns the Wolf API requests made in that window.
+/// Two minutes on the apps screen, on Rune's frame clock (one-second frames). A refresh that
+/// starts lands before the clock moves on, as it would in the 15 s before the next one. Returns
+/// the Wolf API requests made in that window.
 fn two_idle_minutes(rt: &mut Runtime<State>, wolf: &MockWolf) -> Vec<String> {
     let before = wolf.log().len();
     for _ in 0..120 {
         rt.frame(1.0);
-        std::thread::sleep(Duration::from_millis(5));
+        assert!(
+            pump(rt, |s| !s.domain.apps_in_flight(ALICE)),
+            "the refresh lands: {:?}",
+            wolf.log()
+        );
     }
+    // Room for a request started some other way to reach the stand-in Wolf.
     std::thread::sleep(Duration::from_millis(50));
     rt.frame(0.001);
     wolf.log().split_off(before)
