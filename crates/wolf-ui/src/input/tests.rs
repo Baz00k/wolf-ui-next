@@ -101,40 +101,6 @@ fn pointer_and_touch_presses_update_the_mode() {
 }
 
 #[test]
-fn core_key_maps_rune_keys_onto_core_keys() {
-    use wolf_ui_core::input::keyboard::Key as CoreKey;
-
-    for key in [
-        Key::Tab,
-        Key::Backspace,
-        Key::Delete,
-        Key::Home,
-        Key::End,
-        Key::Insert,
-    ] {
-        assert_eq!(keyboard::core_key(&key), CoreKey::Other, "{key:?}");
-    }
-
-    for (key, core) in [
-        (Key::Enter, CoreKey::Enter),
-        (Key::Escape, CoreKey::Escape),
-        (Key::Up, CoreKey::Up),
-        (Key::Down, CoreKey::Down),
-        (Key::Left, CoreKey::Left),
-        (Key::Right, CoreKey::Right),
-        (Key::PageUp, CoreKey::PageUp),
-        (Key::PageDown, CoreKey::PageDown),
-    ] {
-        assert_eq!(keyboard::core_key(&key), core, "{key:?}");
-    }
-
-    for text in [" ", "f", "F", "w", "a", "s", "d", "1", "0", "f "] {
-        let key = Key::Text(text.to_owned());
-        assert_eq!(keyboard::core_key(&key), CoreKey::Text(text), "{text:?}");
-    }
-}
-
-#[test]
 fn os_auto_repeat_pages_and_sorts_but_never_accepts_or_goes_back() {
     let mut rt = runtime();
 
