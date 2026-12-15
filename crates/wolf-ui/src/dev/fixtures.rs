@@ -14,7 +14,9 @@ use wolf_api::types::{
 };
 
 use crate::domain::Loadable;
-use crate::domain::apps::{AppCardData, AppFilter, AppsData, sorted_apps};
+use crate::domain::apps::AppsData;
+#[cfg(test)]
+use crate::domain::apps::{AppCardData, AppFilter, sorted_apps};
 use crate::domain::image_pulls::{ImagePullsState, PullKind, PullOutcome};
 use crate::domain::profiles::{ProfilesData, multi_user_lobbies};
 use crate::domain::settings::WolfUiImageState;
@@ -236,6 +238,7 @@ fn docker_runner(name: &str, image: &str) -> Runner {
 }
 
 /// Cards for a ready apps dataset, sorted by `filter`, as the apps screen builds them.
+#[cfg(test)]
 pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<AppCardData> {
     sorted_apps(
         profile_id,

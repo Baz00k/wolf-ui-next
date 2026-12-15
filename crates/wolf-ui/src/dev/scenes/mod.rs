@@ -9,6 +9,7 @@ pub mod settings;
 use super::{DevScreen, show};
 use crate::dev::fixtures;
 use crate::input::{GamepadFamily, InputMode};
+use crate::screens::apps::{card_key, cards_for};
 use crate::state::{Screen, State};
 
 /// One headless scene: a name and the setup that fills `State` with fixture data.
@@ -145,9 +146,9 @@ fn footer_apps(s: &mut State, mode: InputMode) {
         .domain
         .apps_ready(fixtures::STRESS_PROFILE_ID)
         .and_then(|data| {
-            crate::dev::fixtures::app_cards(data, fixtures::STRESS_PROFILE_ID, s.apps.filter)
+            cards_for(s, fixtures::STRESS_PROFILE_ID, data)
                 .first()
-                .map(|card| format!("apps/card/{}", card.id))
+                .map(card_key)
         });
     if let Some(key) = first {
         s.focus.seed(key.clone());

@@ -146,7 +146,6 @@ pub fn changed(s: &mut State) {
 
 fn update_row(s: &mut State, outcome: Option<PullOutcome>) {
     page(s);
-    s.domain.pulls = crate::domain::ImagePullsState::default();
     if let Some(outcome) = outcome {
         s.domain.pulls.finish(fixtures::WOLF_UI_IMAGE, outcome);
     }
