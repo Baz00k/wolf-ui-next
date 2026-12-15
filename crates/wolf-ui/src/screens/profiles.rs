@@ -111,7 +111,7 @@ fn ready_body(
     let Some(data) = s.domain.profiles_ready() else {
         return loading_body(window_width, min_height, page_pad, grid, grid_width);
     };
-    let profiles = data.profiles();
+    let profiles = &data.profiles;
     let lobbies = &s.domain.lobbies;
     if profiles.is_empty() && lobbies.is_empty() {
         return alert_body(status_alert(
@@ -527,7 +527,7 @@ fn body_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
 pub fn entry_key(s: &State) -> Option<String> {
     match &s.domain.profiles.data {
         Loadable::Ready(data) => data
-            .profiles()
+            .profiles
             .first()
             .map(|profile| profile_key(&profile.id))
             .or_else(|| s.domain.lobbies.first().map(|lobby| lobby_key(&lobby.id))),

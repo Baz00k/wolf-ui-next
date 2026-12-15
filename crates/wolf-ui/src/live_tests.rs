@@ -20,23 +20,23 @@ fn loads_profiles_and_apps_from_live_wolf() {
         let (profiles, lobbies) = crate::domain::profiles::fetch_profiles(&api)
             .await
             .expect("live Wolf returns profiles and lobbies");
-        assert!(!profiles.is_empty(), "dev Wolf has profiles");
+        assert!(!profiles.profiles.is_empty(), "dev Wolf has profiles");
         assert!(
             lobbies.iter().all(|lobby| lobby.multi_user),
             "the profiles loader keeps only multi-user lobbies"
         );
         println!(
             "live profiles: {} ({:?})",
-            profiles.profiles().len(),
+            profiles.profiles.len(),
             profiles
-                .profiles()
+                .profiles
                 .iter()
                 .map(|profile| profile.id.as_str())
                 .collect::<Vec<_>>()
         );
 
         let target = profiles
-            .profiles()
+            .profiles
             .iter()
             .find(|profile| !profile.apps.is_empty())
             .expect("dev Wolf has at least one profile with apps");

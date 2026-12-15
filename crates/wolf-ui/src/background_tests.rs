@@ -112,7 +112,7 @@ fn icon_paths(s: &State) -> HashSet<&str> {
         .domain
         .profiles_ready()
         .into_iter()
-        .flat_map(|data| data.profiles())
+        .flat_map(|data| &data.profiles)
         .map(|profile| profile.icon_png_path.as_str());
     let apps = s
         .domain

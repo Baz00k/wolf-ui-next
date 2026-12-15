@@ -21,17 +21,8 @@ pub struct ProfilesData {
 }
 
 impl ProfilesData {
-    pub fn profiles(&self) -> &[Profile] {
-        &self.profiles
-    }
-
-    #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
-        self.profiles.is_empty()
-    }
-
     pub fn find(&self, profile_id: &str) -> Option<&Profile> {
-        self.profiles()
+        self.profiles
             .iter()
             .find(|profile| profile.id == profile_id)
     }
