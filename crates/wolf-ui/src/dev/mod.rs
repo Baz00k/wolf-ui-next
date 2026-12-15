@@ -22,7 +22,7 @@ pub enum DevScreen {
     Images,
     /// Spatial-focus proof grid (`focus-grid*`).
     FocusGrid,
-    /// Design-system showcase (`primitives-*`): the toast stack.
+    /// Design-system stills (`primitives-*`): the toast stack, status alerts and progress.
     PrimitivesToasts,
     PrimitivesStatus,
     PrimitivesProgress,

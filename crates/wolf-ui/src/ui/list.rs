@@ -2,10 +2,10 @@
 //! rows that are one focus target each, with a title, a wrapping description and a trailing
 //! value, switch, status or action label.
 //!
-//! A row is the whole hit and focus target, built on [`super::interactive::interactive`], so A / Enter /
-//! Space / click / tap do one thing and the shared ring is the focus look. A busy row stays
-//! focusable (a press is ignored) so focus never drops out from under the player while a save
-//! or an update runs. Sizes are design points: the global UI scale ([`crate::theme::ui_scale`])
+//! A row is the whole hit and focus target, built on [`super::interactive::interactive`], so
+//! A / Enter / Space / click / tap do one thing and the shared ring is the focus look. A busy row
+//! stays focusable (a press is ignored) so focus never drops out from under the player while a
+//! save or an update runs. Sizes are design points: the global UI scale ([`crate::theme::ui_scale`])
 //! keeps them the same share of the screen at 1080p, 1440p and 4K; [`crate::theme::bp`] only
 //! tightens them for canvases narrower than `sm:`.
 

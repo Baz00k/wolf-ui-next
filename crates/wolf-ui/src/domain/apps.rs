@@ -365,7 +365,10 @@ pub fn is_app_lobby(profile_id: &str, app: &App, lobby: &Lobby, multi_user: bool
 }
 
 fn runner_matches(app_runner: &Runner, lobby_runner: &Runner) -> bool {
-    matches!((app_runner, lobby_runner), (Runner::Docker(app), Runner::Docker(lobby)) if app.name == lobby.name)
+    matches!(
+        (app_runner, lobby_runner),
+        (Runner::Docker(app), Runner::Docker(lobby)) if app.name == lobby.name
+    )
 }
 
 pub fn docker_image(app: &App) -> Option<&str> {
