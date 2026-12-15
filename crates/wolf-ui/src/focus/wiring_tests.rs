@@ -468,7 +468,12 @@ fn stopping_a_lobby_from_its_card_leaves_focus_on_a_live_control() {
     ));
 
     rt.update(|s, _tx| {
-        crate::domain::app_actions::stop_lobby(s, COOP_LOBBY.to_string(), Some(vec![1, 2, 3, 4]))
+        crate::domain::app_actions::run_lobby_action(
+            s,
+            crate::domain::LobbyAction::Stop,
+            COOP_LOBBY.to_string(),
+            Some(vec![1, 2, 3, 4]),
+        )
     });
     assert!(
         pump(&mut rt, |s| s.dialogs.open.is_none()),

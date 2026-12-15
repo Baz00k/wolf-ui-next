@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use wolf_api::lobbies::Lobby;
 
 pub use app_actions::{
-    LobbyAction, PendingAppAction, PendingLobbyAction, join_lobby, run_app_action, stop_lobby,
+    LobbyAction, PendingAppAction, PendingLobbyAction, run_app_action, run_lobby_action,
 };
 pub use apps::{AppAction, AppCardData, AppsData, load_apps};
 pub use image_pulls::{ImagePullsState, PullKind, PullOutcome};

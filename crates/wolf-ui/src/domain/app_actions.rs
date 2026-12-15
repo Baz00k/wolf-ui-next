@@ -189,7 +189,13 @@ fn finish_app_action(
     }
 }
 
-pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
+/// Join or stop a lobby. A stopped lobby leaves state as soon as Wolf confirms the stop.
+pub fn run_lobby_action(
+    s: &mut State,
+    action: LobbyAction,
+    lobby_id: String,
+    pin: Option<Vec<i64>>,
+) {
     if s.domain.pending_lobby_action.is_some() {
         return;
     }
@@ -200,74 +206,41 @@ pub fn join_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
     let session_id = session_id(s);
     s.domain.pending_lobby_action = Some(PendingLobbyAction {
         lobby_id: lobby_id.clone(),
-        action: LobbyAction::Join,
+        action,
     });
 
     api.run(
         move |client| {
             let lobby_id = lobby_id.clone();
             async move {
-                let result = match session_id {
-                    Ok(session_id) => client
+                let result = match action {
+                    LobbyAction::Join => match session_id {
+                        Ok(session_id) => client
+                            .lobbies()
+                            .join(lobby_id.clone(), session_id, pin)
+                            .await
+                            .map(|_| ())
+                            .map_err(ActionError::from),
+                        Err(error) => Err(error),
+                    },
+                    LobbyAction::Stop => client
                         .lobbies()
-                        .join(lobby_id.clone(), session_id, pin)
+                        .stop(lobby_id.clone(), pin)
                         .await
                         .map(|_| ())
                         .map_err(ActionError::from),
-                    Err(error) => Err(error),
                 };
                 (lobby_id, result)
             }
         },
         move |s, _tx, (lobby_id, result)| {
             s.domain.pending_lobby_action = None;
-            Update::Done(Outcome::LobbyAction {
-                lobby_id,
-                action: LobbyAction::Join,
-                result,
-            })
-        },
-    );
-}
-
-/// On success the lobby disappears from state immediately.
-pub fn stop_lobby(s: &mut State, lobby_id: String, pin: Option<Vec<i64>>) {
-    if s.domain.pending_lobby_action.is_some() {
-        return;
-    }
-    let Some(api) = s.api.clone() else {
-        return;
-    };
-
-    s.domain.pending_lobby_action = Some(PendingLobbyAction {
-        lobby_id: lobby_id.clone(),
-        action: LobbyAction::Stop,
-    });
-
-    api.run(
-        {
-            let lobby_id = lobby_id.clone();
-            move |client| {
-                let lobby_id = lobby_id.clone();
-                async move {
-                    let result = client
-                        .lobbies()
-                        .stop(lobby_id.clone(), pin)
-                        .await
-                        .map(|_| ())
-                        .map_err(ActionError::from);
-                    (lobby_id, result)
-                }
-            }
-        },
-        move |s, _tx, (lobby_id, result)| {
-            s.domain.pending_lobby_action = None;
-            if result.is_ok() {
+            if action == LobbyAction::Stop && result.is_ok() {
                 remove_lobby(s, &lobby_id);
             }
             Update::Done(Outcome::LobbyAction {
                 lobby_id,
-                action: LobbyAction::Stop,
+                action,
                 result,
             })
         },

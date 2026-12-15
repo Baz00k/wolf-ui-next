@@ -112,10 +112,7 @@ fn request(s: &mut State, tx: &mut Tx, lobby_id: &str, action: LobbyAction) {
         crate::focus::request(s, tx, pin::digit_key(1));
         return;
     }
-    match action {
-        LobbyAction::Join => crate::domain::join_lobby(s, lobby_id.to_owned(), None),
-        LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id.to_owned(), None),
-    }
+    crate::domain::run_lobby_action(s, action, lobby_id.to_owned(), None);
     // Keep the menu mounted with its busy row; the domain completion closes it.
 }
 
@@ -152,17 +149,14 @@ fn submit_pin(s: &mut State, tx: &mut Tx) {
         LobbyStep::LobbyPin { pin, .. } | LobbyStep::OwnerPin(pin) if pin.is_empty() => {}
         LobbyStep::LobbyPin { action, pin } => {
             set_step(s, LobbyStep::Actions);
-            match action {
-                LobbyAction::Join => crate::domain::join_lobby(s, lobby_id, Some(pin)),
-                LobbyAction::Stop => crate::domain::stop_lobby(s, lobby_id, Some(pin)),
-            }
+            crate::domain::run_lobby_action(s, action, lobby_id, Some(pin));
         }
         LobbyStep::OwnerPin(pin) => {
             set_step(s, LobbyStep::Actions);
             let expected = lobby(s, &lobby_id)
                 .and_then(|lobby| s.domain.profile_pin(&lobby.started_by_profile_id));
             if crate::domain::app_actions::profile_pin_matches(expected.as_ref(), &pin) {
-                crate::domain::stop_lobby(s, lobby_id, None);
+                crate::domain::run_lobby_action(s, LobbyAction::Stop, lobby_id, None);
             } else {
                 s.toasts.push(
                     tx,
