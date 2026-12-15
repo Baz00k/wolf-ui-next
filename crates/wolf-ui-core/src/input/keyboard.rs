@@ -193,6 +193,35 @@ mod tests {
     }
 
     #[test]
+    fn every_navigation_key_is_mapped_and_nothing_else_is() {
+        // The product keymap, key for key.
+        for (key, action) in [
+            (Key::Enter, Some(Action::Confirm)),
+            (Key::Text(" "), Some(Action::Confirm)),
+            (Key::Text("f"), Some(Action::Menu)),
+            (Key::Text("F"), Some(Action::Menu)),
+            (Key::Escape, Some(Action::Back)),
+            (Key::Up, Some(Action::Up)),
+            (Key::Down, Some(Action::Down)),
+            (Key::Left, Some(Action::Left)),
+            (Key::Right, Some(Action::Right)),
+            (Key::PageUp, Some(Action::PageUp)),
+            (Key::PageDown, Some(Action::PageDown)),
+            // Everything left to the framework or to the text field.
+            (Key::Other, None),
+            (Key::Text("w"), None),
+            (Key::Text("a"), None),
+            (Key::Text("s"), None),
+            (Key::Text("d"), None),
+            (Key::Text("1"), None),
+            (Key::Text("0"), None),
+            (Key::Text("f "), None),
+        ] {
+            assert_eq!(map_key(key), action, "{key:?}");
+        }
+    }
+
+    #[test]
     fn only_a_released_direction_stops_a_repeat() {
         assert_eq!(key_released(Key::Left), Some(Action::Left));
         assert_eq!(key_released(Key::Down), Some(Action::Down));

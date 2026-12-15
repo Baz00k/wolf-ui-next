@@ -101,40 +101,36 @@ fn pointer_and_touch_presses_update_the_mode() {
 }
 
 #[test]
-fn every_navigation_key_is_mapped_and_nothing_else_is() {
-    // The capture map, key for key.
-    for (key, action) in [
-        (Key::Enter, Some(Action::Confirm)),
-        (Key::Text(" ".into()), Some(Action::Confirm)),
-        (Key::Text("f".into()), Some(Action::Menu)),
-        (Key::Text("F".into()), Some(Action::Menu)),
-        (Key::Escape, Some(Action::Back)),
-        (Key::Up, Some(Action::Up)),
-        (Key::Down, Some(Action::Down)),
-        (Key::Left, Some(Action::Left)),
-        (Key::Right, Some(Action::Right)),
-        (Key::PageUp, Some(Action::PageUp)),
-        (Key::PageDown, Some(Action::PageDown)),
-        // Everything left to Rune or to the text field.
-        (Key::Tab, None),
-        (Key::Backspace, None),
-        (Key::Delete, None),
-        (Key::Home, None),
-        (Key::End, None),
-        (Key::Insert, None),
-        (Key::Text("w".into()), None),
-        (Key::Text("a".into()), None),
-        (Key::Text("s".into()), None),
-        (Key::Text("d".into()), None),
-        (Key::Text("1".into()), None),
-        (Key::Text("0".into()), None),
-        (Key::Text("f ".into()), None),
+fn core_key_maps_rune_keys_onto_core_keys() {
+    use wolf_ui_core::input::keyboard::Key as CoreKey;
+
+    for key in [
+        Key::Tab,
+        Key::Backspace,
+        Key::Delete,
+        Key::Home,
+        Key::End,
+        Key::Insert,
     ] {
-        assert_eq!(
-            wolf_ui_core::input::keyboard::map_key(keyboard::core_key(&key)),
-            action,
-            "{key:?}"
-        );
+        assert_eq!(keyboard::core_key(&key), CoreKey::Other, "{key:?}");
+    }
+
+    for (key, core) in [
+        (Key::Enter, CoreKey::Enter),
+        (Key::Escape, CoreKey::Escape),
+        (Key::Up, CoreKey::Up),
+        (Key::Down, CoreKey::Down),
+        (Key::Left, CoreKey::Left),
+        (Key::Right, CoreKey::Right),
+        (Key::PageUp, CoreKey::PageUp),
+        (Key::PageDown, CoreKey::PageDown),
+    ] {
+        assert_eq!(keyboard::core_key(&key), core, "{key:?}");
+    }
+
+    for text in [" ", "f", "F", "w", "a", "s", "d", "1", "0", "f "] {
+        let key = Key::Text(text.to_owned());
+        assert_eq!(keyboard::core_key(&key), CoreKey::Text(text), "{text:?}");
     }
 }
 
