@@ -10,7 +10,7 @@
 //!   state.
 //!
 //! Call [`crate::theme::apply`] once at the top of the root view for the global text colour,
-//! default focus ring, pointer cursor and Return activation.
+//! default focus ring and Return activation.
 
 pub mod badge;
 pub mod button;

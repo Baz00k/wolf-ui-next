@@ -204,8 +204,8 @@ pub mod opacity {
 /// Type ramp in points. Tracking is tight (`-0.025em`) or wide (`0.05em`), resolved at the
 /// token's size.
 ///
-/// The fixed styles never change at a breakpoint. Anything that does has a `*_for(width)`
-/// helper at the bottom of this module.
+/// The fixed styles never change at a breakpoint. Anything that does is a function of the
+/// window width at the bottom of this module.
 pub mod type_ {
     use rune::TextStyle;
 
@@ -330,9 +330,9 @@ pub mod bp {
     }
 }
 
-/// Sanitises a window width for breakpoint maths (NaN / infinity → 1280, the app's design
-/// width; never below the narrowest phone width).
-pub fn width_or_default(width: f32) -> f32 {
+/// Sanitises a window width for breakpoint maths (NaN / infinity → 1280, the `sm` breakpoint;
+/// never below the narrowest phone width).
+fn width_or_default(width: f32) -> f32 {
     if width.is_finite() {
         width.max(320.0)
     } else {
