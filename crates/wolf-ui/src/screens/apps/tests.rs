@@ -2,6 +2,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::dev::fixtures;
+use crate::test_support::focused;
 
 fn scene_state() -> State {
     let mut s = State::default();
@@ -43,13 +44,6 @@ fn key(rt: &mut Runtime<State>, key: Key) {
         mods: Mods::default(),
     });
     settle(rt);
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 fn card_ids(s: &State) -> Vec<String> {

@@ -13,6 +13,7 @@ use crate::dialogs::{self, Dialog};
 use crate::domain::Loadable;
 use crate::input::{self, Action};
 use crate::state::{Screen, State};
+use crate::test_support::focused;
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
 const ALICE: &str = fixtures::ALICE_PROFILE_ID;
@@ -97,13 +98,6 @@ fn action_now(rt: &mut Runtime<State>, action: Action) {
 
 fn back(rt: &mut Runtime<State>) {
     key(rt, Key::Escape);
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 fn app_card_keys(s: &State, profile_id: &str) -> Vec<String> {

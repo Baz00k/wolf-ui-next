@@ -151,6 +151,7 @@ mod tests {
 
     use super::*;
     use crate::state::State;
+    use crate::test_support::focused;
 
     fn settle(rt: &mut rune::Runtime<State>) {
         for _ in 0..12 {
@@ -164,13 +165,6 @@ mod tests {
             mods: Mods::default(),
         });
         settle(rt);
-    }
-
-    fn focused(rt: &rune::Runtime<State>) -> Option<String> {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.focused)
-            .and_then(|e| e.key)
     }
 
     #[test]

@@ -24,6 +24,8 @@ mod preferences;
 mod screens;
 mod shell;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod theme;
 mod ui;
 

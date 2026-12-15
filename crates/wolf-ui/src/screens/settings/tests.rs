@@ -5,6 +5,7 @@ use crate::domain::device::{ControllerSetting, ControllerType, DeviceChoice, Spe
 use crate::input::Action;
 use crate::permissions::{Capability, Permissions};
 use crate::screens::image_updates::UPDATE_KEY;
+use crate::test_support::focused;
 
 fn profiles_state() -> State {
     let mut s = State::default();
@@ -33,13 +34,6 @@ fn press(rt: &mut Runtime<State>, key: Key) {
         mods: Mods::default(),
     });
     settle(rt);
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 fn element(rt: &Runtime<State>, key: &str) -> Option<rune::ElementInfo> {

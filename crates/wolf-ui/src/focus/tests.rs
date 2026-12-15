@@ -4,6 +4,7 @@
 use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::state::{Screen, State};
+use crate::test_support::focused;
 
 use super::{focus_key, resolve_entry, screen_entered};
 
@@ -45,13 +46,6 @@ fn advance(rt: &mut Runtime<State>, frames: usize) {
     for _ in 0..frames {
         rt.frame(1.0 / 60.0);
     }
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 fn elem(rt: &Runtime<State>, key: &str) -> ElementInfo {

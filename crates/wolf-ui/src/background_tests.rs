@@ -11,6 +11,7 @@ use rune::{AppSpec, Cx, El, Env, Runtime};
 use crate::api::Api;
 use crate::mock_wolf::MockWolf;
 use crate::state::{Screen, State};
+use crate::test_support::focused;
 
 const SESSION_ID: &str = "4242";
 const ALICE: &str = crate::dev::fixtures::ALICE_PROFILE_ID;
@@ -64,13 +65,6 @@ fn boot(wolf: &MockWolf) -> Runtime<State> {
         });
     })
     .headless_runtime_with_on_ready((1280.0, 720.0), Env::new(true, 1.0))
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 /// Whether any element on screen has a key starting with `prefix`.

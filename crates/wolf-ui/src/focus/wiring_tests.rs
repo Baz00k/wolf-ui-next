@@ -13,6 +13,7 @@ use crate::mock_wolf::MockWolf;
 use crate::permissions::{Capability, Permissions};
 use crate::screens::settings::{DEVICE_RETRY_KEY, SOUNDS_KEY, device_key, pair_key};
 use crate::state::{Screen, State};
+use crate::test_support::focused;
 
 const TV: (f32, f32) = (1920.0, 1080.0);
 
@@ -81,14 +82,6 @@ fn pad(rt: &mut Runtime<State>, action: Action) {
         dispatch(s, tx, action);
     });
     settle(rt);
-}
-
-/// The control Rune draws focused.
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 /// Rune's focus and the product's focus agree, and name `key`.

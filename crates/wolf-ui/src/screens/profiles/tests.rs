@@ -1,6 +1,7 @@
 use super::*;
 use crate::domain::profiles::ProfilesData;
 use crate::focus::NavDirection;
+use crate::test_support::focused;
 use rune::{ElementInfo, Env, Runtime};
 
 fn fixture_state() -> State {
@@ -28,13 +29,6 @@ fn elem(rt: &Runtime<State>, key: &str) -> ElementInfo {
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("element {key:?} missing"))
-}
-
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 #[test]
