@@ -535,8 +535,7 @@ fn a_lobby_stopped_event_moves_focus_off_the_removed_card() {
 
     land(&mut rt, |s| {
         let event = wolf_api::events::WolfEvent::LobbyStopped(COOP_LOBBY.to_string());
-        let mut tx = rune::Tx::default();
-        crate::domain::events::apply(s, &mut tx, &event)
+        crate::domain::events::apply(s, &event).update
     });
 
     let now = focused(&rt).expect("a live control has focus");

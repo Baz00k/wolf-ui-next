@@ -10,13 +10,24 @@
 
 use std::time::Duration;
 
-use rune::Tx;
+use wolf_api::ApiError;
 use wolf_api::events::WolfEvent;
-use wolf_api::lobbies::Lobby;
+use wolf_api::lobbies::{Lobby, LobbyListResponse};
 
 use crate::api::Update;
 use crate::domain::{apps, pairing, profiles};
 use crate::state::State;
+
+/// What applying a Wolf event or lobby list did to [`State`].
+#[must_use]
+#[derive(Debug)]
+pub struct EventUpdate {
+    /// What changed on screen.
+    pub update: Update,
+    /// The apps screen's refresh timer pauses or resumes. The caller requests a poll so the poll
+    /// hook re-reads it.
+    pub poll: bool,
+}
 
 /// How long to wait before reconnecting after the stream ends (Wolf restarted, or the
 /// stream's request timeout elapsed). Tests reconnect at once.
@@ -49,8 +60,11 @@ pub fn start_listener(s: &State) {
                     },
                     move |event| {
                         events.update_if(move |s, tx| {
-                            let update = apply(s, tx, &event);
-                            crate::api::commit(s, tx, update)
+                            let applied = apply(s, &event);
+                            if applied.poll {
+                                tx.request_poll();
+                            }
+                            crate::api::commit(s, tx, applied.update)
                         });
                     },
                 )
@@ -81,21 +95,36 @@ fn resync(s: &mut State) -> bool {
     if let Some(api) = s.api.clone() {
         api.run(
             |client| async move { client.lobbies().list().await },
-            |s, tx, result| match result {
-                Ok(response) => apply_lobby_list(s, tx, response.lobbies).into(),
-                Err(error) => {
-                    tracing::warn!(%error, "failed to resync lobbies after the event stream dropped");
-                    Update::Unchanged
+            |s, tx, result| {
+                let applied = resync_lobbies(s, result);
+                if applied.poll {
+                    tx.request_poll();
                 }
+                applied.update
             },
         );
     }
     pairing::on_pair_requested(s)
 }
 
+fn resync_lobbies(s: &mut State, result: Result<LobbyListResponse, ApiError>) -> EventUpdate {
+    match result {
+        Ok(response) => apply_lobby_list(s, response.lobbies),
+        Err(error) => {
+            tracing::warn!(%error, "failed to resync lobbies after the event stream dropped");
+            EventUpdate {
+                update: Update::Unchanged,
+                poll: false,
+            }
+        }
+    }
+}
+
 /// Wolf's whole lobby list replaces every list that shows lobbies, and says which lobby (if any)
-/// this session is streaming. Returns whether anything on screen changed.
-fn apply_lobby_list(s: &mut State, tx: &mut Tx, lobbies: Vec<Lobby>) -> bool {
+/// this session is streaming. Returns what changed on screen and whether the apps screen's
+/// refresh timer pauses or resumes.
+fn apply_lobby_list(s: &mut State, lobbies: Vec<Lobby>) -> EventUpdate {
+    let mut poll = false;
     if let Ok(session_id) = &s.domain.session_id {
         let joined = lobbies
             .iter()
@@ -104,7 +133,7 @@ fn apply_lobby_list(s: &mut State, tx: &mut Tx, lobbies: Vec<Lobby>) -> bool {
         if s.domain.joined_lobby != joined {
             s.domain.joined_lobby = joined;
             // The apps screen's refresh timer pauses or resumes.
-            tx.request_poll();
+            poll = true;
         }
     }
 
@@ -124,20 +153,27 @@ fn apply_lobby_list(s: &mut State, tx: &mut Tx, lobbies: Vec<Lobby>) -> bool {
     if listed {
         s.domain.lobbies = lobbies;
     }
-    listed | apps_changed
+    EventUpdate {
+        update: (listed | apps_changed).into(),
+        poll,
+    }
 }
 
-pub fn apply(s: &mut State, tx: &mut Tx, event: &WolfEvent) -> Update {
+pub fn apply(s: &mut State, event: &WolfEvent) -> EventUpdate {
     if let WolfEvent::PairRequested(_) = event {
-        return pairing::on_pair_requested(s).into();
+        return EventUpdate {
+            update: pairing::on_pair_requested(s).into(),
+            poll: false,
+        };
     }
 
     let changed = apply_lobby_event(s, event);
-    if follow_this_session(s, event) {
-        // Nothing on screen changes, but the apps screen's refresh timer pauses or resumes.
-        tx.request_poll();
+    // Nothing on screen changes, but the apps screen's refresh timer pauses or resumes.
+    let poll = follow_this_session(s, event);
+    EventUpdate {
+        update: changed.into(),
+        poll,
     }
-    changed.into()
 }
 
 /// Apply a lobby event to every lobby list: the profiles screen's and each loaded library's.
@@ -207,24 +243,19 @@ mod tests {
     fn this_sessions_joins_and_leaves_are_followed_and_others_ignored() {
         let mut s = State::default();
         s.domain.session_id = Ok("42".to_string());
-        let mut tx = Tx::default();
 
-        apply(&mut s, &mut tx, &joined("7", "other"));
+        let _ = apply(&mut s, &joined("7", "other"));
         assert_eq!(s.domain.joined_lobby, None, "another session's join");
 
-        apply(&mut s, &mut tx, &joined("42", "game"));
+        let _ = apply(&mut s, &joined("42", "game"));
         assert_eq!(s.domain.joined_lobby.as_deref(), Some("game"));
         assert!(s.domain.in_lobby());
 
-        apply(&mut s, &mut tx, &left("42", "game"));
+        let _ = apply(&mut s, &left("42", "game"));
         assert_eq!(s.domain.joined_lobby, None);
 
-        apply(&mut s, &mut tx, &joined("42", "game"));
-        apply(
-            &mut s,
-            &mut tx,
-            &WolfEvent::LobbyStopped("game".to_string()),
-        );
+        let _ = apply(&mut s, &joined("42", "game"));
+        let _ = apply(&mut s, &WolfEvent::LobbyStopped("game".to_string()));
         assert_eq!(s.domain.joined_lobby, None, "a stopped lobby sends us back");
     }
 
@@ -234,14 +265,12 @@ mod tests {
         crate::dev::fixtures::fill(&mut s);
         let stress = crate::dev::fixtures::STRESS_PROFILE_ID;
         let revision = s.domain.apps_revision;
-        let mut tx = Tx::default();
 
         let update = apply(
             &mut s,
-            &mut tx,
             &WolfEvent::LobbyStopped("fixture-lobby-arcade".to_string()),
         );
-        assert!(matches!(update, Update::Changed));
+        assert!(matches!(update.update, Update::Changed));
         assert!(
             s.domain
                 .apps_ready(stress)
@@ -249,17 +278,13 @@ mod tests {
         );
         assert_ne!(s.domain.apps_revision, revision, "app cards rebuild");
 
-        let update = apply(&mut s, &mut tx, &WolfEvent::Other("keepalive".into()));
+        let update = apply(&mut s, &WolfEvent::Other("keepalive".into()));
         assert!(
-            matches!(update, Update::Unchanged),
+            matches!(update.update, Update::Unchanged),
             "noise rebuilds nothing"
         );
-        let update = apply(
-            &mut s,
-            &mut tx,
-            &WolfEvent::LobbyStopped("not-listed".to_string()),
-        );
-        assert!(matches!(update, Update::Unchanged));
+        let update = apply(&mut s, &WolfEvent::LobbyStopped("not-listed".to_string()));
+        assert!(matches!(update.update, Update::Unchanged));
         assert!(matches!(s.domain.apps(stress), Some(Loadable::Ready(_))));
     }
 
@@ -267,15 +292,17 @@ mod tests {
     fn a_resync_that_finds_nothing_new_rebuilds_nothing() {
         let mut s = State::default();
         crate::dev::fixtures::fill(&mut s);
-        let mut tx = Tx::default();
         let lobbies = crate::dev::fixtures::lobbies();
-        apply_lobby_list(&mut s, &mut tx, lobbies.clone());
+        let _ = apply_lobby_list(&mut s, lobbies.clone());
         let revision = s.domain.apps_revision;
 
-        assert!(!apply_lobby_list(&mut s, &mut tx, lobbies));
+        assert!(matches!(
+            apply_lobby_list(&mut s, lobbies).update,
+            Update::Unchanged
+        ));
         assert_eq!(s.domain.apps_revision, revision, "the cards stay cached");
         assert!(
-            apply_lobby_list(&mut s, &mut tx, Vec::new()),
+            matches!(apply_lobby_list(&mut s, Vec::new()).update, Update::Changed),
             "every lobby stopped"
         );
         assert!(s.domain.lobbies.is_empty());
