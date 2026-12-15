@@ -297,7 +297,7 @@ fn profile_lobby_events_only_touch_listed_lobbies() {
     ));
 }
 
-fn docker_app(id: &str, title: &str, name: &str, image: &str) -> App {
+pub(crate) fn docker_app(id: &str, title: &str, name: &str, image: &str) -> App {
     App {
         av1_gst_pipeline: String::new(),
         h264_gst_pipeline: String::new(),
@@ -323,7 +323,7 @@ fn docker_app(id: &str, title: &str, name: &str, image: &str) -> App {
     }
 }
 
-fn cmd_app(id: &str, title: &str, run_cmd: &str) -> App {
+pub(crate) fn cmd_app(id: &str, title: &str, run_cmd: &str) -> App {
     App {
         av1_gst_pipeline: String::new(),
         h264_gst_pipeline: String::new(),

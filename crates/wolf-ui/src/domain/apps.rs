@@ -401,7 +401,7 @@ pub fn docker_image(app: &App) -> Option<&str> {
     docker_runner(app).map(|runner| runner.image.as_str())
 }
 
-fn docker_runner(app: &App) -> Option<&AppDocker> {
+pub(crate) fn docker_runner(app: &App) -> Option<&AppDocker> {
     match &app.runner {
         Runner::Docker(runner) => Some(runner),
         Runner::Cmd(_) => None,
@@ -416,4 +416,4 @@ pub fn runner_label(runner: &Runner) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

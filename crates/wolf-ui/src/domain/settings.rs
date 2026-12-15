@@ -1,8 +1,9 @@
 //! The `WOLF_UI_AUTOUPDATE` flag and the Wolf UI image update.
 
-use wolf_api::types::{App, AppDocker, Runner};
+use wolf_api::types::App;
 
 use crate::api::Update;
+use crate::domain::apps::docker_runner;
 use crate::domain::image_pulls::{PullKind, start_image_pull};
 use crate::permissions::UpdateGrant;
 use crate::state::State;
@@ -14,8 +15,6 @@ const WOLF_UI_IMAGE_TITLE: &str = "Wolf UI image";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WolfUiImageState {
     pub source: String,
-    pub repository: String,
-    pub version: String,
     pub installed: bool,
 }
 
@@ -50,11 +49,7 @@ pub async fn load_wolf_ui_image_state(api: &wolf_api::WolfApi) -> Result<WolfUiI
         "Update settings could not inspect the configured Wolf UI Docker image.".to_string()
     })?;
 
-    let (repository, version) = split_image(&image);
-    let repository = repository.to_string();
     Ok(WolfUiImageState {
-        version,
-        repository,
         source: image,
         installed,
     })
@@ -133,10 +128,7 @@ fn is_wolf_ui_app(app: &App) -> bool {
     let haystack =
         format!("{} {} {} {}", app.title, app.id, runner.name, runner.image).to_ascii_lowercase();
 
-    haystack.contains("wolf-ui")
-        || haystack.contains("wolf ui")
-        || runner.image.to_ascii_lowercase().ends_with("/wolf-ui")
-        || runner.image.to_ascii_lowercase().contains("/wolf-ui:")
+    haystack.contains("wolf-ui") || haystack.contains("wolf ui")
 }
 
 fn detection_error(apps: &[App]) -> String {
@@ -158,40 +150,9 @@ fn app_summary(app: &App) -> String {
     }
 }
 
-fn docker_runner(app: &App) -> Option<&AppDocker> {
-    match &app.runner {
-        Runner::Docker(runner) => Some(runner),
-        Runner::Cmd(_) => None,
-    }
-}
-
-/// `repository[:tag][@digest]` split into the repository and what the settings page shows as the
-/// version: the tag, else the digest shortened like Docker's short ids, else `latest`. A
-/// registry port (`localhost:5000/...`) is not a tag: a tag comes after the last `/`.
-fn split_image(image: &str) -> (&str, String) {
-    let (name, digest) = match image.split_once('@') {
-        Some((name, digest)) => (name, Some(digest)),
-        None => (image, None),
-    };
-    let tag_at = name
-        .rfind(':')
-        .filter(|&colon| name.rfind('/').is_none_or(|slash| colon > slash));
-    match (tag_at, digest) {
-        (Some(colon), _) => (&name[..colon], name[colon + 1..].to_string()),
-        (None, Some(digest)) => {
-            let short = match digest.split_once(':') {
-                Some((algorithm, hex)) => format!("{algorithm}:{}", hex.get(..12).unwrap_or(hex)),
-                None => digest.to_string(),
-            };
-            (name, short)
-        }
-        (None, None) => (name, "latest".to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use wolf_api::types::{AppCmd, AppCmdType, AppDockerType};
+    use crate::domain::apps::tests::{cmd_app, docker_app};
 
     use super::*;
 
@@ -223,90 +184,8 @@ mod tests {
         )));
         assert!(!is_wolf_ui_app(&cmd_app(
             "wolf-ui-helper",
-            "Wolf UI Helper"
+            "Wolf UI Helper",
+            ""
         )));
-    }
-
-    #[test]
-    fn splits_the_tag_without_treating_a_registry_port_as_one() {
-        let split = |image| {
-            let (repository, version) = split_image(image);
-            (repository.to_string(), version)
-        };
-        let pair = |repository: &str, version: &str| (repository.to_string(), version.to_string());
-        assert_eq!(
-            split("ghcr.io/games-on-whales/wolf-ui:main"),
-            pair("ghcr.io/games-on-whales/wolf-ui", "main")
-        );
-        assert_eq!(
-            split("localhost:5000/wolf-ui"),
-            pair("localhost:5000/wolf-ui", "latest")
-        );
-        assert_eq!(
-            split("localhost:5000/wolf-ui:dev"),
-            pair("localhost:5000/wolf-ui", "dev")
-        );
-    }
-
-    #[test]
-    fn digest_references_keep_their_repository_and_show_a_short_digest() {
-        let digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        assert_eq!(
-            split_image(&format!("ghcr.io/games-on-whales/wolf-ui@{digest}")),
-            (
-                "ghcr.io/games-on-whales/wolf-ui",
-                "sha256:0123456789ab".to_string()
-            )
-        );
-        assert_eq!(
-            split_image(&format!("localhost:5000/wolf-ui:main@{digest}")),
-            ("localhost:5000/wolf-ui", "main".to_string())
-        );
-    }
-
-    fn docker_app(id: &str, title: &str, name: &str, image: &str) -> App {
-        App {
-            av1_gst_pipeline: String::new(),
-            h264_gst_pipeline: String::new(),
-            hevc_gst_pipeline: String::new(),
-            icon_png_path: None,
-            id: id.to_string(),
-            opus_gst_pipeline: String::new(),
-            render_node: String::new(),
-            runner: Runner::Docker(AppDocker {
-                base_create_json: None,
-                devices: Vec::new(),
-                env: Vec::new(),
-                image: image.to_string(),
-                mounts: Vec::new(),
-                name: name.to_string(),
-                ports: Vec::new(),
-                type_: AppDockerType::Docker,
-            }),
-            start_audio_server: false,
-            start_virtual_compositor: false,
-            support_hdr: false,
-            title: title.to_string(),
-        }
-    }
-
-    fn cmd_app(id: &str, title: &str) -> App {
-        App {
-            av1_gst_pipeline: String::new(),
-            h264_gst_pipeline: String::new(),
-            hevc_gst_pipeline: String::new(),
-            icon_png_path: None,
-            id: id.to_string(),
-            opus_gst_pipeline: String::new(),
-            render_node: String::new(),
-            runner: Runner::Cmd(AppCmd {
-                run_cmd: String::new(),
-                type_: AppCmdType::Process,
-            }),
-            start_audio_server: false,
-            start_virtual_compositor: false,
-            support_hdr: false,
-            title: title.to_string(),
-        }
     }
 }

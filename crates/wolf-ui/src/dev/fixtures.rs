@@ -148,8 +148,6 @@ pub fn apps_data(profile_id: &str) -> AppsData {
 pub fn wolf_ui_image() -> WolfUiImageState {
     WolfUiImageState {
         source: WOLF_UI_IMAGE.to_string(),
-        repository: "wolf-ui-next".to_string(),
-        version: "dev".to_string(),
         installed: true,
     }
 }
