@@ -132,3 +132,66 @@ fn within(path: &str, root: &str) -> bool {
             && path.starts_with(root)
             && path.as_bytes()[root.len()] == b'/')
 }
+
+#[cfg(test)]
+mod tests {
+    use rune::ElementInfo;
+    use wolf_ui_core::focus::Area;
+
+    use super::Frame;
+    use crate::shell::HEADER_KEY;
+    use crate::state::Screen;
+
+    fn element(key: &str, path: &str, focusable: bool) -> ElementInfo {
+        ElementInfo {
+            key: Some(key.to_owned()),
+            path: path.to_owned(),
+            focusable,
+            rect: [0.0, 0.0, 100.0, 50.0],
+            ..ElementInfo::default()
+        }
+    }
+
+    /// The frame that swaps Settings for Profiles: the outgoing wrapper is still listed while it
+    /// unmounts.
+    fn swapping_to_profiles() -> Vec<ElementInfo> {
+        vec![
+            element("shell/content/settings", "root/0", false),
+            element("settings/row", "root/0/0", true),
+            element("shell/content/profiles", "root/1", false),
+            element("profiles/card", "root/1/0", true),
+            element(HEADER_KEY, "root/2", false),
+            element("shell/back", "root/2/0", true),
+        ]
+    }
+
+    #[test]
+    fn a_read_without_the_screens_wrapper_belongs_to_the_screen_left() {
+        let profiles_only = vec![
+            element("shell/content/profiles", "root/0", false),
+            element("profiles/card", "root/0/0", true),
+        ];
+        assert!(Frame::of(&Screen::Settings, &profiles_only).is_none());
+        assert!(
+            Frame::of(&Screen::Profiles, &profiles_only).is_some(),
+            "the screen's own read is kept"
+        );
+        let unframed = vec![element("grid/card-0", "root/0", true)];
+        assert!(
+            Frame::of(&Screen::Settings, &unframed).is_some(),
+            "a view drawn without the shell has no wrapper to tell screens apart"
+        );
+    }
+
+    #[test]
+    fn controls_inside_the_outgoing_wrapper_are_dropped() {
+        let elements = swapping_to_profiles();
+        let frame = Frame::of(&Screen::Profiles, &elements).expect("the read shows Profiles");
+        let controls: Vec<_> = frame.controls().map(|c| (c.key, c.area)).collect();
+        assert_eq!(
+            controls,
+            [("profiles/card", Area::Body), ("shell/back", Area::Header)],
+            "the outgoing screen's row is gone, the shared header stays"
+        );
+    }
+}

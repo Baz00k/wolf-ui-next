@@ -277,6 +277,38 @@ fn pointer_hover_and_press_focus_rules() {
         focus.pointer(Pointer::Press { touch: true }, key, Some(key)),
         PointerFocus::Mirror
     );
+    let mut asked = Focus::default();
+    asked.ask(key.to_owned());
+    assert_eq!(
+        asked.pointer(Pointer::Hover, key, Some(elsewhere)),
+        PointerFocus::Stay,
+        "a pending ask counts as shown"
+    );
+}
+
+/// A read showing the view layer's own focus moves the product focus there, but not while an
+/// ask waits for its control to show: the focus a loading screen falls back to is not the user's.
+#[test]
+fn shown_focus_is_not_adopted_while_an_ask_waits_for_its_control() {
+    let controls = [
+        el("header", [10.0, 10.0, 80.0, 40.0]),
+        el("card", [10.0, 100.0, 80.0, 40.0]),
+    ];
+    let mut focus = Focus::default();
+    focus.ask_when_shown("card".to_owned());
+    focus.building();
+    focus.store(controls, Some("header"));
+    assert_eq!(focus.current(), Some("card"), "the ask is still owed");
+
+    let mut focus = Focus::default();
+    focus.ask("card".to_owned());
+    focus.building();
+    focus.store(controls, Some("header"));
+    assert_eq!(
+        focus.current(),
+        Some("header"),
+        "an ask the frame resolved yields to the focus it shows"
+    );
 }
 
 /// Reveal scrolls a control into the padded viewport; one already visible needs no scroll.
