@@ -64,7 +64,8 @@ pub struct Palette {
     pub input: Color,
     pub ring: Color,
 
-    /// Semi-transparent black dialog scrim.
+    /// Black dialog scrim tint. Dark enough to keep the dialog readable when the backdrop blur
+    /// is off (software renderers), while still letting the blurred screen show through on GPUs.
     pub scrim: Color,
     /// Card surface with a little more body, for toasts over busy artwork.
     pub toast_card: Color,
@@ -122,7 +123,7 @@ impl Palette {
             input: oklcha(1.0, 0.0, 0.0, 0.14),
             ring: oklch(0.985, 0.0, 0.0),
 
-            scrim: rgba(0.0, 0.0, 0.0, 0.75),
+            scrim: rgba(0.0, 0.0, 0.0, 0.55),
             toast_card: oklcha(0.13, 0.0, 0.0, 0.95),
             success: oklch(0.845, 0.143, 164.978),
             success_soft: oklcha(0.845, 0.143, 164.978, 0.10),
@@ -199,6 +200,14 @@ pub mod focus {
 pub mod opacity {
     /// Disabled controls.
     pub const DISABLED: f32 = 0.5;
+}
+
+/// Backdrop blur sigmas in points (Gaussian standard deviation, as CSS `blur()`).
+pub mod blur {
+    /// The modal dialog scrim: the 12 pt frosted backdrop of the old Dioxus dialog
+    /// (`backdrop-blur-md`). Rune's blur policy drops it on software renderers, where the scrim
+    /// tint alone dims the screen.
+    pub const DIALOG_SCRIM: f32 = 12.0;
 }
 
 /// Type ramp in points. Tracking is tight (`-0.025em`) or wide (`0.05em`), resolved at the

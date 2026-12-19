@@ -10,7 +10,7 @@ use std::rc::Rc;
 use rune::{El, KeyEvent, PointerButton, Tx, col, el, row, text};
 
 use crate::audio::Sound;
-use crate::theme::{border, palette, radius, space, type_};
+use crate::theme::{blur, border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::icon::{Icon, icon};
@@ -155,6 +155,7 @@ impl<S: PointerHost> DialogShell<S> {
             .h_full()
             .center()
             .padding(space::S5)
+            .backdrop_blur(blur::DIALOG_SCRIM)
             .fill(c.scrim)
             .child(panel)
     }
@@ -288,6 +289,25 @@ mod tests {
         } else {
             el().key("root").size(100.0, 100.0)
         }
+    }
+
+    #[test]
+    fn the_dialog_scrim_blurs_the_backdrop_behind_it() {
+        let mut rt = rune::Runtime::new(
+            S { open: true },
+            view,
+            (800.0, 600.0),
+            rune::Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let scrim = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("dlg"))
+            .unwrap();
+        assert_eq!(scrim.backdrop_blur, blur::DIALOG_SCRIM);
+        // The tint stays behind the panel whether or not the renderer draws the blur.
+        assert_eq!(scrim.fill, palette().scrim);
     }
 
     #[test]

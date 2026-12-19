@@ -29,7 +29,7 @@ mod test_support;
 mod theme;
 mod ui;
 
-use rune::{App, AppSpec};
+use rune::{App, AppSpec, BlurPolicy};
 use state::State;
 
 fn main() {
@@ -82,6 +82,10 @@ pub(crate) fn spec(size: (f32, f32), init: fn() -> State) -> AppSpec<State> {
 /// through. `main` adds the window and services on top; headless tests drive exactly this.
 pub(crate) fn app(spec: AppSpec<State>) -> App<State> {
     App::new(spec)
+        // Blur the dialog backdrop on hardware GPUs; software renderers (lavapipe, CPU) skip the
+        // blur passes and draw only the scrim tint. Set here so production, scenes and app tests
+        // all share the same policy.
+        .blur_policy(BlurPolicy::Auto)
         .on_key_capture(input::on_key_capture)
         .on_key_up_capture(input::on_key_up_capture)
 }
