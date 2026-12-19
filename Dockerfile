@@ -12,7 +12,7 @@ ENV HOME=/root \
     PATH=/usr/local/cargo/bin:${PATH} \
     CARGO_TARGET_DIR=/app/target
 
-# Rune dlopens libwayland-client and libxkbcommon (wayland-backend `dlopen`),
+# Rune dlopens libwayland-client and libxkbcommon (`rune-window`'s `wayland-dlopen`),
 # so the build needs no -dev headers for them. systemd-devel is for gilrs.
 RUN <<_INSTALL_BUILD_DEPS
 set -e
@@ -87,7 +87,7 @@ FROM ${BASE_APP_IMAGE} AS runtime
 
 # What Rune needs at runtime: libudev (gilrs), libxkbcommon and libwayland-client
 # (both dlopened), a Vulkan loader and Mesa (lavapipe/llvmpipe keeps a GPU-less
-# host working), the PulseAudio and ALSA client libraries rune-media dlopens for
+# host working), the PulseAudio and ALSA client libraries Rune's audio output dlopens for
 # UI sounds, and the DejaVu Sans Mono font the theme's mono slot names (Bai
 # Jamjuree is embedded in the binary; DejaVu is not). No X11, GTK, D-Bus or
 # accessibility libraries: the Wolf-only build never links or dlopens them. The

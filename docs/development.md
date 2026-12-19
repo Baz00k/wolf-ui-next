@@ -70,4 +70,4 @@ Run `mise run update-schema` to download the pinned Wolf schema and regenerate t
 
 ## Updating Rune
 
-Rune is pinned by git revision. Change it on `rune` and `rune-media` in `crates/wolf-ui/Cargo.toml` and on all four `[patch.crates-io]` entries in the root `Cargo.toml` (they must name the same commit), then update `Cargo.lock` and run `mise run check`.
+Rune is pinned by git revision. Change it on both `rune` entries in `crates/wolf-ui/Cargo.toml` (`[dependencies]` and the test-only `[dev-dependencies]`; they must name the same commit, and Rune needs no `[patch.crates-io]` entries), then update `Cargo.lock` and run `mise run check`.

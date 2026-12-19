@@ -1,6 +1,6 @@
 //! UI sounds (navigate / select / back) for the launcher's own controls.
 //!
-//! Playback runs on `rune-media`'s `AudioOutput`, which dlopens PulseAudio or ALSA instead of
+//! Playback runs on Rune's `media::AudioOutput`, which dlopens PulseAudio or ALSA instead of
 //! linking a client, so the container's socket setup just works. The device opens lazily on the
 //! first sound and the stream is dropped [`QUIET_AFTER`] after the last, so a quiet launcher has
 //! no thread waking (a long-lived cpal/rodio stream would render silence every period). One
@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rune::AppHandle;
-use rune_media::{
+use rune::media::{
     AudioClip, AudioOutput, AudioOutputError, AudioOutputSpec, AudioOutputState, SampleFormat,
 };
 use tracing::{info, warn};
@@ -285,7 +285,7 @@ fn decode_sounds() -> [Option<Loaded>; SOUND_COUNT] {
     sounds
 }
 
-fn load(bytes: &[u8], gain: f32) -> Result<Loaded, rune_media::AudioClipError> {
+fn load(bytes: &[u8], gain: f32) -> Result<Loaded, rune::media::AudioClipError> {
     let clip = AudioClip::decode(bytes.to_vec())?;
     let src_rate = clip.sample_rate() as u64;
     let src_channels = clip.channels() as usize;
