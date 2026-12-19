@@ -9,7 +9,7 @@ use crate::theme::{palette, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::dialog::PointerHost;
-use super::icon::{Icon, icon};
+use super::icon::{self, icon};
 
 /// A 3×4 keypad: digits 1–9, Delete, 0, Clear. Digit `1` autofocuses.
 pub fn numpad<S: PointerHost>(
@@ -43,7 +43,7 @@ pub fn numpad<S: PointerHost>(
         .size(ButtonSize::Lg)
         .grow()
         .content(action_label(
-            icon(Icon::Backspace, 20.0, c.foreground),
+            icon(&icon::BACKSPACE, 20.0, c.foreground),
             "Delete",
         ))
         .on_press(on_backspace);
@@ -53,7 +53,10 @@ pub fn numpad<S: PointerHost>(
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Lg)
         .grow()
-        .content(action_label(icon(Icon::Trash, 20.0, c.foreground), "Clear"))
+        .content(action_label(
+            icon(&icon::TRASH, 20.0, c.foreground),
+            "Clear",
+        ))
         .on_press(on_clear);
 
     pad.child(

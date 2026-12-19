@@ -13,7 +13,7 @@ use rune::{Cx, El, el, row, text};
 use crate::audio::Sound;
 use crate::state::{Screen, State};
 use crate::theme::{bp, palette, type_};
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 /// The header row's 64 pt square control; never scaled.
@@ -229,7 +229,7 @@ fn back_button(width: f32) -> El {
         "Back",
         false,
         Sound::Back,
-        icon(Icon::ArrowLeft, size, palette().foreground),
+        icon(&icon::ARROW_LEFT, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::on_back(s, tx);
         },
@@ -244,7 +244,7 @@ fn settings_button(width: f32) -> El {
         "Open settings",
         false,
         Sound::Select,
-        icon(Icon::Cog, size, palette().foreground),
+        icon(&icon::COG_6_TOOTH, size, palette().foreground),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::screens::navigate(s, tx, Screen::Settings);
         },
@@ -260,7 +260,11 @@ fn session_button(s: &State, width: f32) -> El {
         "End session",
         s.domain.stopping_session,
         Sound::Select,
-        icon(Icon::Logout, size, palette().foreground),
+        icon(
+            &icon::ARROW_RIGHT_START_ON_RECTANGLE,
+            size,
+            palette().foreground,
+        ),
         |s: &mut State, tx: &mut rune::Tx| {
             crate::dialogs::open(s, tx, crate::dialogs::Dialog::EndSession { failed: false });
         },

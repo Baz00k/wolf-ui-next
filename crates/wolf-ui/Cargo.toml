@@ -16,6 +16,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "ab9fd400ddb4586169650
     "gif",
     "icc",
     "ico",
+    "icons",
     "jpeg",
     "layer-effects",
     "partial-damage",
@@ -36,6 +37,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 # Content hash for the persistent image cache (`src/image_cache.rs`). Already in Rune's graph.
 blake3 = "1.8"
+icondata_hi = "0.2"
 
 [features]
 # Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs

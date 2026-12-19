@@ -22,7 +22,7 @@ use crate::state::{Screen, State};
 use crate::theme::{bp, motion, palette, radius, space, type_};
 use crate::ui::badge::{Mark, badge};
 use crate::ui::card_grid::CardGrid;
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
 
@@ -722,7 +722,7 @@ fn fallback_art(card: &AppCardData, focused: bool, art: (f32, f32)) -> El {
             .gap(space::S4)
             .px(space::S6)
             // The glyph stays muted even while the card is focused.
-            .child(icon(Icon::Cube, 96.0, c.muted_foreground))
+            .child(icon(&icon::CUBE, 96.0, c.muted_foreground))
             .child(
                 text(card.title.clone())
                     .font(type_::APP_CARD_TITLE)

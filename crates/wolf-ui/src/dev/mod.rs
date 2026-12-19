@@ -26,8 +26,6 @@ pub enum DevScreen {
     PrimitivesToasts,
     PrimitivesStatus,
     PrimitivesProgress,
-    /// Every [`crate::ui::icon::Icon`] at 32 and 64 pt (`icons`).
-    Icons,
 }
 
 /// Scene-only state (`State::dev`).
@@ -50,7 +48,6 @@ pub fn framed(screen: DevScreen, s: &State, cx: &mut Cx<State>) -> El {
         DevScreen::PrimitivesToasts => primitives::view_toasts(s, cx),
         DevScreen::PrimitivesStatus => primitives::view_status(s, cx),
         DevScreen::PrimitivesProgress => primitives::view_progress(s, cx),
-        DevScreen::Icons => primitives::view_icons(s, cx),
     };
     let overlays = crate::dialogs::view(s);
     s.focus.committing();

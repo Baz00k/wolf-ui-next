@@ -307,16 +307,12 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
     }
 }
 
-/// Heroicons `HiChevronRight`: this row opens a picker.
+/// Heroicons `ChevronRight`: this row opens a picker.
 fn chevron(size: f32, color: Color) -> El {
     el().key("chevron")
         .size(size, size)
         .a11y_hidden()
-        .child(super::icon::icon(
-            super::icon::Icon::ChevronRight,
-            size,
-            color,
-        ))
+        .child(super::icon::icon(&super::icon::CHEVRON_RIGHT, size, color))
 }
 
 /// A pill switch: knob right and filled when on.

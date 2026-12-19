@@ -17,7 +17,7 @@ use crate::state::{Screen, State};
 use crate::theme::{bp, palette, radius, space, type_};
 use crate::ui::badge::{COMPACT, Mark};
 use crate::ui::card_grid::CardGrid;
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 use crate::ui::interactive::Confirm;
 use crate::ui::{
     BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger,
@@ -283,7 +283,7 @@ fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
                 crate::images::avatar(s, Some(path), crate::images::AVATAR, &profile.name)
             }
             // Fallback: a person silhouette on a muted circle.
-            None => fallback_avatar(Icon::User),
+            None => fallback_avatar(&icon::USER),
         },
     ));
     content = content.child(persona_label(
@@ -338,7 +338,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
     let mut content = col().key("persona").w_full().h_full().items_center();
     content = content.child(persona_media(
         window_width,
-        fallback_avatar(Icon::UserGroup),
+        fallback_avatar(&icon::USER_GROUP),
     ));
     content = content.child(persona_label(
         window_width,
@@ -355,7 +355,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
             .pin(Some(space::S5), Some(space::S5), None, None)
             .child(badge(
                 BadgeVariant::Success,
-                Some(Mark::Icon(Icon::UserGroup)),
+                Some(Mark::Icon(&icon::USER_GROUP)),
                 format!(
                     "{connected} player{}",
                     if connected == 1 { "" } else { "s" }
@@ -384,7 +384,7 @@ fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32)
 }
 
 /// The default avatar: the glyph on the muted 176 pt circle, 96 pt wide and raised 4 pt.
-fn fallback_avatar(glyph: Icon) -> El {
+fn fallback_avatar(glyph: &'static rune::Icon) -> El {
     let c = palette();
     avatar(icon(glyph, 96.0, c.muted_foreground))
 }
@@ -392,7 +392,7 @@ fn fallback_avatar(glyph: Icon) -> El {
 fn pin_badge() -> El {
     badge(
         BadgeVariant::Neutral,
-        Some(Mark::Icon(Icon::LockClosed)),
+        Some(Mark::Icon(&icon::LOCK_CLOSED)),
         "PIN",
         COMPACT,
     )

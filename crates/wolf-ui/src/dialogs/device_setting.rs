@@ -83,7 +83,7 @@ fn check(current: bool) -> El {
         .size(size, size)
         .a11y_hidden()
         .child(crate::ui::icon::icon(
-            crate::ui::icon::Icon::Check,
+            &crate::ui::icon::CHECK,
             size,
             palette().foreground,
         ))

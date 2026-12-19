@@ -5,7 +5,6 @@ use rune::{Cx, El, col, el, row, text};
 
 use crate::state::State;
 use crate::theme::{palette, space, type_};
-use crate::ui::icon::{Icon, icon};
 use crate::ui::progress::spinner_keyed;
 use crate::ui::toast::ToastKind;
 use crate::ui::{
@@ -247,50 +246,4 @@ pub fn view_progress(_s: &State, cx: &mut Cx<State>) -> El {
         "Determinate bars in the primary and warning tones.",
         body,
     )
-}
-
-pub fn view_icons(_s: &State, _cx: &mut Cx<State>) -> El {
-    let c = palette();
-    let mut rows = col().gap(space::S8).w_full();
-    for chunk in Icon::ALL.chunks(5) {
-        let mut strip = row().w_full().gap(space::S6).items_center();
-        for &mark in chunk {
-            strip = strip.child(
-                col()
-                    .grow(1.0)
-                    .items_center()
-                    .gap(space::S3)
-                    .child(
-                        row()
-                            .items_center()
-                            .gap(space::S5)
-                            .child(icon(mark, 32.0, c.foreground))
-                            .child(icon(mark, 64.0, c.foreground)),
-                    )
-                    .child(
-                        text(format!("{mark:?}"))
-                            .key(format!("icons/{mark:?}"))
-                            .font(CAPTION)
-                            .color(c.muted_foreground),
-                    ),
-            );
-        }
-        rows = rows.child(strip);
-    }
-    col()
-        .key("icons-scene")
-        .w_full()
-        .h_full()
-        .fill(c.background)
-        .padding(space::S10)
-        .gap(space::S8)
-        .items_center()
-        .justify_center()
-        .child(
-            text("Wolf UI icons — 32 pt / 64 pt")
-                .key("icons/title")
-                .font(type_::DIALOG_TITLE)
-                .color(c.foreground),
-        )
-        .child(rows)
 }

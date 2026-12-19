@@ -13,7 +13,7 @@ use crate::state::State;
 use super::Dialog;
 use crate::theme::{palette, radius, space};
 use crate::ui::dialog::{DialogShell, WIDTH_MD, cancel_button, icon_label};
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 use crate::ui::{Button, ButtonSize, numpad};
 
 /// Longest PIN the keypad accepts (profiles and co-op lobbies; pairing uses four digits).
@@ -197,7 +197,7 @@ pub(super) fn buttons_for(
     let glyph = if busy {
         crate::ui::spinner(20.0, c.primary_foreground)
     } else {
-        icon(Icon::Check, 20.0, c.primary_foreground)
+        icon(&icon::CHECK, 20.0, c.primary_foreground)
     };
     let submit = Button::new(submit_label.to_owned())
         .key("dialog-pin-submit")

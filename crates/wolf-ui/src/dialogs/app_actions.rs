@@ -11,7 +11,7 @@ use crate::domain::{AppAction, AppCardData};
 use crate::state::State;
 use crate::theme::{palette, space};
 use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, cancel_button, icon_label};
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 use crate::ui::{Button, ButtonSize, ButtonVariant};
 
 use super::{AppStep, Dialog, RowState, action_row, app_card, back_press, close, pin};
@@ -137,7 +137,7 @@ fn protect() -> El {
         .size(ButtonSize::Xl)
         .grow()
         .content(icon_label(
-            icon(Icon::LockClosed, 20.0, c.primary_foreground),
+            icon(&icon::LOCK_CLOSED, 20.0, c.primary_foreground),
             "Add PIN",
             c.primary_foreground,
         ))
@@ -243,11 +243,11 @@ fn pulling(s: &State, card: &AppCardData) -> bool {
 fn action_icon(action: AppAction) -> El {
     let c = palette();
     let (mark, color) = match action {
-        AppAction::Start | AppAction::Connect => (Icon::Play, c.success_dot),
-        AppAction::StartCoop => (Icon::UserGroup, c.info_text),
-        AppAction::Stop => (Icon::Stop, c.error_text),
-        AppAction::CheckUpdate => (Icon::Refresh, c.warning_text),
-        AppAction::Download => (Icon::Download, c.warning_text),
+        AppAction::Start | AppAction::Connect => (&icon::PLAY_CIRCLE, c.success_dot),
+        AppAction::StartCoop => (&icon::USER_GROUP, c.info_text),
+        AppAction::Stop => (&icon::STOP_CIRCLE, c.error_text),
+        AppAction::CheckUpdate => (&icon::ARROW_PATH, c.warning_text),
+        AppAction::Download => (&icon::ARROW_DOWN_TRAY, c.warning_text),
     };
     icon(mark, 20.0, color)
 }

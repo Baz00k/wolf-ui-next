@@ -3,7 +3,7 @@
 use rune::{El, el, text};
 
 use crate::theme::{border, palette, radius, space, type_};
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::icon;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BadgeVariant {
@@ -35,10 +35,10 @@ impl BadgeVariant {
 }
 
 /// What a badge draws before its label.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Mark {
     /// A 14 pt icon in the badge's ink.
-    Icon(Icon),
+    Icon(&'static rune::Icon),
     /// An 8 pt status dot.
     Dot(rune::Color),
 }

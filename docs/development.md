@@ -15,6 +15,8 @@ Local development is detached from Moonlight; launching apps and session control
 
 A Rune build is large. With several worktrees, point `CARGO_TARGET_DIR` at one directory outside them to share build artifacts.
 
+Icons are Heroicons v2 solid 20 from `icondata_hi`; add a new one as a `pub static` line in `src/ui/icon.rs`.
+
 ## Wolf configuration
 
 Wolf configuration is pre-seeded from `dev/wolf/config.toml` and the icons in `dev/wolf/icons`. It contains profiles that cover multiple edge cases.

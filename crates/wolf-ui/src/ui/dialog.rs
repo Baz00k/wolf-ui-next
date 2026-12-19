@@ -13,7 +13,7 @@ use crate::audio::Sound;
 use crate::theme::{blur, border, palette, radius, space, type_};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
-use super::icon::{Icon, icon};
+use super::icon::{self, icon};
 
 /// The PIN keypad dialog width.
 pub const WIDTH_MD: f32 = 448.0;
@@ -268,7 +268,11 @@ pub fn cancel_button(key: impl Into<String>, disabled: bool) -> Button {
         .grow()
         .disabled(disabled)
         .sound(Sound::Back)
-        .content(icon_label(icon(Icon::X, 20.0, muted), "Cancel", muted))
+        .content(icon_label(
+            icon(&icon::X_MARK, 20.0, muted),
+            "Cancel",
+            muted,
+        ))
 }
 
 #[cfg(test)]

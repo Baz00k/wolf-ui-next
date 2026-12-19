@@ -12,7 +12,7 @@ use crate::domain::LobbyAction;
 use crate::state::State;
 use crate::theme::{palette, space};
 use crate::ui::dialog::{DialogShell, cancel_button};
-use crate::ui::icon::{Icon, icon};
+use crate::ui::icon::{self, icon};
 
 use super::{Dialog, LobbyStep, RowState, action_row, back_press, lobby, pin};
 use crate::ui::interactive::Confirm;
@@ -170,8 +170,8 @@ pub(super) fn focus_key_action(action: LobbyAction) -> String {
 
 fn action_icon(action: LobbyAction) -> El {
     let (mark, color) = match action {
-        LobbyAction::Join => (Icon::Play, palette().success_dot),
-        LobbyAction::Stop => (Icon::Stop, palette().error_text),
+        LobbyAction::Join => (&icon::PLAY_CIRCLE, palette().success_dot),
+        LobbyAction::Stop => (&icon::STOP_CIRCLE, palette().error_text),
     };
     icon(mark, 20.0, color)
 }

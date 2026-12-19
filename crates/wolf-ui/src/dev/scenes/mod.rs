@@ -95,7 +95,6 @@ pub const SCENES: &[Scene] = &[
         show(s, DevScreen::FocusGrid);
         s.focus.seed("grid/card-12");
     }),
-    ("icons", |s| show(s, DevScreen::Icons)),
     ("primitives-toasts", super::primitives::showcase_toasts),
     ("primitives-status", super::primitives::showcase_status),
     ("primitives-progress", super::primitives::showcase_progress),
