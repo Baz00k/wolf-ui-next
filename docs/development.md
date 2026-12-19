@@ -7,7 +7,7 @@ mise run check
 
 `mise run dev` starts Wolf in Docker and runs Wolf UI against it with `cargo run`. The development Wolf has access to the host Docker daemon.
 
-Wolf UI is Wayland-only, as it is inside Wolf's compositor: run it from a Wayland session. There is no X11 fallback.
+`mise run dev` opens a window on Wayland or X11. In production Wolf UI always runs inside Wolf's Wayland compositor.
 
 `mise run check` is exactly what CI runs: formatting, clippy with and without the `dev-scenes` feature, tests and rustdoc, all with warnings as errors.
 
@@ -34,8 +34,6 @@ mise run scene -- --snap /tmp/wolf-ui-4k.png --scene profiles --size 1920x1080 -
 - `--scene <name>` picks a scene from `--list-scenes`.
 - `--size <width>x<height>` sets the logical window size; `--scale <factor>` the device pixel scale.
 - `--settle` settles layout before each captured frame.
-
-The binary runs from a private copy under a build lock, so worktrees sharing a target directory never run each other's build. If `~/.local/lavapipe/env.sh` exists it is sourced first, for software Vulkan on machines without a GPU.
 
 ## Fixtures
 
@@ -70,4 +68,10 @@ Run `mise run update-schema` to download the pinned Wolf schema and regenerate t
 
 ## Updating Rune
 
-Rune is pinned by git revision. Change it on both `rune` entries in `crates/wolf-ui/Cargo.toml` (`[dependencies]` and the test-only `[dev-dependencies]`; they must name the same commit, and Rune needs no `[patch.crates-io]` entries), then update `Cargo.lock` and run `mise run check`.
+Rune is pinned by git revision in `crates/wolf-ui/Cargo.toml`. Change the revision, update `Cargo.lock` and run `mise run check`.
+
+Wolf UI builds Rune with `default-features = false` and an explicit feature list, and Rune gates parts of its renderer behind default features. A missing one still compiles and then draws a broken app. Read Rune's `[features]` changes in every bump.
+
+Features that change what Wolf UI draws, so never drop them: `uber-shaders` (without it the GPU renderer skips images, shapes and shadows), `layer-effects` (offscreen layers: `layer_opacity`, backdrop blur), `retained-paint` and `partial-damage` (no full repaint every frame), `cpu-boot` (first frame before the GPU is up, CPU painting on GPU-less hosts), `tt-hinting` and `autohint` (crisp text), and the cover decoders.
+
+Release, `mise run dev`, tests and scenes all build the same Rune features (`dev-scenes` adds only Rune's tooling), so both show what the release build draws. After a bump, compare `mise run scene` snapshots and check their output for `wolf_ui::rune` warnings (Rune's runtime diagnostics, such as a degraded renderer, are logged under that target).

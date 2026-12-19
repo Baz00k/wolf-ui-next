@@ -90,7 +90,8 @@ FROM ${BASE_APP_IMAGE} AS runtime
 # host working), the PulseAudio and ALSA client libraries Rune's audio output dlopens for
 # UI sounds, and the DejaVu Sans Mono font the theme's mono slot names (Bai
 # Jamjuree is embedded in the binary; DejaVu is not). No X11, GTK, D-Bus or
-# accessibility libraries: the Wolf-only build never links or dlopens them. The
+# accessibility libraries: inside Wolf the X11 backend (dlopened, for local
+# development) never loads, and the rest are not built. The
 # base image already ships most of these, but declare them so a newer image does
 # not silently lose them.
 RUN <<_INSTALL_RUNTIME_DEPS

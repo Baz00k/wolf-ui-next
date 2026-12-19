@@ -96,7 +96,7 @@ The container runs as root, so its `$HOME` is lost when the session ends. Wolf U
 
 ## Development
 
-Linux development needs [rustup](https://rustup.rs/), Docker, [mise](https://mise.jdx.dev/), `jq`, a Wayland session, and these Debian/Ubuntu packages:
+Linux development needs [rustup](https://rustup.rs/), Docker, [mise](https://mise.jdx.dev/), `jq`, a Wayland or X11 session, and these Debian/Ubuntu packages:
 
 ```bash
 sudo apt-get install build-essential libudev-dev pkg-config

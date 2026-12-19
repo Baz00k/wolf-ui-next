@@ -6,10 +6,26 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Wolf-only build: Wolf UI always runs inside Wolf's own Wayland compositor (issue #45).
-# No X11, no client-side window frame/title, no D-Bus, no spellcheck, no bundled fallback fonts
-# (we ship Bai Jamjuree), no SVG. Kept: PNG icons, Ogg UI sounds.
-rune = { git = "https://github.com/anomalyco/rune", rev = "ab9fd400ddb4586169650c6d4172acca4262f868", default-features = false, features = ["png", "audio-decode"] }
+# Rune without its desktop defaults (D-Bus, a11y, spellcheck, devtools; issue #45). Every build uses
+# these same features, so dev draws what release draws; see docs/development.md, "Updating Rune".
+rune = { git = "https://github.com/anomalyco/rune", rev = "ab9fd400ddb4586169650c6d4172acca4262f868", default-features = false, features = [
+    "audio-decode",
+    "autohint",
+    "bmp",
+    "cpu-boot",
+    "gif",
+    "icc",
+    "ico",
+    "jpeg",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "tt-hinting",
+    "uber-shaders",
+    "webp",
+    "x11",
+] }
 wolf-api.workspace = true
 wolf-ui-core.workspace = true
 futures-util.workspace = true
@@ -21,15 +37,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 # Content hash for the persistent image cache (`src/image_cache.rs`). Already in Rune's graph.
 blake3 = "1.8"
 
-[dev-dependencies]
-# Tests only: `Runtime::capture_subtree_pixels` rasterizes on Rune's CPU painter. Dev-dependency
-# features stay out of the release build, which opens straight on the GPU.
-rune = { git = "https://github.com/anomalyco/rune", rev = "ab9fd400ddb4586169650c6d4172acca4262f868", default-features = false, features = ["cpu-boot"] }
-
 [features]
 # Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs
 # (`mise run scene`). Off in the release image; tests always compile them. Rune's `tooling`
-# feature parses `--scene`/`--snap` and carries the offscreen renderer.
+# feature parses `--scene`/`--snap`.
 dev-scenes = ["rune/tooling"]
 
 # Not on [workspace.lints] yet: tracked in #46.

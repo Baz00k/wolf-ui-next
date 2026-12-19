@@ -1230,6 +1230,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1408,6 +1409,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "web-sys",
 ]
 
@@ -1420,10 +1422,17 @@ dependencies = [
  "rune-codecs",
  "rune-core",
  "rune-deflate",
+ "rune-jpeg",
  "rune-objc",
  "rune-vector",
+ "rune-webp",
  "rune-win32",
 ]
+
+[[package]]
+name = "rune-jpeg"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=ab9fd400ddb4586169650c6d4172acca4262f868#ab9fd400ddb4586169650c6d4172acca4262f868"
 
 [[package]]
 name = "rune-json"
@@ -1642,6 +1651,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1752,6 +1762,7 @@ dependencies = [
  "rune-objc",
  "rune-wayland",
  "rune-win32",
+ "rune-x11",
  "wasm-bindgen",
 ]
 
@@ -1797,6 +1808,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-webp"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=ab9fd400ddb4586169650c6d4172acca4262f868#ab9fd400ddb4586169650c6d4172acca4262f868"
+
+[[package]]
 name = "rune-win-com"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=ab9fd400ddb4586169650c6d4172acca4262f868#ab9fd400ddb4586169650c6d4172acca4262f868"
@@ -1821,11 +1837,21 @@ dependencies = [
  "rune-alloc",
  "rune-core",
  "rune-objc",
+ "rune-unix",
  "rune-wayland",
  "rune-win32",
+ "rune-x11",
  "rune-xkb",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "rune-x11"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=ab9fd400ddb4586169650c6d4172acca4262f868#ab9fd400ddb4586169650c6d4172acca4262f868"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

@@ -117,4 +117,20 @@ fn init_logging() {
         .with(env_filter)
         .with(fmt::layer().with_target(true))
         .init();
+    rune::on_diagnostic(log_rune_diagnostic);
+}
+
+/// Rune's runtime diagnostics in our log: a degraded renderer (software adapter, a shader path a
+/// missing feature compiled out) is a warning admins can see, not a line on bare stderr. Rune
+/// calls this on the emitting thread and deduplicates repeats, so logging here is cheap.
+fn log_rune_diagnostic(d: &rune::Diagnostic) {
+    let (subsystem, code, message) = (d.subsystem(), d.code(), d.message());
+    match d.severity() {
+        rune::DiagnosticSeverity::Degraded => {
+            tracing::warn!(target: "wolf_ui::rune", %subsystem, %code, "{message}");
+        }
+        _ => {
+            tracing::error!(target: "wolf_ui::rune", %subsystem, %code, severity = %d.severity(), "{message}")
+        }
+    }
 }

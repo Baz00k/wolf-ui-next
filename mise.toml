@@ -13,7 +13,7 @@ run = "cargo run --locked"
 
 [tasks.scene]
 description = "Run a headless dev scene, e.g. mise run scene -- --snap out.png --scene profiles --settle"
-run = "bash dev/scripts/scene.sh"
+run = "cargo run --locked --features dev-scenes --"
 
 [tasks.wolf-up]
 description = "Start the seeded Wolf development API"
