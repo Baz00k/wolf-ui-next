@@ -67,7 +67,7 @@ fn start_services(handle: AppHandle<State>) {
     let api = Api::start(handle.clone());
     handle.update(move |s, tx| {
         tx.instant();
-        // Fullscreen is requested at window creation (`App::full_screen` in main.rs: winit sends
+        // Fullscreen is requested at window creation (`App::full_screen` in main.rs: Rune sends
         // xdg_toplevel.set_fullscreen before the first commit), so asking again here would only
         // make Wolf's compositor do an extra configure and full repaint.
         s.api = Some(api);

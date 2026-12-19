@@ -53,7 +53,7 @@ fn main() {
     window.borderless = true;
     let app = app
         .window_options(window)
-        // On Wayland winit sends xdg_toplevel.set_fullscreen before the first commit, which is
+        // On Wayland Rune sends xdg_toplevel.set_fullscreen before the first commit, which is
         // what Wolf's compositor needs to show the window (it only shows fullscreen toplevels).
         .full_screen(true);
 
