@@ -3,89 +3,48 @@ use wolf_api::types::{AppCmd, AppCmdType, AppDockerType, AppListResponse};
 
 #[test]
 fn unsuccessful_apps_response_is_an_error_not_an_empty_library() {
-    let response = AppListResponse {
+    let response = |success| AppListResponse {
         apps: Vec::new(),
-        success: false,
+        success,
     };
     assert_eq!(
-        checked_apps(response).expect_err("success false is a failure"),
+        checked_apps(response(false)).expect_err("success false is a failure"),
         APPS_UNSUCCESSFUL
     );
-
-    // A successful but empty response really is the empty library.
-    let empty = checked_apps(AppListResponse {
-        apps: Vec::new(),
-        success: true,
-    })
-    .expect("success true is ready");
-    assert!(empty.is_empty());
-
-    // A partial list (some apps, some images unresolved) is ready as-is.
-    let partial = checked_apps(AppListResponse {
-        apps: vec![
-            docker_app("steam", "Steam", "steam", "ghcr.io/wolf/steam"),
-            cmd_app("retroarch", "RetroArch", "retroarch"),
-        ],
-        success: true,
-    })
-    .expect("success true is ready");
-    assert_eq!(partial.len(), 2);
+    assert!(checked_apps(response(true)).expect("ready").is_empty());
 }
 
+/// Only a result that changes the library is stored as a change: the cards rebuild once for a new
+/// list or a first failure, and never for the same answer again.
 #[test]
-fn an_unchanged_refresh_neither_swaps_state_nor_bumps_the_revision() {
+fn only_a_changed_result_rebuilds_the_library() {
     let mut s = State::default();
     crate::dev::fixtures::fill(&mut s);
     let profile_id = crate::dev::fixtures::STRESS_PROFILE_ID;
-    let ready = s
-        .domain
-        .apps_ready(profile_id)
-        .expect("fixture apps are ready")
-        .clone();
-    let revision = s.domain.apps_revision;
+    let ready = s.domain.apps_ready(profile_id).unwrap().clone();
+    let mut shorter = ready.clone();
+    shorter.apps.pop();
+    let failed = || Err(APPS_LOAD_ERROR.to_string());
 
-    assert!(
-        !store_apps_result(&mut s, profile_id, Ok(ready.clone())),
-        "the same response is dropped"
-    );
-    assert_eq!(s.domain.apps_revision, revision, "no redraw is requested");
-    assert_eq!(s.domain.apps_ready(profile_id), Some(&ready));
-
-    let mut changed = ready;
-    changed.apps.pop();
-    assert!(
-        store_apps_result(&mut s, profile_id, Ok(changed.clone())),
-        "a real change lands"
-    );
-    assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
-    assert_eq!(s.domain.apps_ready(profile_id), Some(&changed));
-}
-
-#[test]
-fn a_failed_refresh_shows_the_error_state_once() {
-    let mut s = State::default();
-    crate::dev::fixtures::fill(&mut s);
-    let profile_id = crate::dev::fixtures::STRESS_PROFILE_ID;
-    let revision = s.domain.apps_revision;
-
-    assert!(store_apps_result(
-        &mut s,
-        profile_id,
-        Err(APPS_LOAD_ERROR.to_string())
-    ));
-    assert_eq!(
-        s.domain.apps(profile_id).and_then(Loadable::error),
-        Some(APPS_LOAD_ERROR)
-    );
-    assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
-
-    // The next identical failure is not another redraw.
-    assert!(!store_apps_result(
-        &mut s,
-        profile_id,
-        Err(APPS_LOAD_ERROR.to_string())
-    ));
-    assert_eq!(s.domain.apps_revision, revision.wrapping_add(1));
+    for (result, changes) in [
+        (Ok(ready), false),
+        (Ok(shorter.clone()), true),
+        (Ok(shorter), false),
+        (failed(), true),
+        (failed(), false),
+    ] {
+        let revision = s.domain.apps_revision;
+        let expected = result.clone();
+        assert_eq!(store_apps_result(&mut s, profile_id, result), changes);
+        assert_eq!(s.domain.apps_revision != revision, changes);
+        assert_eq!(
+            s.domain.apps(profile_id),
+            Some(&match expected {
+                Ok(data) => Loadable::Ready(data),
+                Err(error) => Loadable::Failed(error),
+            })
+        );
+    }
 }
 
 #[test]

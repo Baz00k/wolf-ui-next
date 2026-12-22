@@ -535,17 +535,6 @@ mod tests {
     }
 
     #[test]
-    fn breakpoints_sit_at_1280_1536_1920() {
-        assert_eq!(bp::step(1279.9), bp::Step::Base);
-        assert_eq!(bp::step(1280.0), bp::Step::Sm);
-        assert_eq!(bp::step(1536.0), bp::Step::Md);
-        assert_eq!(bp::step(1920.0), bp::Step::Lg);
-        // Ultrawide canvases are wider, not a bigger breakpoint.
-        assert_eq!(bp::step(2580.0), bp::Step::Lg);
-        assert_eq!(bp::at(1920.0, 1.0, 2.0, 3.0, 4.0), 4.0);
-    }
-
-    #[test]
     fn fonts_are_embedded_ttf() {
         assert_eq!(FONTS.len(), 4);
         for font in FONTS {

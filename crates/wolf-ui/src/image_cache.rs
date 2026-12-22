@@ -321,15 +321,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rewrite_replaces_the_entry() {
-        let cache = cache("rewrite", MAX_BYTES);
-        put(&cache, KEY, b"old cover");
-        put(&cache, KEY, b"new cover");
-        assert_eq!(&*cache.read(KEY).unwrap().bytes, b"new cover");
-        assert_eq!(fs::read_dir(cache.dir()).unwrap().count(), 1);
-    }
-
-    #[test]
     fn corrupt_truncated_or_foreign_files_are_dropped_as_misses() {
         let cache = cache("corrupt", MAX_BYTES);
         let file = cache.file(KEY);

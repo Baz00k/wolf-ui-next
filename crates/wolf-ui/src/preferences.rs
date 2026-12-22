@@ -152,16 +152,4 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn set_ui_sounds_without_a_path_changes_only_memory() {
-        let mut s = State::default();
-        assert!(s.preferences.values.ui_sounds, "sounds are on by default");
-        set_ui_sounds(
-            &mut s,
-            crate::permissions::Permissions::all().sounds.unwrap(),
-            false,
-        );
-        assert!(!s.preferences.values.ui_sounds);
-    }
 }

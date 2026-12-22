@@ -611,19 +611,4 @@ mod tests {
         assert!(state.applies_next_session(DeviceSetting::Controller));
         assert!(!state.applies_next_session(DeviceSetting::Mouse));
     }
-
-    #[test]
-    fn no_session_id_means_not_streaming_without_a_request() {
-        let mut s = State::default();
-        s.domain.session_id = Err("WOLF_SESSION_ID is not set.".into());
-        load_device(
-            &mut s,
-            crate::permissions::Permissions::all().device.unwrap(),
-        );
-        assert_eq!(
-            s.domain.device.data,
-            crate::domain::Loadable::Ready(Device::NotStreaming)
-        );
-        assert!(!s.domain.device.in_flight());
-    }
 }

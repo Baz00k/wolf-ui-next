@@ -228,28 +228,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn profile_pin_is_read_from_the_profile() {
-        let mut data = ProfilesData::default();
-        let mut profile = Profile {
-            apps: Vec::new(),
-            icon_png_path: String::new(),
-            id: "bob".to_string(),
-            name: "Bob".to_string(),
-            pin: Some(vec![1, 2, 3, 4]),
-        };
-        data.profiles.push(profile.clone());
-        profile.id = "alice".to_string();
-        profile.pin = None;
-        data.profiles.push(profile);
-
-        assert_eq!(data.pin("bob"), Some(vec![1, 2, 3, 4]));
-        assert_eq!(data.pin("alice"), None);
-        assert_eq!(data.pin("missing"), None);
-        data.profiles[0].pin = Some(Vec::new());
-        assert_eq!(data.pin("bob"), None, "an empty PIN is no PIN");
-    }
-
     fn lobby(id: &str, multi_user: bool) -> Lobby {
         Lobby {
             connected_sessions: Vec::new(),

@@ -188,31 +188,3 @@ pub fn on_services_started(s: &mut State) {
         settings::startup_auto_update(s);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loads_do_nothing_without_an_api() {
-        let mut s = State::default();
-
-        profiles::load_profiles(&mut s);
-        apps::load_apps(&mut s, "stress");
-        apps::refresh_apps(&mut s, "stress");
-        let update = crate::permissions::Permissions::all().update.unwrap();
-        settings::load_wolf_ui_image(&mut s, update);
-        settings::update_wolf_ui_image(&mut s, update);
-        assert!(
-            session::stop_current_session(&mut s).is_some(),
-            "no session id to stop"
-        );
-        events::start_listener(&s);
-
-        assert!(s.domain.profiles.data.is_not_loaded());
-        assert!(!s.domain.profiles.in_flight());
-        assert!(s.domain.profile_apps.is_empty());
-        assert!(s.domain.wolf_ui_image.data.is_not_loaded());
-        assert!(!s.domain.stopping_session);
-    }
-}

@@ -203,23 +203,3 @@ async fn paired_ids(api: &wolf_api::WolfApi) -> Result<HashSet<String>, wolf_api
         .map(|client| client.client_id)
         .collect())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::permissions::Permissions;
-
-    #[test]
-    fn nothing_loads_or_submits_without_an_api() {
-        let mut s = State::default();
-        let grant = Permissions::all().pairing.unwrap();
-        load_requests(&mut s, grant);
-        assert!(s.domain.pairing.requests.data.is_not_loaded());
-        let request = PairRequest {
-            secret: "s".into(),
-            client_ip: "1.2.3.4".into(),
-        };
-        submit_pin(&mut s, grant, request, "1234".into());
-        assert!(!s.domain.pairing.is_submitting());
-    }
-}

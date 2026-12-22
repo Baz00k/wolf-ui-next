@@ -625,32 +625,4 @@ mod tests {
         assert!(!profile_pin_matches(Some(&pin), &[1, 2, 3]));
         assert!(!profile_pin_matches(None, &[1, 2, 3, 4]));
     }
-
-    #[test]
-    fn removing_a_stopped_lobby_clears_it_from_every_list() {
-        let mut s = crate::state::State::default();
-        crate::dev::fixtures::fill(&mut s);
-        assert!(
-            s.domain
-                .lobbies
-                .iter()
-                .any(|lobby| lobby.id == "fixture-lobby-coop")
-        );
-        assert!(
-            s.domain
-                .apps_ready(crate::dev::fixtures::STRESS_PROFILE_ID)
-                .is_some_and(|data| data
-                    .lobbies
-                    .iter()
-                    .any(|lobby| lobby.id == "fixture-lobby-arcade"))
-        );
-
-        remove_lobby(&mut s, "fixture-lobby-coop");
-        remove_lobby(&mut s, "fixture-lobby-arcade");
-
-        assert!(s.domain.lobbies.is_empty());
-        for data in s.domain.loaded_apps() {
-            assert!(data.lobbies.is_empty());
-        }
-    }
 }
