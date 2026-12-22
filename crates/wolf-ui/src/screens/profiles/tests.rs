@@ -63,6 +63,28 @@ fn late_profiles_take_initial_focus_from_the_header_chrome() {
 }
 
 #[test]
+fn profiles_landing_before_the_first_layout_report_take_the_entry_focus() {
+    // Wolf can answer between the first frame (a skeleton) and that frame's layout report.
+    let mut rt = Runtime::new(
+        State::default(),
+        crate::root_view,
+        (1280.0, 720.0),
+        Env::new(true, 1.0),
+    );
+    settle(&mut rt);
+
+    rt.update(|s, tx| {
+        crate::focus::forget_screen(s);
+        crate::focus::screen_entered(s, tx);
+        crate::dev::fixtures::fill_profiles(s);
+        crate::focus::resolve_entry(s, tx, crate::screens::entry_focus);
+    });
+    settle(&mut rt);
+
+    assert_eq!(focused(&rt).as_deref(), Some("profiles/card/alice"));
+}
+
+#[test]
 fn pressing_a_pin_profile_opens_the_pin_dialog() {
     let mut rt = profiles_runtime();
 

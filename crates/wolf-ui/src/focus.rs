@@ -269,14 +269,18 @@ pub fn screen_entered(s: &mut State, tx: &mut Tx) {
 /// entry control (`entry_key`), else its first candidate standing in until [`entry_ready`]. The
 /// screen's first laid-out frame calls this: navigation happens before new elements have rects.
 pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option<String>) {
-    let key = match s.focus.core.owed_entry() {
-        None => return,
-        Some(OwedEntry::Seeded(key)) => Some(key),
-        Some(OwedEntry::Screen) => entry_key(s),
-    };
-    match s.focus.core.place_entry(key) {
-        Some(key) => focus_key(s, tx, key),
-        None => refocus_screen(s, tx),
+    match s.focus.core.owed_entry() {
+        None => {}
+        Some(OwedEntry::Seeded(key)) => {
+            s.focus.core.entry_placed();
+            focus_key(s, tx, key);
+        }
+        Some(OwedEntry::Screen) => match s.focus.core.place_entry(entry_key(s)) {
+            // The data can land between the first frame and its layout report: the control is
+            // known but not drawn yet, so wait for it rather than settle for the first candidate.
+            Some(key) => request_when_shown(s, tx, key),
+            None => refocus_screen(s, tx),
+        },
     }
 }
 
