@@ -167,12 +167,7 @@ fn one_event_listener_serves_every_screen_and_pair_requests_reach_settings() {
     let wolf = MockWolf::start();
     let mut rt = app(&wolf);
 
-    navigate(
-        &mut rt,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string(),
-        },
-    );
+    navigate(&mut rt, alices_apps());
     assert!(pump(&mut rt, apps_ready));
     navigate(&mut rt, Screen::Profiles);
     assert!(pump(&mut rt, |s| s.domain.profiles_ready().is_some()));
@@ -304,12 +299,7 @@ fn two_idle_minutes(rt: &mut Runtime<State>, wolf: &MockWolf) -> Vec<String> {
 
 fn on_alices_apps(wolf: &MockWolf) -> Runtime<State> {
     let mut rt = app(wolf);
-    navigate(
-        &mut rt,
-        Screen::ProfileApps {
-            profile_id: ALICE.to_string(),
-        },
-    );
+    navigate(&mut rt, alices_apps());
     assert!(pump(&mut rt, apps_ready));
     icons_land(&mut rt, wolf);
     rt
@@ -363,6 +353,30 @@ fn an_apps_screen_nobody_sees_makes_no_requests() {
         wolf.log()
     );
     assert_eq!(wolf.event_streams(), 1);
+}
+
+/// Every view build asks for the icons it draws; one that is still on its way is not fetched
+/// again.
+#[test]
+fn an_icon_on_its_way_is_fetched_once() {
+    let wolf = MockWolf::start();
+    wolf.hold();
+    let mut rt = boot(&wolf);
+    settle(&mut rt);
+    rt.update(|s, _| crate::dev::fixtures::fill_profiles(s));
+    settle(&mut rt);
+    for key in [rune::Key::Right, rune::Key::Left, rune::Key::Right] {
+        let before = views();
+        press(&mut rt, key);
+        assert!(views() > before, "moving focus builds the view");
+    }
+    let icons = icon_paths(&rt.state).len();
+    let asked = || wolf.count("GET /api/v1/utils/get-icon");
+    assert!(wolf.wait(|| asked() >= icons), "{:?}", wolf.log());
+    // Room for a second request for the same icon to reach the stand-in Wolf.
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(asked(), icons, "{:?}", wolf.log());
+    wolf.release();
 }
 
 /// Back and re-entry draw the cached list at once, focused on the card the player left, and the
@@ -579,10 +593,7 @@ fn a_reconnected_event_stream_resyncs_pair_requests_on_settings() {
 }
 
 fn press(rt: &mut Runtime<State>, key: rune::Key) {
-    rt.key(rune::KeyEvent {
-        key,
-        mods: rune::Mods::default(),
-    });
+    crate::test_support::press(rt, key);
     settle(rt);
 }
 
@@ -610,10 +621,7 @@ fn a_loading_grid_focuses_nothing_until_its_first_card_lands() {
         assert_eq!(focused(&rt).as_deref(), Some(alice.as_str()), "{frames}");
 
         wolf.hold();
-        rt.key(rune::KeyEvent {
-            key: rune::Key::Enter,
-            mods: rune::Mods::default(),
-        });
+        crate::test_support::press(&mut rt, rune::Key::Enter);
         for _ in 0..frames {
             rt.frame(1.0 / 60.0);
         }
@@ -628,6 +636,10 @@ fn a_loading_grid_focuses_nothing_until_its_first_card_lands() {
         let first = crate::screens::entry_focus(&rt.state);
         assert!(first.is_some());
         assert_eq!(focused(&rt), first, "{frames}");
+        let hint = first
+            .as_deref()
+            .and_then(|key| rt.state.focus.confirm_of(key));
+        assert_eq!(hint, Some("Actions"), "the footer names the landed card");
 
         // Back and straight in again, before a frame shows either screen: the loaded library
         // draws its first card focused.

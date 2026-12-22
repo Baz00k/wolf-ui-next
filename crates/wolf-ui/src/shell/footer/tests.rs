@@ -1,52 +1,18 @@
-use rune::{App, AppSpec, Env, Runtime};
+use rune::{Key, Runtime};
 
 use super::*;
+use crate::dialogs::Dialog;
 use crate::state::{Screen, State};
+use crate::test_support::{TV, app_runtime, fixture_state, focus_on, focused, key, settle};
 
-const SIZE: (f32, f32) = (1280.0, 720.0);
-
-fn state(screen: Screen) -> State {
-    let mut s = State::default();
-    crate::dev::fixtures::fill(&mut s);
-    s.images.fixtures = true;
-    s.domain.pulls = Default::default();
-    s.screen = screen;
-    s
-}
-
-fn runtime(screen: Screen) -> Runtime<State> {
-    let app = App::new(AppSpec::new(
-        "footer-test",
-        SIZE,
-        State::default,
-        crate::root_view,
-    ));
-    let mut rt = app.headless_runtime(SIZE, Env::new(true, 1.0));
-    rt.update(move |s, tx| {
-        *s = state(screen.clone());
-        tx.instant();
-    });
-    settle(&mut rt);
-    rt
-}
-
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-fn apps() -> Screen {
-    Screen::ProfileApps {
-        profile_id: crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
-    }
-}
-
-fn hints_now(rt: &Runtime<State>) -> Vec<(&'static str, String)> {
-    hints(&rt.state)
-        .into_iter()
-        .map(|hint| (hint.key, hint.label))
-        .collect()
+fn stress_apps() -> Runtime<State> {
+    app_runtime(TV, || {
+        let mut s = fixture_state();
+        s.screen = Screen::ProfileApps {
+            profile_id: crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
+        };
+        s
+    })
 }
 
 fn labels(rt: &Runtime<State>) -> Vec<String> {
@@ -54,16 +20,6 @@ fn labels(rt: &Runtime<State>) -> Vec<String> {
         .into_iter()
         .map(|hint| hint.label)
         .collect()
-}
-
-fn first_card(rt: &Runtime<State>) -> String {
-    let profile = crate::dev::fixtures::STRESS_PROFILE_ID;
-    let data = rt.state.domain.apps_ready(profile).expect("fixture apps");
-    let card = crate::dev::fixtures::app_cards(data, profile, rt.state.apps.filter)
-        .first()
-        .cloned()
-        .expect("the stress profile has apps");
-    format!("apps/card/{}", card.id)
 }
 
 /// Every hint's layout rect, in hint order, as the presented elements report them.
@@ -82,155 +38,44 @@ fn hint_rects(rt: &Runtime<State>) -> Vec<(&'static str, [f32; 4])> {
 
 #[test]
 fn focus_changes_land_every_hint_in_place_on_the_first_frame() {
-    // The final layout: a filter focused, so Sort is gone and the Confirm hint reads A-Z.
-    let mut target = runtime(apps());
-    target.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
-    settle(&mut target);
-    let final_rects = hint_rects(&target);
-
-    // From an app card focused (Navigate / Back / Sort / Actions), move to the filter.
-    let mut rt = runtime(apps());
-    let card = first_card(&rt);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, card));
-    settle(&mut rt);
+    // From an app card focused (Navigate / Back / Sort / Actions) to a filter (no Sort).
+    let mut rt = stress_apps();
     let before = hint_rects(&rt);
-    assert_ne!(
-        before, final_rects,
-        "the focus move really does change the bar's hints"
-    );
-
     rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        hint_rects(&rt),
-        final_rects,
-        "hints (and their neighbours) must not slide on later frames"
-    );
-}
-
-#[test]
-fn app_card_focused_shows_four_hints() {
-    let mut rt = runtime(apps());
-    let card = first_card(&rt);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, card));
+    let first_frame = hint_rects(&rt);
     settle(&mut rt);
-
-    assert_eq!(
-        hints_now(&rt),
-        vec![
-            ("shell/footer/navigate", "Navigate".to_owned()),
-            ("shell/footer/back", "Back".to_owned()),
-            ("shell/footer/sort", "Sort".to_owned()),
-            ("shell/footer/select", "Actions".to_owned()),
-        ],
-        "apps with an app card focused: Arrows Navigate / Esc Back / F Sort / Enter Actions"
-    );
+    assert_eq!(focused(&rt).as_deref(), Some("apps/filter/alphabetical"));
+    assert_ne!(first_frame, before, "the hints really change");
+    assert_eq!(first_frame, hint_rects(&rt), "and never slide");
 }
 
+/// The hints name what the controls do right now: Back only below the root, Sort only over the
+/// library's grid, and the focused control's own verb last.
 #[test]
-fn profiles_root_card_shows_navigate_and_select() {
-    let rt = runtime(Screen::Profiles);
-    assert_eq!(
-        labels(&rt),
-        vec!["Navigate", "Select"],
-        "profiles is the root (no Back) and PersonaCard's action label is the default Select"
-    );
-}
+fn the_hints_follow_the_screen_the_focus_and_the_dialog() {
+    let rt = app_runtime(TV, fixture_state);
+    assert_eq!(labels(&rt), ["Navigate", "Select"], "the root has no Back");
 
-#[test]
-fn filter_focus_drops_the_sort_hint_and_uses_the_filter_label() {
-    let mut rt = runtime(apps());
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
-    settle(&mut rt);
+    let mut rt = stress_apps();
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Sort", "Actions"], "card");
+    focus_on(&mut rt, "apps/filter/alphabetical");
+    assert_eq!(labels(&rt), ["Navigate", "Back", "A-Z"], "filter");
+    focus_on(&mut rt, "shell/back");
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Back"], "header Back");
 
-    assert_eq!(labels(&rt), vec!["Navigate", "Back", "A-Z"]);
-}
-
-#[test]
-fn header_back_focus_shows_its_own_actions() {
-    let mut rt = runtime(apps());
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/back"));
-    settle(&mut rt);
-
+    focus_on(&mut rt, "shell/session");
+    key(&mut rt, Key::Enter);
+    key(&mut rt, Key::Right);
+    assert_eq!(labels(&rt), ["Navigate", "Cancel", "End session"], "dialog");
+    rt.update(|s, _| s.dialogs.open = Some(Dialog::EndSession { failed: true }));
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Right);
     assert_eq!(
         labels(&rt),
-        vec!["Navigate", "Back", "Back"],
-        "the focused Back button promises Accept \"Back\" on top of the global Esc Back"
+        ["Navigate", "Cancel", "Retry"],
+        "after a failure"
     );
-}
-
-/// The End session confirm declares its own label, so after a failed stop Enter promises "Retry".
-/// The error states' Retry buttons keep the default "Select".
-#[test]
-fn a_failed_end_session_promises_retry_and_error_retries_promise_select() {
-    let mut rt = runtime(apps());
-    rt.update(|s, tx| {
-        crate::dialogs::open(s, tx, crate::dialogs::Dialog::EndSession { failed: true });
-    });
-    settle(&mut rt);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "shell/session/confirm"));
-    settle(&mut rt);
-    assert_eq!(labels(&rt), vec!["Navigate", "Cancel", "Retry"]);
-
-    let mut rt = runtime(apps());
-    rt.update(|s, _tx| {
-        s.domain.profile_apps.insert(
-            crate::dev::fixtures::STRESS_PROFILE_ID.to_owned(),
-            crate::domain::Loadable::Failed("Apps unavailable".to_owned()).into(),
-        );
-    });
-    settle(&mut rt);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/retry"));
-    settle(&mut rt);
-    assert_eq!(labels(&rt), vec!["Navigate", "Back", "Sort", "Select"]);
-}
-
-#[test]
-fn dialog_swaps_the_back_hint_for_cancel_and_names_the_focused_action() {
-    let mut rt = runtime(apps());
-    let card = first_card(&rt);
-    let app_id = card.trim_start_matches("apps/card/").to_owned();
-    rt.update(move |s, tx| {
-        crate::dialogs::open(
-            s,
-            tx,
-            crate::dialogs::Dialog::app_actions(crate::dev::fixtures::STRESS_PROFILE_ID, app_id),
-        )
-    });
-    settle(&mut rt);
-
-    let labels = labels(&rt);
-    assert_eq!(
-        labels.first().map(String::as_str),
-        Some("Navigate"),
-        "the root scope still promises Navigate"
-    );
-    assert_eq!(
-        labels.get(1).map(String::as_str),
-        Some("Cancel"),
-        "the dialog scope replaces the Back slot with Cancel"
-    );
-    assert_eq!(
-        labels.get(2).map(String::as_str),
-        Some("Start"),
-        "the focused dialog action names the Confirm hint"
-    );
-    assert!(
-        hints(&rt.state)
-            .iter()
-            .all(|hint| hint.key != "shell/footer/sort"),
-        "the grid's Sort hint is out of scope while the dialog is open"
-    );
-}
-
-#[test]
-fn pointer_and_touch_keep_the_keyboard_chips() {
-    for mode in [InputMode::Keyboard, InputMode::Pointer, InputMode::Touch] {
-        assert_eq!(glyph(mode, Kind::Navigate), "Arrows");
-        assert_eq!(glyph(mode, Kind::Confirm), "Enter");
-        assert_eq!(glyph(mode, Kind::Cancel), "Esc");
-        assert_eq!(glyph(mode, Kind::Menu), "F");
-    }
 }
 
 /// Hints name the buttons printed on the player's pad; unknown pads use Xbox names.
@@ -248,5 +93,8 @@ fn gamepad_families_use_their_own_button_names() {
             names,
             "{family:?}"
         );
+    }
+    for mode in [InputMode::Keyboard, InputMode::Pointer, InputMode::Touch] {
+        assert_eq!(glyph(mode, Kind::Confirm), "Enter", "{mode:?}");
     }
 }

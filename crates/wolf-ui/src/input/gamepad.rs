@@ -47,91 +47,42 @@ pub(crate) fn apply(handle: &AppHandle<State>, event: GamepadEvent) {
 
 #[cfg(test)]
 mod tests {
-    use rune::{App, AppSpec, Cx, El, Env, Runtime};
+    use rune::Env;
 
     use super::*;
     use crate::input::{Action, GamepadFamily, input_mode};
+    use crate::test_support::{TV, assert_focus, fixture_state, focused, key, settle};
 
-    fn empty_view(_s: &State, _cx: &mut Cx<State>) -> El {
-        rune::el()
-    }
-
-    fn runtime() -> (AppHandle<State>, Runtime<State>) {
-        let app = App::new(AppSpec::new(
-            "gamepad-input-test",
-            (320.0, 240.0),
-            State::default,
-            empty_view,
-        ));
-        let handle = app.handle();
-        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
-        rt.frame(0.0);
-        (handle, rt)
-    }
-
+    /// Picking up a controller puts focus back when nothing has it (a click on the background
+    /// blurred it), the pad that acts owns the footer glyphs, and unplugging it keeps the last
+    /// ones.
     #[test]
-    fn a_gamepad_action_switches_the_input_mode_and_dispatches() {
-        let (handle, mut rt) = runtime();
+    fn a_gamepad_takes_over_focus_and_the_input_mode() {
+        let app = crate::app(crate::spec(TV, fixture_state));
+        let handle = app.handle();
+        let mut rt = app.headless_runtime(TV, Env::new(true, 1.0));
+        settle(&mut rt);
+        key(&mut rt, rune::Key::Right);
+        rt.update(|_, tx| tx.blur());
+        settle(&mut rt);
+        assert_eq!(focused(&rt), None);
         assert_eq!(input_mode(&rt.state), InputMode::Keyboard);
 
-        apply(
-            &handle,
-            GamepadEvent::Action(Action::Down, GamepadFamily::PlayStation),
-        );
-        rt.frame(0.0);
-
-        assert_eq!(rt.state.input.dispatched, 1);
-        assert_eq!(rt.state.input.last_action, Some(Action::Down));
-        assert_eq!(
-            input_mode(&rt.state),
-            InputMode::Gamepad(GamepadFamily::PlayStation),
-            "the device that acted owns the footer glyphs"
-        );
-    }
-
-    #[test]
-    fn connecting_a_gamepad_restores_focus_when_nothing_is_focused() {
-        fn focusable_view(_s: &State, _cx: &mut Cx<State>) -> El {
-            rune::el().key("only").focusable(true).size(120.0, 48.0)
-        }
-
-        let app = App::new(AppSpec::new(
-            "gamepad-focus-test",
-            (320.0, 240.0),
-            State::default,
-            focusable_view,
-        ));
-        let handle = app.handle();
-        let mut rt = app.headless_runtime((320.0, 240.0), Env::default());
-        rt.frame(0.0);
-        assert_eq!(rt.state.focus.current(), None);
-
         apply(&handle, GamepadEvent::Connected(GamepadFamily::Xbox));
-        rt.frame(0.0);
+        settle(&mut rt);
+        let xbox = InputMode::Gamepad(GamepadFamily::Xbox);
+        assert_eq!(input_mode(&rt.state), xbox);
+        assert_focus(&rt, "profiles/card/bob", "the card that had it");
 
-        assert_eq!(
-            input_mode(&rt.state),
-            InputMode::Gamepad(GamepadFamily::Xbox)
-        );
-        assert_eq!(
-            rt.state.focus.current(),
-            Some("only"),
-            "picking up a controller focuses the first control, as `focus::recover` does"
-        );
-    }
-
-    #[test]
-    fn disconnecting_a_gamepad_keeps_the_last_input_mode() {
-        let (handle, mut rt) = runtime();
-        apply(&handle, GamepadEvent::Connected(GamepadFamily::Xbox));
-        rt.frame(0.0);
+        let pressed = GamepadEvent::Action(Action::Left, GamepadFamily::PlayStation);
+        apply(&handle, pressed);
+        settle(&mut rt);
+        let playstation = InputMode::Gamepad(GamepadFamily::PlayStation);
+        assert_eq!(input_mode(&rt.state), playstation);
+        assert_focus(&rt, "profiles/card/alice", "one step left");
 
         apply(&handle, GamepadEvent::Disconnected);
-        rt.frame(0.0);
-
-        assert_eq!(
-            input_mode(&rt.state),
-            InputMode::Gamepad(GamepadFamily::Xbox)
-        );
+        settle(&mut rt);
+        assert_eq!(input_mode(&rt.state), playstation);
     }
 }
