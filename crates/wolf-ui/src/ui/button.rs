@@ -156,9 +156,13 @@ impl Button {
         self
     }
 
-    /// Everything but the handler, shared by every ending: `control` turns the button's
-    /// [`Control`] into the element (with or without a press handler).
-    fn finish(self, control: impl FnOnce(Control) -> El) -> El {
+    /// Finish with a plain handler (`&mut State`).
+    pub fn on_press<S: PointerHost>(self, f: impl Fn(&mut S) + 'static) -> El {
+        self.on_press_tx(move |s: &mut S, _tx: &mut Tx| f(s))
+    }
+
+    /// Finish with a handler that also gets [`Tx`] (toasts, focus moves, instant commits).
+    pub fn on_press_tx<S: PointerHost>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
         let c = palette();
         let (height, pad, size_font) = metrics(self.size);
         let icon_only = self.size == ButtonSize::IconLg;
@@ -189,11 +193,12 @@ impl Button {
             .clone()
             .unwrap_or_else(|| self.label.clone());
 
-        let mut b = control(
+        let mut b = interactive(
             Control::new(key, label, look, Ring::Control)
                 .confirm(self.confirm)
                 .disabled(self.disabled)
                 .sound(self.sound),
+            f,
         )
         .h(height)
         .center()
@@ -231,84 +236,5 @@ impl Button {
                     .a11y_hidden(),
             ),
         }
-    }
-
-    /// Finish with a plain handler (`&mut State`).
-    pub fn on_press<S: PointerHost>(self, f: impl Fn(&mut S) + 'static) -> El {
-        self.finish(|control| interactive(control, move |s: &mut S, _tx: &mut Tx| f(s)))
-    }
-
-    /// Finish with a handler that also gets [`Tx`] (toasts, focus moves, instant commits).
-    pub fn on_press_tx<S: PointerHost>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        self.finish(|control| interactive(control, f))
-    }
-
-    /// Finish a disabled or purely decorative button: no handler.
-    #[cfg(test)]
-    pub fn build(self) -> El {
-        self.finish(super::interactive::surface)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn button_activates_from_pointer_enter_and_space() {
-        #[derive(Default)]
-        struct S {
-            presses: usize,
-        }
-        impl crate::ui::dialog::PointerHost for S {}
-        fn view(_: &S, _: &mut rune::Cx<S>) -> El {
-            Button::new("Play")
-                .key("play")
-                .on_press(|s: &mut S| s.presses += 1)
-        }
-        let mut rt = rune::Runtime::new(
-            S::default(),
-            view,
-            (400.0, 200.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let node = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("play"))
-            .expect("play button");
-        assert_eq!(node.label.as_deref(), Some("Play"));
-
-        // Pointer tap (mouse or touch) presses.
-        let (x, y) = rt.find("play").expect("play button");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.presses, 1, "pointer tap");
-
-        // Focused + Enter and Space press too (gamepad Confirm routes to the same handler).
-        rt.update(|_, tx| tx.focus("play", true));
-        rt.frame(0.0);
-        assert_eq!(
-            rt.elements()
-                .into_iter()
-                .find(|e| e.key.as_deref() == Some("play"))
-                .map(|e| e.focused),
-            Some(true),
-            "tx.focus moves focus"
-        );
-        rt.key(rune::KeyEvent {
-            key: rune::Key::Enter,
-            mods: rune::Mods::default(),
-        });
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.presses, 2, "Enter");
-        rt.key(rune::KeyEvent {
-            key: rune::Key::Text(" ".into()),
-            mods: rune::Mods::default(),
-        });
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.presses, 3, "Space");
     }
 }

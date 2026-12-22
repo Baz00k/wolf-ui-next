@@ -24,7 +24,7 @@ use crate::ui::badge::{Mark, badge};
 use crate::ui::card_grid::CardGrid;
 use crate::ui::icon::{self, icon};
 use crate::ui::interactive::Confirm;
-use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant, ProgressTone};
+use crate::ui::{self, BadgeVariant, Button, ButtonSize, ButtonVariant};
 
 /// Caps a row so the grid stays centered on ultra-wide screens.
 const APP_GRID_COLUMNS: usize = 6;
@@ -701,7 +701,7 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
     if let Some((_, value)) = pull {
         // The pull bar is 8 pt tall and sits on the dark veil over the cover.
         poster = poster.child(
-            ui::progress(value, ProgressTone::Warning)
+            ui::progress(value)
                 .key("apps/progress")
                 .absolute(inset, height - POSTER_BORDER - layout.inset - 8.0)
                 .w(width - POSTER_BORDER * 2.0 - layout.inset * 2.0)

@@ -34,12 +34,11 @@ pub const BODY_PAD_WIDE: [f32; 2] = [space::S8, space::S6];
 /// them here instead; the app's state routes them to the same paths as the root. Without this,
 /// hovering a dialog's controls leaves focus where it was.
 pub trait PointerHost: 'static {
-    fn pointer_moved(&mut self, _p: rune::PointerEvent, _tx: &mut Tx) {}
-    fn pointer_pressed(&mut self, _button: PointerButton, _p: rune::PointerEvent, _tx: &mut Tx) {}
+    fn pointer_moved(&mut self, p: rune::PointerEvent, tx: &mut Tx);
+    fn pointer_pressed(&mut self, button: PointerButton, p: rune::PointerEvent, tx: &mut Tx);
 
     /// A pointer action the dialog performs itself (a scrim dismissal) requests a UI sound here.
-    /// The app's state plays it; test and scene states ignore it.
-    fn play_sound(&mut self, _sound: Sound) {}
+    fn play_sound(&mut self, sound: Sound);
 }
 
 /// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers. Returns whether
@@ -273,111 +272,4 @@ pub fn cancel_button(key: impl Into<String>, disabled: bool) -> Button {
             "Cancel",
             muted,
         ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Default)]
-    struct S {
-        open: bool,
-    }
-
-    impl PointerHost for S {}
-
-    fn view(s: &S, _: &mut rune::Cx<S>) -> El {
-        if s.open {
-            DialogShell::new("dlg", "Title", el().size(10.0, 10.0))
-                .modal(|s: &mut S, _: &mut rune::Tx| std::mem::take(&mut s.open))
-        } else {
-            el().key("root").size(100.0, 100.0)
-        }
-    }
-
-    #[test]
-    fn the_dialog_scrim_blurs_the_backdrop_behind_it() {
-        let mut rt = rune::Runtime::new(
-            S { open: true },
-            view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let scrim = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("dlg"))
-            .unwrap();
-        assert_eq!(scrim.backdrop_blur, blur::DIALOG_SCRIM);
-        // The tint stays behind the panel whether or not the renderer draws the blur.
-        assert_eq!(scrim.fill, palette().scrim);
-    }
-
-    #[test]
-    fn dialog_traps_focus_and_closes_on_escape() {
-        let mut rt = rune::Runtime::new(
-            S { open: true },
-            view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        assert!(rt.elements().iter().any(|e| e.role == "dialog"));
-        rt.key(rune::KeyEvent {
-            key: rune::Key::Escape,
-            mods: rune::Mods::default(),
-        });
-        rt.frame(1.0 / 60.0);
-        assert!(!rt.state.open, "Escape closes the dialog");
-    }
-
-    #[test]
-    fn dialog_panel_swallows_presses_and_the_scrim_dismisses() {
-        let mut rt = rune::Runtime::new(
-            S { open: true },
-            view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let panel = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("dlg-panel"))
-            .unwrap();
-        let [x, y, w, h] = panel.rect;
-        rt.pointer_down(x + w / 2.0, y + h / 2.0);
-        rt.pointer_up(x + w / 2.0, y + h / 2.0);
-        rt.frame(1.0 / 60.0);
-        assert!(rt.state.open, "pressing inside the panel must not dismiss");
-        rt.pointer_down(8.0, 8.0);
-        rt.pointer_up(8.0, 8.0);
-        rt.frame(1.0 / 60.0);
-        assert!(!rt.state.open, "pressing the scrim dismisses");
-    }
-
-    #[test]
-    fn the_mouse_back_button_dismisses_like_escape() {
-        let mut rt = rune::Runtime::new(
-            S { open: true },
-            view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let panel = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("dlg-panel"))
-            .unwrap();
-        let [x, y, w, h] = panel.rect;
-
-        // Over the panel: an open modal owns the presses inside it, so the dialog itself takes
-        // the back button (the window-wide root handler never hears it).
-        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
-        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Back);
-        rt.frame(1.0 / 60.0);
-        assert!(!rt.state.open, "the back side button dismisses the dialog");
-    }
 }

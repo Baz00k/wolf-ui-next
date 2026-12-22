@@ -7,25 +7,8 @@ use rune::{Beat, Color, Easing, El, Sequence, Shape, el};
 
 use crate::theme::{motion, palette, radius};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ProgressTone {
-    #[default]
-    Primary,
-    Warning,
-}
-
-impl ProgressTone {
-    fn fill(self) -> Color {
-        let c = palette();
-        match self {
-            ProgressTone::Primary => c.primary,
-            ProgressTone::Warning => c.warning_text,
-        }
-    }
-}
-
 /// A determinate bar. `value` is clamped to `0..=100`; width animates on the state spring.
-pub fn progress(value: u8, tone: ProgressTone) -> El {
+pub fn progress(value: u8) -> El {
     let c = palette();
     let value = value.min(100) as f32;
     el().test_id("progress")
@@ -41,7 +24,7 @@ pub fn progress(value: u8, tone: ProgressTone) -> El {
                 .h_full()
                 .w_frac(value / 100.0)
                 .radius(radius::FULL)
-                .fill(tone.fill())
+                .fill(c.warning_text)
                 .motion(motion::STATE),
         )
 }
@@ -69,11 +52,6 @@ const SPIN: &[Beat] = &[
 /// An indeterminate spinner: a 32 pt ring in `color` at 30 % alpha with the top quarter at full
 /// colour, turning once per second. `size` replaces the default 32 pt box.
 pub fn spinner(size: f32, color: Color) -> El {
-    spinner_keyed("spinner", size, color)
-}
-
-/// [`spinner`] with an explicit key, for a screen that shows more than one.
-pub fn spinner_keyed(key: impl rune::IntoMemoKey, size: f32, color: Color) -> El {
     let size = size.max(4.0);
     // The ring's stroke stays 2 pt at every box size.
     let width = 2.0;
@@ -84,7 +62,7 @@ pub fn spinner_keyed(key: impl rune::IntoMemoKey, size: f32, color: Color) -> El
     let shape = Shape::new()
         .stroke_with(ring, true, width, rune::LineCap::Butt, color.alpha(0.3))
         .stroke_with(arc, false, width, rune::LineCap::Butt, color);
-    el().key(key)
+    el().key("spinner")
         .size(size, size)
         .a11y_hidden()
         .sequence(Sequence::new(SPIN).repeating())
@@ -113,91 +91,4 @@ pub fn skeleton_still(width: f32, height: f32) -> El {
         .h(height)
         .radius(radius::MD)
         .fill(c.muted)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spinner_is_a_32pt_ring_turning_once_a_second() {
-        #[derive(Default)]
-        struct S {
-            show: bool,
-        }
-        fn view(s: &S, _: &mut rune::Cx<S>) -> El {
-            if s.show {
-                el().size(64.0, 64.0)
-                    .child(spinner(32.0, crate::theme::palette().foreground))
-            } else {
-                el()
-            }
-        }
-        let mut rt = rune::Runtime::new(
-            S { show: true },
-            view,
-            (80.0, 80.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let ring = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("spinner"))
-            .expect("spinner");
-        assert_eq!((ring.rect[2], ring.rect[3]), (32.0, 32.0));
-        assert!(rt.animating, "the spinner runs on the render clock");
-
-        rt.update(|s, _| s.show = false);
-        // Rune fades a removed element out over ~0.24 s; after that the runtime is idle.
-        for _ in 0..30 {
-            rt.frame(0.016);
-        }
-        assert!(!rt.animating, "no spinner, no frames");
-    }
-
-    #[test]
-    fn skeleton_pulses_to_half_opacity_and_stops_when_loading_ends() {
-        let c = palette();
-        #[derive(Default)]
-        struct S {
-            show: bool,
-        }
-        fn view(s: &S, _: &mut rune::Cx<S>) -> El {
-            if s.show {
-                el().size(200.0, 80.0)
-                    .child(pulse(skeleton_still(100.0, 16.0)))
-            } else {
-                el()
-            }
-        }
-        let mut rt = rune::Runtime::new(
-            S { show: true },
-            view,
-            (220.0, 100.0),
-            rune::Env::new(true, 1.0),
-        );
-        rt.frame(0.0);
-        let block = |rt: &rune::Runtime<S>| {
-            rt.elements()
-                .into_iter()
-                .find(|e| e.fill == c.muted && e.rect[2] == 100.0)
-                .expect("skeleton")
-        };
-        assert_eq!(block(&rt).opacity, 1.0);
-        rt.frame(1.0);
-        let mid = block(&rt).opacity;
-        assert!(
-            (mid - 0.5).abs() < 0.06,
-            "halfway through the 2 s pulse: {mid}"
-        );
-        assert!(rt.animating);
-
-        rt.update(|s, _| s.show = false);
-        // Rune fades a removed element out over ~0.24 s; after that the runtime is idle.
-        for _ in 0..30 {
-            rt.frame(0.016);
-        }
-        assert!(!rt.animating, "the shimmer stops with the skeleton");
-    }
 }

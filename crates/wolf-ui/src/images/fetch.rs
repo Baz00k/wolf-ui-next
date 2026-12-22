@@ -57,7 +57,6 @@ impl ImagesState {
                     }
                     _ => (px, None),
                 };
-                self.refreshed.set(self.refreshed.get() + 1);
                 let image = self.load(bytes.clone(), px);
                 self.set_entry(
                     key.clone(),
@@ -88,7 +87,6 @@ impl ImagesState {
     ) -> Option<Hash> {
         let cached = cached?;
         self.inflight.borrow_mut().remove(key);
-        self.disk_hits.set(self.disk_hits.get() + 1);
         let image = self.load(cached.bytes.clone(), px);
         self.set_entry(
             key.clone(),
@@ -106,7 +104,6 @@ impl ImagesState {
         if cached.is_none() {
             self.inflight.borrow_mut().insert(key.clone());
         }
-        self.fetches.set(self.fetches.get() + 1);
         spawn_fetch(api, self.disk(), key, px, cached);
     }
 }
@@ -232,21 +229,4 @@ fn http_status(error: &wolf_api::ApiError) -> Option<u16> {
 /// gone. For a URL Wolf also answers 404 when its download fails (offline), so it never is.
 pub(super) fn is_gone(path: &str, status: Option<u16>) -> bool {
     status == Some(404) && !path.starts_with("http")
-}
-
-/// Test seam for the API's apply step: the bytes are in, off-thread decode starts, and the
-/// decode-completion waker commits the view later (see `wake_on_load`).
-#[cfg(test)]
-pub fn finish_fetch_for_test(
-    s: &crate::state::State,
-    path: &str,
-    px: f32,
-    result: Result<Vec<u8>, wolf_api::ApiError>,
-) {
-    s.images.finish_fetch(
-        &Arc::from(path),
-        px,
-        Fetched::from_result(path, result),
-        None,
-    );
 }

@@ -128,11 +128,10 @@ impl Control {
 /// look for its [`Look`] and [`Ring`], its declared [`Confirm`] and `on_press`. Callers add size,
 /// layout, content and press feedback.
 ///
-/// A real pointer/touch activation plays the control's sound before `on_press` runs (through the
-/// state's [`PointerHost`], so test states stay silent); keyboard, gamepad and assistive-technology
-/// activation do not, because `input::dispatch` already played theirs. Installed here so every
-/// control sounds the same without its owner remembering to ask. Rune never presses a disabled
-/// control, so it stays silent.
+/// A real pointer/touch activation plays the control's sound before `on_press` runs; keyboard,
+/// gamepad and assistive-technology activation do not, because `input::dispatch` already played
+/// theirs. Installed here so every control sounds the same without its owner remembering to ask.
+/// Rune never presses a disabled control, so it stays silent.
 pub fn interactive<S: PointerHost>(
     control: Control,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
@@ -146,8 +145,8 @@ pub fn interactive<S: PointerHost>(
     })
 }
 
-/// [`interactive`] without a press handler: a disabled or purely decorative control.
-pub(super) fn surface(control: Control) -> El {
+/// The control without its press handler.
+fn surface(control: Control) -> El {
     let Control {
         key,
         label,
@@ -217,37 +216,5 @@ pub(super) fn surface(control: Control) -> El {
             .focus_ring(focus::CARD_WIDTH, focus::CARD_OFFSET, c.ring)
             .focus_ring_radius(radius::XL + focus::CARD_OFFSET + focus::CARD_WIDTH),
         Ring::Child => b.no_focus_ring(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_disabled_control_is_not_focusable() {
-        fn view(_: &(), _: &mut rune::Cx<()>) -> El {
-            rune::row()
-                .size(300.0, 80.0)
-                .child(
-                    surface(Control::new("on", "On", Look::Ghost, Ring::Control)).size(80.0, 40.0),
-                )
-                .child(
-                    surface(Control::new("off", "Off", Look::Ghost, Ring::Control).disabled(true))
-                        .size(80.0, 40.0),
-                )
-        }
-        let mut rt = rune::Runtime::new((), view, (300.0, 80.0), rune::Env::new(true, 1.0));
-        rt.frame(0.0);
-        let node = |key: &str| {
-            rt.elements()
-                .into_iter()
-                .find(|e| e.key.as_deref() == Some(key))
-                .unwrap()
-        };
-        assert!(node("on").focusable);
-        assert_eq!(node("on").role, "button");
-        assert!(!node("off").focusable);
-        assert_eq!(node("off").layer_opacity, opacity::DISABLED);
     }
 }

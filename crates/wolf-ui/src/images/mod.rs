@@ -8,7 +8,9 @@
 //! `dev/wolf/icons` fixtures instead. A missing or broken icon draws a monogram. Nothing polls
 //! while idle.
 
-use std::cell::{Cell, OnceCell, RefCell};
+#[cfg(test)]
+use std::cell::Cell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -18,9 +20,6 @@ use crate::image_cache::DiskCache;
 use crate::state::State;
 
 mod fetch;
-
-#[cfg(test)]
-pub use fetch::finish_fetch_for_test;
 
 /// Profile avatar diameter in points (a circle).
 pub const AVATAR: f32 = 176.0;
@@ -99,20 +98,9 @@ pub struct ImagesState {
     /// Times the grayscale pixel loop actually ran. Proof for the "once per source" test.
     #[cfg(test)]
     dim_evals: Cell<usize>,
-    /// Decodes handed to `ImageCache` (fixture or API bytes). Proof for the dedupe tests.
-    loads: Cell<usize>,
-    /// API icon fetches started (misses and revalidations). Proof for the dedupe tests.
-    fetches: Cell<usize>,
-    /// Paths drawn from the persistent cache.
-    disk_hits: Cell<usize>,
-    /// Cached paths whose bytes changed in Wolf and were swapped in.
-    refreshed: Cell<usize>,
-    /// Decodes that finished and woke the app. Proof for the redraw test.
-    completed: Cell<usize>,
-    /// `resolve` calls, i.e. view builds that asked for an icon. Proof that a decode's wake
-    /// re-ran the view rather than only repainting the placeholder.
+    /// Decodes handed to `ImageCache`: proof that a path decodes once.
     #[cfg(test)]
-    resolves: Cell<usize>,
+    loads: Cell<usize>,
 }
 
 impl ImagesState {
@@ -128,10 +116,7 @@ impl ImagesState {
     pub fn wake_on_load(&mut self, handle: &AppHandle<State>) {
         let handle = handle.clone();
         self.waker = Some(Arc::new(move || {
-            handle.update(|s, tx| {
-                s.images.completed.set(s.images.completed.get() + 1);
-                tx.instant();
-            });
+            handle.update(|_s, tx| tx.instant());
         }));
     }
 
@@ -141,6 +126,7 @@ impl ImagesState {
     }
 
     fn load(&self, bytes: Arc<[u8]>, px: f32) -> Image {
+        #[cfg(test)]
         self.loads.set(self.loads.get() + 1);
         // `px` is already a device-pixel target, so decode scaled to exactly that many pixels.
         self.cache().load_scaled(bytes, px, 1.0)
@@ -156,16 +142,6 @@ impl ImagesState {
                 DiskCache::from_env().map(Arc::new)
             })
             .clone()
-    }
-
-    #[cfg(any(test, feature = "dev-scenes"))]
-    pub(crate) fn mark_pending(&self, path: &str) {
-        self.inflight.borrow_mut().insert(Arc::from(path));
-    }
-
-    #[cfg(any(test, feature = "dev-scenes"))]
-    pub(crate) fn mark_failed(&self, path: &str) {
-        self.set_entry(Arc::from(path), Entry::Failed);
     }
 
     /// Replace a path's entry. Any dimmed variant computed from the old one is dropped, so a
@@ -190,88 +166,24 @@ pub fn setup(s: &mut State, waker: Waker) {
     }
 }
 
-/// Was this icon path loaded (or refused) before, without asking the network?
-#[cfg(test)]
-fn status(s: &State, path: &str) -> Status {
-    match s.images.entries.borrow().get(path.trim()) {
-        Some(Entry::Failed) => Status::Failed,
-        Some(Entry::Ready { image, .. }) if image.size().is_some() => Status::Ready,
-        Some(Entry::Ready { image, .. }) if image.is_ready() => Status::Failed,
-        Some(Entry::Ready { .. }) => Status::Pending,
-        None if s.images.inflight.borrow().contains(path.trim()) => Status::Pending,
-        None => Status::Missing,
-    }
-}
-
+/// How many icon paths are in the cache, for tests that wait for them to land.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Status {
-    /// Decoded and drawable.
-    Ready,
-    /// Fetching or decoding.
-    Pending,
-    /// Fetch or decode failed; the monogram is showing.
-    Failed,
-    /// Never requested.
-    Missing,
-}
-
-/// Snapshot of the cache cost, for the `images` scene's footer and tests.
-#[cfg(any(test, feature = "dev-scenes"))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub entries: usize,
-    pub ready: usize,
-    pub pending: usize,
     pub failed: usize,
-    /// Sum of `Image::decoded_bytes` over unique decodes (mips included).
-    pub decoded_bytes: usize,
-    /// Decodes handed to the image cache.
-    pub loads: usize,
-    /// API icon fetches started.
-    pub fetches: usize,
-    /// Decode completions that woke the app to draw them.
-    pub completed: usize,
-    /// Paths drawn from the persistent cache.
-    pub disk_hits: usize,
-    /// Cached paths whose bytes changed in Wolf and were swapped in.
-    pub refreshed: usize,
 }
 
-#[cfg(any(test, feature = "dev-scenes"))]
+#[cfg(test)]
 pub fn stats(s: &State) -> Stats {
     let entries = s.images.entries.borrow();
-    let mut stats = Stats {
+    Stats {
         entries: entries.len(),
-        loads: s.images.loads.get(),
-        fetches: s.images.fetches.get(),
-        completed: s.images.completed.get(),
-        disk_hits: s.images.disk_hits.get(),
-        refreshed: s.images.refreshed.get(),
-        ..Stats::default()
-    };
-    let mut seen = HashSet::new();
-    for entry in entries.values() {
-        match entry {
-            Entry::Failed => stats.failed += 1,
-            Entry::Ready {
-                image, previous, ..
-            } => {
-                // An entry swapping in a new decode still draws its previous pixels.
-                if image.size().is_some() || previous.is_some() {
-                    stats.ready += 1;
-                } else if image.is_ready() {
-                    stats.failed += 1;
-                } else {
-                    stats.pending += 1;
-                }
-                if seen.insert(image.id()) {
-                    stats.decoded_bytes += image.decoded_bytes();
-                }
-            }
-        }
+        failed: entries
+            .values()
+            .filter(|entry| matches!(entry, Entry::Failed))
+            .count(),
     }
-    stats
 }
 
 /// Draws an icon or cover at `size` points with 8 pt corners.
@@ -408,8 +320,6 @@ enum Resolved {
 /// Resolve a path to drawable pixels, starting a fetch on the first request. Never called off the
 /// UI thread; the decode and the network both happen elsewhere.
 fn resolve(s: &State, path: Option<&str>, max_pt: f32, scale: f32) -> Resolved {
-    #[cfg(test)]
-    s.images.resolves.set(s.images.resolves.get() + 1);
     let path = path.map(str::trim).filter(|p| !p.is_empty());
     let Some(path) = path else {
         return Resolved::Failed;
