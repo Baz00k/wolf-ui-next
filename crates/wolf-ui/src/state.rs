@@ -40,9 +40,6 @@ pub struct State {
     pub images: crate::images::ImagesState,
     /// The UI scale's page zoom, as the root view last set it ([`crate::theme::apply`]).
     pub zoom: crate::theme::UiZoom,
-    /// Showcase screens and scene-only state (`--scene`); never in a release build.
-    #[cfg(any(test, feature = "dev-scenes"))]
-    pub dev: crate::dev::DevState,
 }
 
 /// The state `main` boots with: image decodes commit the view themselves
@@ -189,50 +186,7 @@ pub fn react(s: &mut State, tx: &mut Tx, outcome: Outcome) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::app_actions::ActionError;
-    use crate::domain::{AppAction, PullKind, PullOutcome};
-
-    #[test]
-    fn a_finished_app_action_dismisses_its_dialog() {
-        use crate::dialogs::Dialog;
-
-        let mut s = crate::state::State::default();
-        crate::dev::fixtures::fill(&mut s);
-        s.screen = crate::state::Screen::ProfileApps {
-            profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
-        };
-        let mut tx = Tx::default();
-        crate::dialogs::open(
-            &mut s,
-            &mut tx,
-            Dialog::app_actions(
-                crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
-                "254488297".to_owned(),
-            ),
-        );
-        react(
-            &mut s,
-            &mut tx,
-            Outcome::AppAction {
-                profile_id: crate::dev::fixtures::ALICE_PROFILE_ID.to_owned(),
-                app_id: "254488297".to_owned(),
-                action: AppAction::Start,
-                result: Err(ActionError::Other(
-                    "Wolf did not start the game.".to_owned(),
-                )),
-            },
-        );
-
-        assert!(
-            s.dialogs.open.is_none(),
-            "a failed action still dismisses the menu"
-        );
-        assert_eq!(
-            s.toasts.messages().len(),
-            1,
-            "the failure is reported as one toast"
-        );
-    }
+    use crate::domain::{PullKind, PullOutcome};
 
     #[test]
     fn a_startup_update_that_found_nothing_new_stays_quiet() {

@@ -451,17 +451,6 @@ pub fn focus_lift(s: &State, key: &str) -> f32 {
     }
 }
 
-/// Ask for a fresh snapshot without moving focus, so [`FocusState::current`] catches up with
-/// focus this module did not move: Rune focuses a focusable element on pointer press, and Tab
-/// traversal is Rune's own too. Cheap: one deferred element read, only on the input that needs
-/// it, never per frame.
-#[cfg(any(test, feature = "dev-scenes"))]
-pub fn refresh_snapshot(tx: &mut Tx) {
-    // Unscoped by design: Tab traversal is Rune's own and the debug scene that uses this never
-    // switches screens mid-change. Product screens refresh through `refresh_on_layout`.
-    tx.read_elements(|s: &mut State, elements, _tx| s.focus.store(&s.screen, elements));
-}
-
 /// `El::on_layout_tx` observer for a structural node (the shell's content wrapper, a dialog, a
 /// screen root): keep the snapshot equal to the layout now on screen. Layout observers fire only
 /// when the box actually moves or resizes, so an idle screen costs nothing, and the first arrow
@@ -532,14 +521,8 @@ fn read_elements_on_screen(
 /// underneath (it did not move), and those items are candidates again the moment the dialog
 /// closes, even if the next commit has not rebuilt them without the inert flag yet.
 fn modal_open(s: &State) -> bool {
-    #[cfg(any(test, feature = "dev-scenes"))]
-    if crate::dev::modal_open(s) {
-        return true;
-    }
     s.dialogs.open.is_some()
 }
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod wiring_tests;

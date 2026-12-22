@@ -1,10 +1,13 @@
-//! Profiles screen scenes (`profiles*`): every load state plus the live lobby list.
+//! Profiles screen scenes (`profiles*`): every load state plus the live lobby list, and the toast
+//! stack over it.
 
 use crate::dev::fixtures;
+use crate::domain::app_actions::INCORRECT_PIN_MESSAGE;
 use crate::domain::profiles::PROFILES_LOAD_ERROR;
 use crate::domain::profiles::ProfilesData;
 use crate::screens::profiles::{RETRY_KEY, lobby_key, profile_key};
 use crate::state::{Screen, State};
+use crate::ui::toast::ToastKind;
 
 /// `profiles`: the fixture profiles plus the multi-user "Alice's lobby", first profile focused.
 pub fn profiles(s: &mut State) {
@@ -67,4 +70,23 @@ pub fn lobby(s: &mut State) {
     s.domain.lobbies.push(party);
     s.focus.seed(lobby_key("fixture-lobby-party"));
     rune::scene_focus(lobby_key("fixture-lobby-party"), true);
+}
+
+/// `toasts`: the toast stack over the screen: newest on top, an error among the notices, with
+/// and without a second line.
+pub fn toasts(s: &mut State) {
+    profiles(s);
+    let mut tx = rune::Tx::default();
+    for (kind, title, description) in [
+        (
+            ToastKind::Info,
+            "Device paired",
+            Some("192.168.1.42 can start streaming now."),
+        ),
+        (ToastKind::Info, "Lobby stopped.", None),
+        (ToastKind::Error, INCORRECT_PIN_MESSAGE, None),
+    ] {
+        s.toasts
+            .push(&mut tx, kind, title, description.map(str::to_owned));
+    }
 }

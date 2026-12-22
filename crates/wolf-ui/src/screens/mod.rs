@@ -24,10 +24,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The routed screen inside the app frame, with the open dialog stacked into it.
 fn framed(s: &State, cx: &mut Cx<State>) -> El {
-    #[cfg(any(test, feature = "dev-scenes"))]
-    if let Some(screen) = s.dev.screen {
-        return crate::dev::framed(screen, s, cx);
-    }
     let body = match &s.screen {
         Screen::Profiles => profiles::view(s, cx),
         Screen::ProfileApps { profile_id } => apps::view(s, profile_id, cx),
@@ -152,60 +148,5 @@ pub fn entry_loading(s: &State) -> bool {
             s.domain.apps(profile_id).is_none_or(Loadable::is_pending)
         }
         Screen::Settings => settings::entry_loading(s),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use rune::{App, AppSpec, Env, Key, KeyEvent, Mods};
-
-    use super::*;
-    use crate::state::State;
-    use crate::test_support::focused;
-
-    fn settle(rt: &mut rune::Runtime<State>) {
-        for _ in 0..12 {
-            rt.frame(0.016);
-        }
-    }
-
-    fn press(rt: &mut rune::Runtime<State>, key: Key) {
-        rt.key(KeyEvent {
-            key,
-            mods: Mods::default(),
-        });
-        settle(rt);
-    }
-
-    #[test]
-    fn focus_grid_enter_activates_the_card_exactly_once_through_key_capture() {
-        let init = || {
-            let mut s = State::default();
-            s.dev.screen = Some(crate::dev::DevScreen::FocusGrid);
-            s
-        };
-        let app = App::new(AppSpec::new("shell-e2e", (1000.0, 620.0), init, view))
-            .on_key_capture(crate::input::on_key_capture);
-        let mut rt = app.headless_runtime((1000.0, 620.0), Env::default());
-        settle(&mut rt);
-
-        press(&mut rt, Key::Down);
-        assert_eq!(
-            focused(&rt).as_deref(),
-            Some("grid/card-0"),
-            "Down moves from the demo header into the grid"
-        );
-
-        press(&mut rt, Key::Enter);
-
-        assert_eq!(
-            rt.state.dev.focus_grid.presses, 1,
-            "Enter / gamepad A presses the focused card exactly once"
-        );
-        assert_eq!(
-            rt.state.dev.focus_grid.pressed.as_deref(),
-            Some("grid/card-0"),
-            "the card that was focused is the one activated"
-        );
     }
 }

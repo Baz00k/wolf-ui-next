@@ -6,98 +6,33 @@ mod dialogs;
 pub mod profiles;
 pub mod settings;
 
-use super::{DevScreen, show};
-use crate::dev::fixtures;
 use crate::input::{GamepadFamily, InputMode};
-use crate::screens::apps::{card_key, cards_for};
-use crate::state::{Screen, State};
+use crate::state::State;
 
 /// One headless scene: a name and the setup that fills `State` with fixture data.
 pub type Scene = (&'static str, fn(&mut State));
 
 pub const SCENES: &[Scene] = &[
-    ("empty", |_| {}),
-    ("shell-profiles", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::Profiles;
-        crate::input::set_input_mode(s, InputMode::Gamepad(GamepadFamily::Xbox));
-        // Seed a focus origin so the Select hint shows.
-        s.focus.seed("profiles/card/alice");
-    }),
-    ("shell-apps-keyboard", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-        };
-    }),
-    // Touch mode: the footer still shows keyboard chips, and since the hints take no input, the
-    // header Back button is the touch back path.
-    ("shell-touch", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-        };
-        crate::input::set_input_mode(s, InputMode::Touch);
-    }),
-    // Footer proof per input mode: apps with an app card focused, so the bar shows all four
-    // hints (Navigate / Back / Sort / Actions) with the glyphs of that device family.
-    ("footer-keyboard", |s| footer_apps(s, InputMode::Keyboard)),
-    ("footer-xbox", |s| {
-        footer_apps(s, InputMode::Gamepad(GamepadFamily::Xbox))
-    }),
+    // The `apps` footer (Navigate / Back / Sort / Actions) with each gamepad family's glyphs.
+    ("footer-xbox", |s| footer_apps(s, GamepadFamily::Xbox)),
     ("footer-playstation", |s| {
-        footer_apps(s, InputMode::Gamepad(GamepadFamily::PlayStation))
+        footer_apps(s, GamepadFamily::PlayStation)
     }),
-    ("footer-nintendo", |s| {
-        footer_apps(s, InputMode::Gamepad(GamepadFamily::Switch))
-    }),
-    ("shell-session-dialog", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-        };
-        open_end_session(s, false);
-    }),
-    ("shell-session-failed", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::STRESS_PROFILE_ID.to_string(),
-        };
-        open_end_session(s, true);
-    }),
-    // Interaction proof (hover = focus, pending dialogs). The End session confirmation while
-    // its stop request is in flight: both buttons are disabled (no focus look) and only the
+    ("footer-nintendo", |s| footer_apps(s, GamepadFamily::Switch)),
+    ("session-dialog", |s| end_session(s, false)),
+    ("session-failed", |s| end_session(s, true)),
+    // Its stop request is in flight: both buttons are disabled (no focus look) and only the
     // spinner says something is happening.
-    ("interaction-session-pending", |s| {
-        fixtures::fill(s);
-        s.screen = Screen::ProfileApps {
-            profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
-        };
-        open_end_session(s, false);
+    ("session-pending", |s| {
+        end_session(s, false);
         s.domain.stopping_session = true;
     }),
-    ("images", super::images::scene),
     ("profiles", profiles::profiles),
     ("profiles-loading", profiles::loading),
     ("profiles-error", profiles::error),
     ("profiles-empty", profiles::empty),
     ("profiles-lobby", profiles::lobby),
-    // No seed: boot focuses the screen's first focusable, exactly like the app's first frame.
-    ("focus-grid", |s| show(s, DevScreen::FocusGrid)),
-    // Same screen with the modal dialog open: focus must stay inside it.
-    ("focus-grid-modal", |s| {
-        show(s, DevScreen::FocusGrid);
-        s.dev.focus_grid.dialog = true;
-        s.focus.seed("dialog/quit");
-    }),
-    // The grid scrolled to its last row, as arriving there by D-pad would leave it.
-    ("focus-grid-end", |s| {
-        show(s, DevScreen::FocusGrid);
-        s.focus.seed("grid/card-12");
-    }),
-    ("primitives-toasts", super::primitives::showcase_toasts),
-    ("primitives-status", super::primitives::showcase_status),
-    ("primitives-progress", super::primitives::showcase_progress),
+    ("toasts", profiles::toasts),
     // `settings` is what the cog opens; the rest are its states.
     ("settings", settings::settings),
     // Permissions: the default (no cog on profiles) and one capability on its own.
@@ -111,7 +46,6 @@ pub const SCENES: &[Scene] = &[
     ("settings-not-streaming", settings::not_streaming),
     ("settings-picker", settings::picker),
     ("settings-changed", settings::changed),
-    ("settings-update", settings::update_unchecked),
     ("settings-update-current", settings::update_current),
     ("settings-update-pull-failed", settings::update_pull_failed),
     ("settings-update-pulling", settings::update_pulling),
@@ -134,29 +68,18 @@ pub const SCENES: &[Scene] = &[
     ("dialog-lobby-busy", dialogs::lobby_busy),
     ("dialog-lobby-pin", dialogs::lobby_pin),
     ("dialog-profile-pin", dialogs::profile_pin),
-    ("dialog-profile-pin-wrong", dialogs::profile_pin_wrong),
 ];
 
-/// The apps library with its first card focused and the footer in `mode`.
-fn footer_apps(s: &mut State, mode: InputMode) {
+/// The apps library with its first card focused and the footer in `family`'s glyphs.
+fn footer_apps(s: &mut State, family: GamepadFamily) {
     apps::stress(s);
-    crate::input::set_input_mode(s, mode);
-    let first = s
-        .domain
-        .apps_ready(fixtures::STRESS_PROFILE_ID)
-        .and_then(|data| {
-            cards_for(s, fixtures::STRESS_PROFILE_ID, data)
-                .first()
-                .map(card_key)
-        });
-    if let Some(key) = first {
-        s.focus.seed(key.clone());
-        rune::scene_focus(key, true);
-    }
+    crate::input::set_input_mode(s, InputMode::Gamepad(family));
 }
 
-/// Open the End session confirmation the way its header control does, focus starting on Cancel.
-fn open_end_session(s: &mut State, failed: bool) {
+/// The End session confirmation over the apps library, opened the way its header control does:
+/// focus starts on Cancel.
+fn end_session(s: &mut State, failed: bool) {
+    apps::covers(s);
     s.focus.seed("shell/session");
     let dialog = crate::dialogs::Dialog::EndSession { failed };
     crate::dialogs::open(s, &mut rune::Tx::default(), dialog);

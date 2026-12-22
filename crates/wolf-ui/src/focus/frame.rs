@@ -38,7 +38,7 @@ impl<'e> Frame<'e> {
             })
             .map(|e| e.path.as_str())
             .collect();
-        // A view rendered without the shell (unit tests, scenes drawing a body directly) has no
+        // A view rendered without the shell (tests of one control) has no
         // wrapper for any screen, and is accepted.
         if own.is_none() && !content.is_empty() {
             return None;

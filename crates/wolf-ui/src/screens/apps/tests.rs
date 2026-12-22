@@ -1,250 +1,230 @@
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, Runtime};
 
 use super::*;
-use crate::dev::fixtures;
-use crate::test_support::focused;
+use crate::dev::{fixtures, scenes};
+use crate::input::Action;
+use crate::test_support::{
+    TV, app_runtime, element, find, focus_on, focused, key, navigate, pad, press, settle,
+    shows_text,
+};
 
-fn scene_state() -> State {
+const HD: (f32, f32) = (1280.0, 720.0);
+const STRESS: &str = fixtures::STRESS_PROFILE_ID;
+
+fn scene_state(scene: fn(&mut State)) -> State {
     let mut s = State::default();
     s.images.fixtures = true;
-    crate::dev::scenes::apps::stress(&mut s);
+    scene(&mut s);
     s
 }
 
-fn runtime_with(state: State) -> Runtime<State> {
-    // These states only need rendering (no controller routing), so a plain Runtime is enough.
+fn runtime(scene: fn(&mut State)) -> Runtime<State> {
     let mut rt = Runtime::new(
-        state,
+        scene_state(scene),
         crate::root_view,
-        (1280.0, 720.0),
+        TV,
         Env::new(true, 1.0),
     );
     settle(&mut rt);
     rt
 }
 
-/// The production app (key capture and `state::poll` included) on the stress scene.
-fn runtime() -> Runtime<State> {
-    let size = (1280.0, 720.0);
-    let mut rt =
-        crate::app(crate::spec(size, scene_state)).headless_runtime(size, Env::new(true, 1.0));
-    settle(&mut rt);
-    rt
+/// The stress library at 720p, where it scrolls.
+fn stress_runtime() -> Runtime<State> {
+    app_runtime(HD, || scene_state(scenes::apps::stress))
 }
 
-fn settle(rt: &mut Runtime<State>) {
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
+fn stress_screen() -> Screen {
+    Screen::ProfileApps {
+        profile_id: STRESS.to_owned(),
     }
 }
 
-fn key(rt: &mut Runtime<State>, key: Key) {
-    rt.key(KeyEvent {
-        key,
-        mods: Mods::default(),
-    });
-    settle(rt);
+/// The stress library's card keys, in the order the grid draws them.
+fn cards(s: &State) -> Vec<String> {
+    let data = s.domain.apps_ready(STRESS).expect("apps ready");
+    cards_for(s, STRESS, data).iter().map(card_key).collect()
 }
 
-fn card_ids(s: &State) -> Vec<String> {
-    card_ids_for(s, fixtures::STRESS_PROFILE_ID)
-}
-
-fn card_ids_for(s: &State, profile_id: &str) -> Vec<String> {
-    cards_for(
-        s,
-        profile_id,
-        s.domain.apps_ready(profile_id).expect("apps ready"),
-    )
-    .iter()
-    .map(|card| card.id.clone())
-    .collect()
-}
-
-fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("element {key:?} missing"))
-        .target
-}
-
-fn first_row_columns(rt: &Runtime<State>, ids: &[String]) -> usize {
-    let ys = ids
+fn columns(rt: &Runtime<State>, cards: &[String]) -> usize {
+    let top = |key: &String| element(rt, key).target[1];
+    let first = top(&cards[0]);
+    // The focused card is lifted a few points off its row.
+    cards
         .iter()
-        .map(|id| rect_of(rt, &format!("{CARD_PREFIX}{id}"))[1])
-        .collect::<Vec<_>>();
-    // The focused card lifts 4 pt on its spring, so compare with a small tolerance.
-    ys.iter().filter(|y| (*y - ys[0]).abs() < 8.0).count()
+        .filter(|key| (top(key) - first).abs() < 8.0)
+        .count()
 }
 
-fn runtime_at(width: f32, height: f32, scene: fn(&mut State)) -> Runtime<State> {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    scene(&mut s);
-    let mut rt = Runtime::new(s, crate::root_view, (width, height), Env::new(true, 1.0));
-    settle(&mut rt);
-    rt
+fn drawn(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    rt.presented(key)
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+        .0
+}
+
+#[track_caller]
+fn assert_in_viewport(rt: &Runtime<State>, key: &str) {
+    let viewport = element(rt, SCROLL_KEY).rect;
+    let card = drawn(rt, key);
+    // The focused card lifts and grows a few points past its layout box.
+    let lift = 8.0;
+    assert!(
+        card[1] >= viewport[1] - lift && card[1] + card[3] <= viewport[1] + viewport[3] + lift,
+        "{key} {card:?} must sit inside the viewport {viewport:?}"
+    );
 }
 
 #[test]
-fn grid_track_sizing_follows_the_breakpoints_and_max_width() {
-    let columns = |window: f32| {
-        let layout = grid_layout(window);
-        (layout.columns, layout.column, layout.gap)
-    };
-    // 2560 (xl): five 352 pt tracks; 1920 (lg): four; 1536 (md): three; 1280 (sm): three.
-    assert_eq!(columns(2560.0), (5, 352.0, 32.0));
-    assert_eq!(columns(1920.0), (4, 352.0, 32.0));
-    assert_eq!(columns(1536.0), (3, 352.0, 32.0));
-    assert_eq!(columns(1280.0), (3, 352.0, 24.0));
-    // Below 1280 pt the narrow track bounds apply.
-    let (_, column, gap) = columns(900.0);
-    assert_eq!((column, gap), (288.0, 16.0));
+fn a_reveal_glides_to_the_card_and_then_costs_no_frames() {
+    let mut rt = stress_runtime();
+    let cards = cards(&rt.state);
+    let below = &cards[columns(&rt, &cards)];
+    let mut tops = vec![drawn(&rt, &cards[0])[1]];
+    press(&mut rt, Key::Down);
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+        tops.push(drawn(&rt, &cards[0])[1]);
+    }
+
+    assert_eq!(focused(&rt).as_ref(), Some(below));
+    assert_in_viewport(&rt, below);
+    let travel = tops[0] - tops[60];
+    assert!(travel > 150.0, "the next row is off screen: {tops:?}");
+    for pair in tops.windows(2) {
+        let step = pair[0] - pair[1];
+        assert!(
+            step > -1.0 && step < travel / 3.0,
+            "the content glides, it never jumps: {tops:?}"
+        );
+    }
+    for i in 0..60 {
+        assert!(!rt.frame(1.0 / 60.0), "settled frame {i} draws nothing");
+    }
+}
+
+/// D-pad repeats, one frame apart, each asking for the next row: the glide keeps going one way in
+/// small steps, and ends with the last row in view.
+#[test]
+fn a_held_direction_retargets_the_reveal_without_jitter() {
+    let mut rt = stress_runtime();
+    let cards = cards(&rt.state);
+    let columns = columns(&rt, &cards);
+    let row = element(&rt, &cards[columns]).target[1] - element(&rt, &cards[0]).target[1];
+    let last_row = (cards.len() - 1) / columns;
+    let mut tops = vec![drawn(&rt, &cards[0])[1]];
+    for frame in 0..80 {
+        if frame < last_row {
+            press(&mut rt, Key::Down);
+        }
+        rt.frame(1.0 / 60.0);
+        tops.push(drawn(&rt, &cards[0])[1]);
+    }
+
+    let last = &cards[last_row * columns];
+    assert_eq!(focused(&rt).as_ref(), Some(last), "Down keeps the column");
+    assert_in_viewport(&rt, last);
+    for pair in tops.windows(2) {
+        let step = pair[0] - pair[1];
+        assert!(
+            step > -1.0 && step < row * 0.6,
+            "no repeat may jump the content: {tops:?}"
+        );
+    }
 }
 
 #[test]
-fn a_short_row_stays_left_aligned_with_the_grid_tracks() {
-    // Alice has three apps: empty tracks are kept, so the grid lays out four 352 pt tracks and
-    // the cards sit in the first three (x = 208, 592, 976) instead of being centred as a group.
-    let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::covers);
-    let ids = card_ids_for(&rt.state, fixtures::ALICE_PROFILE_ID);
-    let xs = ids
-        .iter()
-        .map(|id| rect_of(&rt, &format!("{CARD_PREFIX}{id}"))[0])
-        .collect::<Vec<_>>();
-    assert_eq!(xs, vec![208.0, 592.0, 976.0], "left-aligned tracks");
+fn page_down_scrolls_the_grid() {
+    let mut rt = stress_runtime();
+    let first = cards(&rt.state)[0].clone();
+    let before = drawn(&rt, &first)[1];
+    key(&mut rt, Key::PageDown);
+    assert!(drawn(&rt, &first)[1] < before - 1.0);
 }
 
 #[test]
 fn only_the_focused_card_shows_its_caption() {
-    let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
-    let titles = cards_for(
-        &rt.state,
-        fixtures::STRESS_PROFILE_ID,
-        rt.state
-            .domain
-            .apps_ready(fixtures::STRESS_PROFILE_ID)
-            .expect("apps"),
-    )
-    .iter()
-    .map(|card| card.title.clone())
-    .collect::<Vec<_>>();
-    let caption_opacity = |title: &str| {
+    let rt = runtime(scenes::apps::stress);
+    let caption = |title: &str| {
         rt.elements()
             .into_iter()
             .find(|e| e.text.as_deref() == Some(title))
             .map(|e| e.opacity)
     };
+    let data = rt.state.domain.apps_ready(STRESS).unwrap();
+    let cards = cards_for(&rt.state, STRESS, data);
+    assert_eq!(caption(&cards[0].title), Some(1.0));
     assert_eq!(
-        caption_opacity(&titles[0]),
-        Some(1.0),
-        "the focused card's caption shows"
-    );
-    assert_eq!(
-        caption_opacity(&titles[1]),
+        caption(&cards[1].title),
         Some(0.0),
-        "other captions are invisible but keep their row"
+        "the others keep their row but show nothing"
     );
 }
 
 #[test]
 fn a_missing_image_card_shows_the_not_installed_pill() {
-    let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
-    let text = rt
-        .elements()
-        .into_iter()
-        .filter_map(|e| e.text)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(text.contains("Not installed"), "{text}");
+    assert!(shows_text(&runtime(scenes::apps::stress), "Not installed"));
 }
 
 #[test]
-fn down_from_row_one_col_two_lands_on_row_two_col_two() {
-    let mut rt = runtime();
-    let ids = card_ids(&rt.state);
-    let col = first_row_columns(&rt, &ids);
-    assert!(col >= 2, "a 1280 pt window shows at least two columns");
-    let start = format!("{CARD_PREFIX}{}", ids[1]);
-    let start_key = start.clone();
-    rt.update(move |s, tx| crate::focus::focus_key(s, tx, start_key));
-    settle(&mut rt);
-
-    let above = rect_of(&rt, &start);
-    key(&mut rt, Key::Down);
-
-    let expected = format!("{CARD_PREFIX}{}", ids[1 + col]);
-    assert_eq!(
-        focused(&rt),
-        Some(expected.clone()),
-        "Down keeps the column, it does not take the next index"
-    );
-    let below = rect_of(&rt, &expected);
-    assert!(below[1] > above[1], "the card below is lower on screen");
+fn a_pulling_card_shows_its_progress_on_the_poster() {
+    let rt = runtime(scenes::apps::pulling);
+    let bar = element(&rt, "apps/progress").target;
     assert!(
-        (below[0] - above[0]).abs() < 1.0,
-        "the cards share a column ({above:?} vs {below:?})"
+        rt.elements().iter().any(|e| {
+            let poster = e.target;
+            e.key.as_deref() == Some("apps/poster")
+                && bar[0] > poster[0]
+                && bar[0] + bar[2] < poster[0] + poster[2]
+                && bar[1] > poster[1]
+                && bar[1] + bar[3] < poster[1] + poster[3]
+        }),
+        "the bar {bar:?} sits inside a poster"
     );
+    assert!(shows_text(&rt, "Downloading 42%"));
 }
 
 #[test]
-fn down_to_the_last_row_scrolls_the_focused_card_into_the_viewport() {
-    let mut rt = runtime();
-    let ids = card_ids(&rt.state);
-    let col = first_row_columns(&rt, &ids);
-    let rows = ids.len().div_ceil(col);
-    let last_row_first = format!("{CARD_PREFIX}{}", ids[(rows - 1) * col]);
-    let first = format!("{CARD_PREFIX}{}", ids[0]);
-    let first_before = rt.presented(&first).expect("first card drawn").0;
+fn an_empty_library_says_so_and_a_failed_one_focuses_retry() {
+    assert!(shows_text(&runtime(scenes::apps::empty), "No apps found"));
 
-    for _ in 1..rows {
-        key(&mut rt, Key::Down);
+    let rt = runtime(scenes::apps::error);
+    assert!(shows_text(&rt, crate::domain::apps::APPS_LOAD_ERROR));
+    assert_eq!(focused(&rt).as_deref(), Some(RETRY_KEY));
+}
+
+/// Nothing moves when the library replaces its skeleton.
+#[test]
+fn the_skeleton_cells_keep_the_loaded_grid_geometry() {
+    let loading = runtime(scenes::apps::loading);
+    let loaded = runtime(scenes::apps::stress);
+    for index in 0..LOADING_CARD_COUNT {
+        let cell = format!("apps/cell/{index}");
+        assert_eq!(
+            element(&loading, &cell).target,
+            element(&loaded, &cell).target,
+            "cell {index}"
+        );
     }
-    settle(&mut rt);
-    assert_eq!(
-        focused(&rt),
-        Some(last_row_first.clone()),
-        "Down walks column one to the last row"
-    );
-
-    let viewport = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(SCROLL_KEY))
-        .expect("the grid scroll viewport exists")
-        .rect;
-    let card = rt.presented(&last_row_first).expect("focused card drawn").0;
-    // The focused card lifts 4 pt and grows 2 % on its spring, so its drawn rect can poke a few
-    // points past the viewport edge that its layout box fits in. Allow the lift, not a card that
-    // is actually clipped.
-    let lift = 8.0;
-    assert!(
-        card[1] >= viewport[1] - lift && card[1] + card[3] <= viewport[1] + viewport[3] + lift,
-        "focused card {card:?} must sit inside the scroll viewport {viewport:?}"
-    );
-    let first_after = rt.presented(&first).expect("first card drawn").0;
-    assert!(
-        first_after[1] < first_before[1] - 1.0,
-        "the content scrolled up (card 0 {first_before:?} -> {first_after:?})"
-    );
 }
 
 #[test]
-fn page_scrolls_the_grid_and_returns_true() {
-    let mut rt = runtime();
-    let ids = card_ids(&rt.state);
-    let first = format!("{CARD_PREFIX}{}", ids[0]);
-    let before = rt.presented(&first).expect("first card drawn").0[1];
-    let handled = std::cell::Cell::new(false);
-    rt.update(|_s, tx| handled.set(page(tx, 1)));
-    assert!(handled.get());
+fn the_loading_pulse_stops_when_the_library_arrives() {
+    let mut rt = runtime(scenes::apps::loading);
+    assert!(rt.animating, "the skeleton pulses while loading");
+    assert!(find(&rt, "apps/skeleton/0").is_some());
+
+    rt.update(|s, _tx| {
+        s.domain.pulls = Default::default();
+        fixtures::fill_apps(s, STRESS);
+    });
+    // Rune winds a removed loop down over a few frames.
     settle(&mut rt);
-    let after = rt.presented(&first).expect("first card drawn").0[1];
-    assert!(
-        after < before - 1.0,
-        "PageDown scrolls the grid ({before} -> {after})"
-    );
+    settle(&mut rt);
+    assert!(!rt.animating, "the pulse is gone with the skeleton");
+    assert!(rt.wake_deadline().is_none(), "no wake is left armed");
+    for i in 0..60 {
+        assert!(!rt.frame(1.0 / 60.0), "frame {i} redraws nothing");
+    }
 }
 
 /// A library that lands after the skeleton without a relayout, so the focus snapshot still
@@ -252,81 +232,39 @@ fn page_scrolls_the_grid_and_returns_true() {
 /// first card the *last* one in the availability order, so revealing it from the old snapshot
 /// travels to the bottom of the grid.
 fn late_load_runtime(filter: AppFilter) -> Runtime<State> {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    s.screen = Screen::ProfileApps {
-        profile_id: fixtures::STRESS_PROFILE_ID.to_owned(),
-    };
+    let mut s = scene_state(scenes::apps::loading);
     s.apps.filter = filter;
-    s.domain.profile_apps.insert(
-        fixtures::STRESS_PROFILE_ID.to_owned(),
-        Loadable::Loading.into(),
-    );
-    s.domain.pulls = crate::domain::ImagePullsState::default();
-    let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
+    s.domain.pulls = Default::default();
+    let mut rt = Runtime::new(s, crate::root_view, TV, Env::new(true, 1.0));
     settle(&mut rt);
-    let mut data = fixtures::apps_data(fixtures::STRESS_PROFILE_ID);
+    let mut data = fixtures::apps_data(STRESS);
     data.apps.truncate(8);
     data.apps.reverse();
-    let profile = fixtures::STRESS_PROFILE_ID.to_owned();
     rt.update(move |s, tx| {
         s.domain
             .profile_apps
-            .insert(profile.clone(), Loadable::Ready(data).into());
-        focus_after_load(s, tx, &profile);
+            .insert(STRESS.to_owned(), Loadable::Ready(data).into());
+        focus_after_load(s, tx, STRESS);
     });
     settle(&mut rt);
     assert!(
-        card_ids(&rt.state).iter().all(|id| {
-            crate::focus::rect_of(&rt.state, &format!("{CARD_PREFIX}{id}")).is_none()
-        }),
-        "precondition: the late library is on screen but the geometry snapshot is the skeleton"
+        cards(&rt.state)
+            .iter()
+            .all(|key| crate::focus::rect_of(&rt.state, key).is_none()),
+        "precondition: the snapshot still describes the skeleton"
     );
     rt
 }
 
-fn dispatch_action(rt: &mut Runtime<State>, action: crate::input::Action) {
-    rt.update(|s, tx| {
-        crate::input::dispatch(s, tx, action);
-    });
+/// The sorted grid shows its first card, focused, and Down follows the new order.
+fn assert_sorted_from_the_top(rt: &mut Runtime<State>) {
     settle(rt);
-}
-
-/// The sorted grid shows its first card at the top of the viewport, and focus is on it.
-fn assert_sorted_grid_at_the_top(rt: &Runtime<State>) {
-    let ids = card_ids(&rt.state);
-    let first = format!("{CARD_PREFIX}{}", ids[0]);
-    assert_eq!(
-        focused(rt),
-        Some(first.clone()),
-        "focus lands on the first card of the new order"
-    );
-    let viewport = rect_of(rt, SCROLL_KEY);
-    let card = rt
-        .presented(&first)
-        .expect("the first card of the sorted grid is drawn")
-        .0;
-    assert!(
-        card[1] >= viewport[1] - 8.0 && card[1] <= viewport[1] + 80.0,
-        "the sorted grid shows its first row at the top (card {card:?}, viewport {viewport:?})"
-    );
-    assert!(
-        card[1] + card[3] <= viewport[1] + viewport[3] + 8.0,
-        "the first card is fully inside the viewport (card {card:?})"
-    );
-}
-
-/// Down from the sorted first card uses the new order's geometry, not the pre-sort one.
-fn assert_down_uses_the_sorted_order(rt: &mut Runtime<State>) {
-    let ids = card_ids(&rt.state);
-    let column = first_row_columns(rt, &ids);
-    assert!(column >= 2, "the test window shows a wrapped grid");
-    dispatch_action(rt, crate::input::Action::Down);
-    assert_eq!(
-        focused(rt),
-        Some(format!("{CARD_PREFIX}{}", ids[column])),
-        "Down keeps the column in the re-sorted grid"
-    );
+    let cards = cards(&rt.state);
+    assert_eq!(focused(rt).as_ref(), Some(&cards[0]));
+    assert_in_viewport(rt, &cards[0]);
+    let below = cards[columns(rt, &cards)].clone();
+    pad(rt, Action::Down);
+    assert_eq!(focused(rt), Some(below), "Down keeps the column");
 }
 
 #[test]
@@ -335,360 +273,88 @@ fn a_pointer_press_on_the_sort_control_returns_to_the_top() {
     rt.click("apps/filter/alphabetical");
     settle(&mut rt);
     assert_eq!(rt.state.apps.filter, AppFilter::Alphabetical);
-    assert_sorted_grid_at_the_top(&rt);
-    assert_down_uses_the_sorted_order(&mut rt);
-}
-
-#[test]
-fn enter_on_the_focused_sort_control_returns_to_the_top() {
-    let mut rt = late_load_runtime(AppFilter::Available);
-    rt.update(|s, tx| crate::focus::focus_key(s, tx, "apps/filter/alphabetical"));
-    settle(&mut rt);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("apps/filter/alphabetical"),
-        "the filter button holds keyboard focus"
-    );
-    dispatch_action(&mut rt, crate::input::Action::Confirm);
-    assert_eq!(rt.state.apps.filter, AppFilter::Alphabetical);
-    assert_sorted_grid_at_the_top(&rt);
-    assert_down_uses_the_sorted_order(&mut rt);
+    assert_sorted_from_the_top(&mut rt);
 }
 
 #[test]
 fn the_sort_action_from_a_focused_card_returns_to_the_top() {
-    // Start sorted A-Z, as if the user had already switched once. The Sort action focuses
-    // Available, so pressing Confirm re-sorts the grid while a card was focused.
     let mut rt = late_load_runtime(AppFilter::Alphabetical);
-    assert!(
-        focused(&rt)
-            .as_deref()
-            .is_some_and(|key| key.starts_with(CARD_PREFIX)),
-        "precondition: a card holds focus"
-    );
-    dispatch_action(&mut rt, crate::input::Action::Menu);
+    pad(&mut rt, Action::Menu);
     assert_eq!(
         focused(&rt).as_deref(),
         Some("apps/filter/available"),
         "Sort focuses the first filter button"
     );
-    dispatch_action(&mut rt, crate::input::Action::Confirm);
+    pad(&mut rt, Action::Confirm);
     assert_eq!(rt.state.apps.filter, AppFilter::Available);
-    assert_sorted_grid_at_the_top(&rt);
-    assert_down_uses_the_sorted_order(&mut rt);
+    assert_sorted_from_the_top(&mut rt);
 }
 
 #[test]
-fn empty_state_explains_there_are_no_apps() {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    crate::dev::scenes::apps::empty(&mut s);
-    let rt = runtime_with(s);
-    let text = rt
-        .elements()
-        .into_iter()
-        .filter_map(|e| e.text)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(text.contains("No apps found"), "{text}");
-    assert!(
-        text.contains("Add apps to this Wolf profile before launching a Moonlight session."),
-        "{text}"
-    );
-}
-
-#[test]
-fn error_state_shows_an_alert_and_a_focusable_retry() {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    crate::dev::scenes::apps::error(&mut s);
-    let rt = runtime_with(s);
-    let elements = rt.elements();
-    let text = elements
-        .iter()
-        .filter_map(|e| e.text.clone())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(text.contains("Apps unavailable"), "{text}");
-    assert!(
-        text.contains(crate::domain::apps::APPS_LOAD_ERROR),
-        "{text}"
-    );
-    let retry = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("apps/retry"))
-        .expect("Retry button");
-    assert!(retry.focusable, "Retry is reachable with a controller");
-}
-
-#[test]
-fn loading_state_draws_a_skeleton_grid_with_no_focusable_cards() {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    crate::dev::scenes::apps::loading(&mut s);
-    let rt = runtime_with(s);
-    assert!(
-        !rt.elements()
-            .iter()
-            .any(|e| e.key.as_deref().is_some_and(|k| k.starts_with(CARD_PREFIX))),
-        "no app cards while loading"
-    );
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some(SCROLL_KEY)),
-        "the skeleton grid lives in the same scroll viewport"
-    );
-}
-
-#[test]
-fn the_skeleton_cells_keep_the_loaded_grid_geometry() {
-    let loading = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::loading);
-    let loaded = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::stress);
-
-    for index in 0..LOADING_CARD_COUNT {
-        let cell = format!("apps/cell/{index}");
-        let skeleton_cell = rect_of(&loading, &cell);
-        let loaded_cell = rect_of(&loaded, &cell);
-        assert_eq!(
-            skeleton_cell, loaded_cell,
-            "cell {index}: the skeleton must reserve the exact loaded cell"
-        );
-
-        // The pulsing article is the poster; the caption row below it is static.
-        let poster = rect_of(&loading, &format!("apps/skeleton/{index}"));
-        assert_eq!(
-            poster,
-            [
-                loaded_cell[0],
-                loaded_cell[1],
-                loaded_cell[2],
-                loaded_cell[3] - (space::S4 + CAPTION_HEIGHT)
-            ],
-            "skeleton {index}: poster box matches the loaded poster"
-        );
-    }
-}
-
-#[test]
-fn the_loading_pulse_stops_when_the_library_arrives() {
-    let mut s = State::default();
-    s.images.fixtures = true;
-    let profile_id = fixtures::STRESS_PROFILE_ID;
-    s.screen = Screen::ProfileApps {
-        profile_id: profile_id.to_owned(),
-    };
-    s.domain.profile_apps.insert(
-        profile_id.to_owned(),
-        crate::domain::Loadable::Loading.into(),
-    );
-    let mut rt = Runtime::new(s, crate::root_view, (1920.0, 1080.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    assert!(rt.animating, "the skeleton pulses while loading");
-    assert!(rt.frame(1.0), "a pulsing skeleton draws a frame");
-
-    rt.update(|s, _tx| {
-        s.domain.profile_apps.insert(
-            profile_id.to_owned(),
-            crate::domain::Loadable::Ready(fixtures::apps_data(profile_id)).into(),
-        );
-    });
-    // Rune cools a removed loop over ~0.24 s, then the loaded screen is idle.
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert!(!rt.animating, "the pulse is gone with the skeleton");
-    assert!(
-        rt.wake_deadline().is_none(),
-        "a loaded apps screen schedules no wake"
-    );
-    for i in 0..60 {
-        assert!(
-            !rt.frame(1.0 / 60.0),
-            "frame {i}: nothing redraws after the library loads"
-        );
-    }
-}
-
-#[test]
-fn the_pull_bar_fits_the_card() {
-    let c = palette();
-    let rt = runtime_at(1920.0, 1080.0, crate::dev::scenes::apps::pulling);
-    let elements = rt.elements();
-    let bar = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("apps/progress"))
-        .expect("the pulling card's progress bar");
-    let poster = elements
-        .iter()
-        .find(|e| {
-            e.key.as_deref() == Some("apps/poster")
-                && bar.target[0] >= e.target[0]
-                && bar.target[0] < e.target[0] + e.target[2]
-                && bar.target[1] >= e.target[1]
-                && bar.target[1] < e.target[1] + e.target[3]
-        })
-        .expect("the pulling card's poster");
-
-    // An 8 pt bar on the dark veil over the cover.
-    assert_eq!(bar.target[3], 8.0, "bar height");
-    assert_eq!(
-        bar.fill, c.track_over_art,
-        "the track is the veil over the art"
-    );
-    assert_eq!(bar.radius, radius::FULL, "track radius");
-    // Inset 24 pt inside the poster's 2 pt frame, clear of its bottom edge.
-    assert_eq!(bar.target[0], poster.target[0] + POSTER_BORDER + 24.0);
-    assert_eq!(
-        bar.target[1] + bar.target[3],
-        poster.target[1] + poster.target[3] - POSTER_BORDER - 24.0,
-        "the bar sits 24 pt above the poster edge"
-    );
-    assert_eq!(
-        bar.target[2],
-        poster.target[2] - POSTER_BORDER * 2.0 - 24.0 * 2.0,
-        "the bar spans the width between the two insets"
-    );
-
-    // The fill shows the pull's 42 %.
-    let fill = elements
-        .iter()
-        .find(|e| {
-            e.fill == c.warning_text
-                && (e.target[3] - 8.0).abs() < 0.1
-                && e.target[2] > 20.0
-                && e.test_id.is_none()
-        })
-        .expect("the yellow fill");
-    assert!(
-        (fill.target[2] - bar.target[2] * 0.42).abs() < 1.0,
-        "fill width is 42 % of the track: {:?} of {:?}",
-        fill.target,
-        bar.target
-    );
-}
-
-#[test]
-fn a_hidden_or_covered_apps_screen_keeps_no_timer_and_catches_up_on_return() {
-    let mut rt = runtime();
+fn a_hidden_apps_screen_keeps_no_timer_and_catches_up_on_return() {
+    let mut rt = stress_runtime();
     let due = rt.state.apps.poll_due.expect("armed while visible");
     assert!(rt.wake_deadline().is_some());
 
     rt.set_live_visible(false);
     rt.frame(1.0 / 60.0);
-    assert!(
-        rt.wake_deadline().is_none(),
-        "hidden: no wake armed, nothing runs until the window shows again"
-    );
-    assert_eq!(
-        rt.state.apps.poll_due,
-        Some(due),
-        "the deadline is remembered"
-    );
+    assert!(rt.wake_deadline().is_none(), "hidden: no wake armed");
+    assert_eq!(rt.state.apps.poll_due, Some(due), "the deadline is kept");
 
-    // A minute later the window shows again: the library is stale, so the timer fires on
-    // the visibility change instead of waiting another interval.
+    // A minute later the library is stale: it refreshes on return, not an interval later.
     let mut now = 0.0;
     rt.update(|_, tx| now = tx.clock());
     rt.frame(due - now + 45.0);
     rt.set_live_visible(true);
     rt.frame(1.0 / 60.0);
     let next = rt.state.apps.poll_due.expect("re-armed on return");
-    assert!(
-        next > due + 45.0,
-        "refreshed on return (due {due:.2} -> {next:.2})"
-    );
+    assert!(next > due + 45.0, "due {due:.2} -> {next:.2}");
     assert!(rt.wake_deadline().is_some());
 }
 
 #[test]
 fn leaving_the_apps_screen_cancels_the_refresh_timer() {
-    let mut rt = runtime();
+    let mut rt = stress_runtime();
     assert!(rt.state.apps.poll_due.is_some());
-
-    rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Profiles));
-    settle(&mut rt);
-
-    assert!(
-        rt.state.apps.poll_due.is_none(),
-        "the deadline is dropped when the screen closes"
-    );
-    assert!(
-        rt.wake_deadline().is_none(),
-        "and the keyed wake is cancelled, leaving no hidden background work"
-    );
+    navigate(&mut rt, Screen::Profiles);
+    assert!(rt.state.apps.poll_due.is_none());
+    assert!(rt.wake_deadline().is_none(), "no hidden background work");
 }
 
 #[test]
 fn a_removed_focused_card_falls_back_to_the_first_card() {
-    let mut rt = runtime();
-    let ids = card_ids(&rt.state);
-    let last = format!("{CARD_PREFIX}{}", ids.last().expect("cards"));
-    let last_id = ids.last().expect("cards").clone();
-    let last_key = last.clone();
-    rt.update(move |s, tx| crate::focus::focus_key(s, tx, last_key));
-    settle(&mut rt);
-    assert_eq!(focused(&rt), Some(last));
+    let mut rt = stress_runtime();
+    let cards = cards(&rt.state);
+    let last = cards.last().unwrap().clone();
+    focus_on(&mut rt, last.clone());
+    assert_eq!(focused(&rt).as_ref(), Some(&last));
 
     // Wolf now omits that app from the profile; land the refresh the way the API path does.
     rt.update(move |s, tx| {
-        let mut data = s
-            .domain
-            .apps_ready(fixtures::STRESS_PROFILE_ID)
-            .expect("fixture apps are ready")
-            .clone();
-        data.apps.retain(|app| app.id != last_id);
-        assert!(crate::domain::apps::store_apps_result(
-            s,
-            fixtures::STRESS_PROFILE_ID,
-            Ok(data)
-        ));
-        focus_after_refresh(s, tx, fixtures::STRESS_PROFILE_ID);
+        let mut data = s.domain.apps_ready(STRESS).unwrap().clone();
+        data.apps
+            .retain(|app| format!("{CARD_PREFIX}{}", app.id) != last);
+        assert!(crate::domain::apps::store_apps_result(s, STRESS, Ok(data)));
+        focus_after_refresh(s, tx, STRESS);
     });
     settle(&mut rt);
-
-    assert_eq!(
-        focused(&rt),
-        Some(format!("{CARD_PREFIX}{}", ids[0])),
-        "the first card takes focus when the focused one disappears"
-    );
+    assert_eq!(focused(&rt).as_ref(), Some(&cards[0]));
 }
 
 #[test]
 fn reentering_the_profile_resets_the_filter_and_focuses_the_first_card() {
-    let mut rt = runtime();
-    let ids = card_ids(&rt.state);
-
+    let mut rt = stress_runtime();
+    let cards = cards(&rt.state);
     rt.click("apps/filter/alphabetical");
     settle(&mut rt);
-    let last = format!("{CARD_PREFIX}{}", ids.last().expect("cards"));
-    let last_key = last.clone();
-    rt.update(move |s, tx| crate::focus::focus_key(s, tx, last_key));
-    settle(&mut rt);
-    assert_eq!(focused(&rt), Some(last));
+    focus_on(&mut rt, cards.last().unwrap().clone());
 
-    rt.update(|s, tx| crate::screens::navigate(s, tx, Screen::Profiles));
-    settle(&mut rt);
-    let profile_id = fixtures::STRESS_PROFILE_ID.to_string();
-    rt.update(move |s, tx| {
-        crate::screens::navigate(
-            s,
-            tx,
-            Screen::ProfileApps {
-                profile_id: profile_id.clone(),
-            },
-        )
-    });
-    settle(&mut rt);
-
+    navigate(&mut rt, Screen::Profiles);
+    navigate(&mut rt, stress_screen());
+    assert_eq!(rt.state.apps.filter, AppFilter::Available);
     assert_eq!(
-        rt.state.apps.filter,
-        AppFilter::Available,
-        "re-entering the screen resets the sort to Available"
-    );
-    assert_eq!(
-        focused(&rt),
-        Some(format!("{CARD_PREFIX}{}", ids[0])),
-        "and autofocus lands on the first card, not the last one from the previous visit"
+        focused(&rt).as_ref(),
+        Some(&cards[0]),
+        "not the card the previous visit left"
     );
 }

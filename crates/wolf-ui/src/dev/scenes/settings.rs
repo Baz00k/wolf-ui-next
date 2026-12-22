@@ -144,22 +144,16 @@ pub fn changed(s: &mut State) {
     focus(s, device_key(DeviceSetting::Mouse));
 }
 
-fn update_row(s: &mut State, outcome: Option<PullOutcome>) {
+fn update_row(s: &mut State, outcome: PullOutcome) {
     page(s);
-    if let Some(outcome) = outcome {
-        s.domain.pulls.finish(fixtures::WOLF_UI_IMAGE, outcome);
-    }
+    s.domain.pulls.finish(fixtures::WOLF_UI_IMAGE, outcome);
     focus(s, image_updates::UPDATE_KEY);
-}
-
-/// `--scene settings-update`: nothing tried yet; the row offers "Check for updates".
-pub fn update_unchecked(s: &mut State) {
-    update_row(s, None);
 }
 
 /// `--scene settings-update-pulling`: a Wolf UI update 63 % done, the row focused.
 pub fn update_pulling(s: &mut State) {
-    update_row(s, None);
+    page(s);
+    focus(s, image_updates::UPDATE_KEY);
     let source = fixtures::WOLF_UI_IMAGE;
     s.domain
         .pulls
@@ -169,17 +163,17 @@ pub fn update_pulling(s: &mut State) {
 
 /// `--scene settings-update-current`: the check found nothing newer.
 pub fn update_current(s: &mut State) {
-    update_row(s, Some(PullOutcome::UpToDate));
+    update_row(s, PullOutcome::UpToDate);
 }
 
 /// `--scene settings-update-downloaded`: a new image is on disk, used from the next session.
 pub fn update_downloaded(s: &mut State) {
-    update_row(s, Some(PullOutcome::Downloaded));
+    update_row(s, PullOutcome::Downloaded);
 }
 
 /// `--scene settings-update-pull-failed`: the download failed; the row offers to try again.
 pub fn update_pull_failed(s: &mut State) {
-    update_row(s, Some(PullOutcome::Failed));
+    update_row(s, PullOutcome::Failed);
 }
 
 /// `--scene settings-update-failed`: the image lookup failed; the row checks again.

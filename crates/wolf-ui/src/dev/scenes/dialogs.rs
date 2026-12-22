@@ -14,27 +14,13 @@ const COOP_LOBBY: &str = "fixture-lobby-coop";
 
 /// The app actions menu over Alice's grid.
 pub fn app(s: &mut State) {
-    apps_base(s, fixtures::ALICE_PROFILE_ID);
-    open(
-        s,
-        Dialog::app_actions(
-            fixtures::ALICE_PROFILE_ID.to_string(),
-            ALICE_STEAM.to_string(),
-        ),
-    );
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
     rune::scene_focus("dialog/app/start", true);
 }
 
 /// The co-op branch: the "Protect lobby?" question.
 pub fn app_protect(s: &mut State) {
-    apps_base(s, fixtures::ALICE_PROFILE_ID);
-    open(
-        s,
-        Dialog::app_actions(
-            fixtures::ALICE_PROFILE_ID.to_string(),
-            ALICE_STEAM.to_string(),
-        ),
-    );
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
     s.dialogs.set_app_step(AppStep::ProtectCoop);
     s.focus.seed("dialog/protect/no");
     rune::scene_focus("dialog/protect/no", true);
@@ -42,53 +28,30 @@ pub fn app_protect(s: &mut State) {
 
 /// The co-op branch: "Choose lobby PIN" with two digits entered.
 pub fn app_coop_pin(s: &mut State) {
-    apps_base(s, fixtures::ALICE_PROFILE_ID);
-    open(
-        s,
-        Dialog::app_actions(
-            fixtures::ALICE_PROFILE_ID.to_string(),
-            ALICE_STEAM.to_string(),
-        ),
-    );
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
     s.dialogs.set_app_step(AppStep::CoopPin(vec![1, 2]));
     s.focus.seed(pin::digit_key(3));
     rune::scene_focus(pin::digit_key(3), true);
 }
 
 pub fn app_playing(s: &mut State) {
-    apps_base(s, fixtures::STRESS_PROFILE_ID);
-    open(
-        s,
-        Dialog::app_actions(
-            fixtures::STRESS_PROFILE_ID.to_string(),
-            ARCADE_02.to_string(),
-        ),
-    );
+    app_menu(s, fixtures::STRESS_PROFILE_ID, ARCADE_02);
     rune::scene_focus("dialog/app/connect", true);
 }
 
 /// The not-installed case: only Download is offered.
 pub fn app_missing(s: &mut State) {
-    apps_base(s, fixtures::ALICE_PROFILE_ID);
-    open(
-        s,
-        Dialog::app_actions(
-            fixtures::ALICE_PROFILE_ID.to_string(),
-            BROKEN_PULL.to_string(),
-        ),
-    );
+    app_menu(s, fixtures::ALICE_PROFILE_ID, BROKEN_PULL);
     rune::scene_focus("dialog/app/download", true);
 }
 
 pub fn app_busy(s: &mut State) {
-    apps_base(s, fixtures::ALICE_PROFILE_ID);
-    let profile_id = fixtures::ALICE_PROFILE_ID.to_string();
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
     s.domain.pending_app_action = Some(crate::domain::PendingAppAction {
-        profile_id: profile_id.clone(),
+        profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
         app_id: ALICE_STEAM.to_string(),
         action: crate::domain::AppAction::Start,
     });
-    open(s, Dialog::app_actions(profile_id, ALICE_STEAM.to_string()));
     rune::scene_focus("dialog/app/coop", true);
 }
 
@@ -137,34 +100,22 @@ pub fn profile_pin(s: &mut State) {
     rune::scene_focus(pin::digit_key(3), true);
 }
 
-/// The profile PIN gate after a wrong PIN: the prompt closes and an error toast carries the
-/// message, because there is no inline error state.
-pub fn profile_pin_wrong(s: &mut State) {
-    profiles_base(s);
-    s.toasts.push(
-        &mut rune::Tx::default(),
-        crate::ui::toast::ToastKind::Error,
-        crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
-        None,
-    );
-    s.focus.seed("profiles/card/bob");
-}
-
 fn profiles_base(s: &mut State) {
     fixtures::fill(s);
     s.images.fixtures = true;
     s.screen = Screen::Profiles;
 }
 
-fn apps_base(s: &mut State, profile_id: &str) {
+/// An app's action menu over its profile's grid.
+fn app_menu(s: &mut State, profile_id: &str, app_id: &str) {
     fixtures::fill(s);
     s.images.fixtures = true;
-    // The app dialog scenes show a clean "check for update" row; drop the fixture pull so it is
-    // not rendered as in-flight.
+    // Drop the fixture pull, so the menu shows a clean "check for update" row.
     s.domain.pulls = Default::default();
     s.screen = Screen::ProfileApps {
         profile_id: profile_id.to_string(),
     };
+    open(s, Dialog::app_actions(profile_id, app_id));
 }
 
 fn open(s: &mut State, dialog: Dialog) {
