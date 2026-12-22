@@ -328,11 +328,6 @@ impl<S> Focus<S> {
         self.stored_in = self.builds.get();
     }
 
-    /// Whether a snapshot was stored since the screen's focus was last reset.
-    pub fn snapped(&self) -> bool {
-        self.snapped
-    }
-
     /// Whether the snapshot describes the frame on screen: read, and no frame built since.
     fn fresh(&self) -> bool {
         self.snapped && self.stored_in == self.builds.get()
@@ -340,7 +335,7 @@ impl<S> Focus<S> {
 
     /// Whether `key` is a candidate in the snapshot. An open modal traps focus: what lies behind
     /// it is not.
-    pub fn has(&self, key: &str, modal_open: bool) -> bool {
+    fn has(&self, key: &str, modal_open: bool) -> bool {
         self.items
             .iter()
             .any(|i| i.key == key && i.live(modal_open))

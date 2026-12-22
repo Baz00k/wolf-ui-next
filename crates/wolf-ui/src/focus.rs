@@ -199,11 +199,6 @@ pub fn pointer_pressed(s: &mut State, tx: &mut Tx, p: &rune::PointerEvent) {
 }
 
 fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
-    // Controls not built on `ui::interactive` are recognised from the snapshot. Reads run in the
-    // order they are asked, so this one is stored before the pick below resolves.
-    if !s.focus.core.snapped() {
-        refresh(s, tx);
-    }
     // Settle our own focus request against Rune's commit before comparing with it.
     s.focus.core.settle(tx.focused());
     // What Rune shows right now. The pick below runs deferred, with a `Tx` that does not carry
@@ -222,25 +217,15 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
         y,
         rune::Pick::new().interactive(true),
         move |s: &mut State, picked, tx| {
-            let Some(picked) = picked else {
+            // A gap between controls picks their container, which is no target, and hovering a
+            // disabled control changes nothing: both keep the current focus.
+            let Some(key) = picked
+                .as_ref()
+                .and_then(|picked| picked.data::<crate::ui::interactive::FocusTarget>())
+                .filter(|target| target.enabled)
+                .map(|target| target.key.clone())
+            else {
                 return;
-            };
-            let key = match picked.data::<crate::ui::interactive::FocusTarget>() {
-                Some(target) if target.enabled => target.key.clone(),
-                // A disabled control: hovering it changes nothing.
-                Some(_) => return,
-                // Not built on the shared primitive (scene and test focusables): the snapshot
-                // says whether it is a focus target. A gap between controls picks their
-                // container, which is none, and keeps the current focus.
-                None => {
-                    let Some(key) = picked.key().map(str::to_owned) else {
-                        return;
-                    };
-                    if !s.focus.core.has(&key, modal_open(s)) {
-                        return;
-                    }
-                    key
-                }
             };
             // `shown` is the control Rune drew the focus ring on when the pointer moved.
             match s.focus.core.pointer(why, &key, shown.as_deref()) {
