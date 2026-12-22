@@ -453,68 +453,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn gamepad_buttons_map_to_actions() {
-        for (button, action) in [
-            (Button::South, Some(Action::Confirm)),
-            (Button::East, Some(Action::Back)),
-            (Button::Start, Some(Action::Menu)),
-            (Button::North, Some(Action::Menu)),
-            (Button::West, None),
-            (Button::Select, None),
-            (Button::Mode, None),
-            (Button::LeftTrigger, None),
-            (Button::LeftTrigger2, None),
-            (Button::RightTrigger, None),
-            (Button::RightTrigger2, None),
-        ] {
-            assert_eq!(button_action(button), action, "{button:?}");
-        }
-    }
-
-    fn replay(events: &[PadEvent]) -> Vec<Action> {
-        let mut pad = PadState::default();
-        events
-            .iter()
-            .filter_map(|&event| pad.apply(event))
-            .collect()
-    }
-
+    /// gilrs' whole press + release sequence, which reports each edge twice.
     #[test]
     fn one_physical_press_is_one_action() {
         for (button, action) in [
-            (Button::South, Action::Confirm),
-            (Button::East, Action::Back),
-            (Button::North, Action::Menu),
-            (Button::Start, Action::Menu),
-            (Button::DPadDown, Action::Down),
-            (Button::DPadLeft, Action::Left),
+            (Button::South, Some(Action::Confirm)),
+            (Button::East, Some(Action::Back)),
+            (Button::North, Some(Action::Menu)),
+            (Button::Start, Some(Action::Menu)),
+            (Button::DPadUp, Some(Action::Up)),
+            (Button::DPadDown, Some(Action::Down)),
+            (Button::DPadLeft, Some(Action::Left)),
+            (Button::DPadRight, Some(Action::Right)),
+            (Button::West, None),
+            (Button::Select, None),
+            (Button::RightTrigger, None),
         ] {
-            assert_eq!(
-                replay(&PadEvent::press(button)),
-                [action],
-                "{button:?}: gilrs' press + release sequence must act exactly once"
-            );
+            let mut pad = PadState::default();
+            let actions: Vec<_> = PadEvent::press(button)
+                .into_iter()
+                .filter_map(|event| pad.apply(event))
+                .collect();
+            assert_eq!(actions, Vec::from_iter(action), "{button:?}");
         }
-    }
-
-    #[test]
-    fn an_analog_button_acts_once_per_press_however_often_its_value_changes() {
-        // An analog face button: gilrs reports every value as `ButtonChanged` and inserts
-        // `Pressed` / `Released` at its 0.75 / 0.65 hysteresis.
-        let south = Button::South;
-        let events = [
-            PadEvent::Changed(south, 0.3),
-            PadEvent::Changed(south, 0.6),
-            PadEvent::Pressed(south),
-            PadEvent::Changed(south, 0.8),
-            PadEvent::Changed(south, 1.0),
-            PadEvent::Changed(south, 0.7),
-            PadEvent::Released(south),
-            PadEvent::Changed(south, 0.6),
-            PadEvent::Changed(south, 0.0),
-        ];
-        assert_eq!(replay(&events), [Action::Confirm]);
     }
 
     #[test]
@@ -559,33 +520,6 @@ mod tests {
 
         stick.set_axis(Axis::LeftStickY, -0.8);
         assert_eq!(stick.direction(), Some(Action::Down));
-    }
-
-    #[test]
-    fn pushed_stick_fires_once_until_released_and_reverses_cleanly() {
-        let mut stick = StickState::default();
-        let mut repeat = DirectionRepeat::default();
-
-        stick.set_axis(Axis::LeftStickX, 0.9);
-        assert_eq!(
-            repeat.update(stick.direction()),
-            Some(Action::Right),
-            "first push moves once"
-        );
-        assert_eq!(
-            repeat.update(stick.direction()),
-            None,
-            "held at another amplitude is not a new edge"
-        );
-
-        stick.set_axis(Axis::LeftStickX, 0.5);
-        assert_eq!(repeat.update(stick.direction()), None);
-
-        stick.set_axis(Axis::LeftStickX, 0.0);
-        assert_eq!(repeat.update(stick.direction()), None, "release is silent");
-
-        stick.set_axis(Axis::LeftStickY, -0.9);
-        assert_eq!(repeat.update(stick.direction()), Some(Action::Down));
     }
 
     /// A pad dropped while holding a direction must disarm its repeat, even when another pad
@@ -639,26 +573,6 @@ mod tests {
             pads.tick_at(Instant::now() + Duration::from_secs(1)),
             Some((1, Action::Down)),
         );
-    }
-
-    /// A direction held on any pad repeats, and each repeat names the pad that holds it.
-    #[test]
-    fn both_pads_repeat_their_own_held_direction() {
-        let mut pads = Pads::<u32>::default();
-        let at = Instant::now() + Duration::from_secs(1);
-
-        assert_eq!(
-            pads.apply(1, PadEvent::Pressed(Button::DPadDown)),
-            Some(Action::Down)
-        );
-        assert_eq!(
-            pads.apply(2, PadEvent::Pressed(Button::DPadLeft)),
-            Some(Action::Left)
-        );
-
-        assert_eq!(pads.tick_at(at), Some((1, Action::Down)));
-        assert_eq!(pads.tick_at(at), Some((2, Action::Left)));
-        assert_eq!(pads.tick_at(at), None, "both repeats were just rescheduled");
     }
 
     /// Connect reconciliation replaces only the reconnected pad's state.

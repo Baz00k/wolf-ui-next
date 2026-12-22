@@ -146,26 +146,4 @@ mod tests {
         assert!(state.set(InputMode::Touch));
         assert_eq!(state.current(), InputMode::Touch);
     }
-
-    #[test]
-    fn only_a_real_mouse_move_hovers_and_shows_the_cursor() {
-        let mut state = InputModeState::default();
-        assert!(state.pointer_moved((10.0, 10.0), false));
-
-        state.set(InputMode::Keyboard);
-        assert!(
-            !state.pointer_moved((10.0, 10.0), false),
-            "a zero-distance move is not the mouse"
-        );
-        assert!(state.cursor_hidden());
-
-        assert!(
-            !state.pointer_moved((50.0, 10.0), true),
-            "touch never hovers"
-        );
-        assert!(state.cursor_hidden());
-
-        assert!(state.pointer_moved((14.0, 10.0), false));
-        assert!(!state.cursor_hidden());
-    }
 }

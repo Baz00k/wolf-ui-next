@@ -129,43 +129,30 @@ mod tests {
     }
 
     #[test]
-    fn direction_change_fires_once_and_waits_before_repeating() {
+    fn a_held_direction_acts_once_then_repeats_on_the_product_schedule() {
         let t0 = Instant::now();
+        let just_before = Duration::from_millis(1);
         let mut repeat = DirectionRepeat::default();
+        let right = Some(Action::Right);
 
-        assert_eq!(
-            repeat.update_at(t0, Some(Action::Right)),
-            Some(Action::Right)
-        );
-        assert_eq!(repeat.update_at(t0, Some(Action::Right)), None);
-        assert_eq!(
-            repeat.tick_at(t0),
-            None,
-            "no repeat inside the initial delay"
-        );
-        assert_eq!(
-            repeat.tick_at(t0 + INITIAL_REPEAT_DELAY - Duration::from_millis(1)),
-            None,
-        );
-        assert_eq!(
-            repeat.tick_at(t0 + INITIAL_REPEAT_DELAY),
-            Some(Action::Right),
-        );
-    }
+        assert_eq!(repeat.update_at(t0, right), right);
+        assert_eq!(repeat.update_at(t0, right), None, "still held, not a press");
 
-    #[test]
-    fn repeats_every_repeat_delay_after_the_initial_one() {
-        let t0 = Instant::now();
-        let mut repeat = DirectionRepeat::default();
-        repeat.update_at(t0, Some(Action::Down));
-
-        let first = t0 + INITIAL_REPEAT_DELAY;
-        assert_eq!(repeat.tick_at(first), Some(Action::Down));
-        assert_eq!(
-            repeat.tick_at(first + REPEAT_DELAY - Duration::from_millis(1)),
-            None
-        );
-        assert_eq!(repeat.tick_at(first + REPEAT_DELAY), Some(Action::Down));
+        let mut due = t0 + INITIAL_REPEAT_DELAY;
+        for _ in 0..3 {
+            assert_eq!(repeat.tick_at(due - just_before), None);
+            assert_eq!(
+                repeat.wait_duration_at(due - just_before),
+                Some(just_before),
+                "the thread sleeps exactly until the repeat"
+            );
+            assert_eq!(
+                repeat.wait_duration_at(due + just_before),
+                Some(Duration::ZERO)
+            );
+            assert_eq!(repeat.tick_at(due), right);
+            due += REPEAT_DELAY;
+        }
     }
 
     #[test]
@@ -188,24 +175,6 @@ mod tests {
         assert_eq!(
             repeat.update_at(t0 + Duration::from_secs(2), Some(Action::Up)),
             Some(Action::Up),
-        );
-    }
-
-    #[test]
-    fn wait_duration_points_at_the_next_repeat() {
-        let t0 = Instant::now();
-        let mut repeat = DirectionRepeat::default();
-        repeat.update_at(t0, Some(Action::Left));
-
-        assert_eq!(repeat.wait_duration_at(t0), Some(INITIAL_REPEAT_DELAY));
-        assert_eq!(
-            repeat.wait_duration_at(t0 + Duration::from_millis(100)),
-            Some(INITIAL_REPEAT_DELAY - Duration::from_millis(100)),
-        );
-        assert_eq!(
-            repeat.wait_duration_at(t0 + Duration::from_secs(5)),
-            Some(Duration::ZERO),
-            "an overdue repeat wakes immediately",
         );
     }
 }

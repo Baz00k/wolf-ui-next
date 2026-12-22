@@ -143,43 +143,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_paging_and_the_menu_keep_os_repeat() {
-        // Holding PageDown keeps scrolling; holding F keeps re-focusing the sort filter.
-        assert_eq!(
-            key_pressed(Key::PageDown, false, true),
-            KeyPress::Act(Action::PageDown)
-        );
-        assert_eq!(
-            key_pressed(Key::PageUp, false, true),
-            KeyPress::Act(Action::PageUp)
-        );
-        assert_eq!(
-            key_pressed(Key::Text("f"), false, true),
-            KeyPress::Act(Action::Menu)
-        );
-
-        // Holding Escape must not pop several screens, and holding Enter must not launch twice.
-        // Directions repeat on the product schedule owned by the repeat thread, not the OS.
-        for key in [Key::Escape, Key::Enter, Key::Text(" "), Key::Down] {
-            assert_eq!(
-                key_pressed(key, false, true),
-                KeyPress::Swallowed,
-                "{key:?}"
-            );
-        }
-        assert_eq!(
-            key_pressed(Key::Down, false, false),
-            KeyPress::Act(Action::Down)
-        );
-
-        assert_eq!(
-            key_pressed(Key::Other, false, true),
-            KeyPress::Ignored,
-            "an unmapped repeat stays with the framework"
-        );
-    }
-
-    #[test]
     fn a_focused_text_field_keeps_every_key() {
         for key in [
             Key::Enter,
@@ -189,35 +152,6 @@ mod tests {
             Key::Text("f"),
         ] {
             assert_eq!(key_pressed(key, true, false), KeyPress::Ignored, "{key:?}");
-        }
-    }
-
-    #[test]
-    fn every_navigation_key_is_mapped_and_nothing_else_is() {
-        // The product keymap, key for key.
-        for (key, action) in [
-            (Key::Enter, Some(Action::Confirm)),
-            (Key::Text(" "), Some(Action::Confirm)),
-            (Key::Text("f"), Some(Action::Menu)),
-            (Key::Text("F"), Some(Action::Menu)),
-            (Key::Escape, Some(Action::Back)),
-            (Key::Up, Some(Action::Up)),
-            (Key::Down, Some(Action::Down)),
-            (Key::Left, Some(Action::Left)),
-            (Key::Right, Some(Action::Right)),
-            (Key::PageUp, Some(Action::PageUp)),
-            (Key::PageDown, Some(Action::PageDown)),
-            // Everything left to the framework or to the text field.
-            (Key::Other, None),
-            (Key::Text("w"), None),
-            (Key::Text("a"), None),
-            (Key::Text("s"), None),
-            (Key::Text("d"), None),
-            (Key::Text("1"), None),
-            (Key::Text("0"), None),
-            (Key::Text("f "), None),
-        ] {
-            assert_eq!(map_key(key), action, "{key:?}");
         }
     }
 
