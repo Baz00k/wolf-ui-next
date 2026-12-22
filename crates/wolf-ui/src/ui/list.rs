@@ -39,9 +39,11 @@ fn metrics(width: f32) -> Metrics {
     let value = 18.0;
     let heading = 14.0;
     Metrics {
-        min_h: bp::at(width, 80.0, 88.0, 88.0, 88.0),
+        // The tallest row without wrapped text (a button beside the title, a line below) fits the
+        // minimum, so a row that changes state never moves the rows under it.
+        min_h: 88.0,
         pad_x: bp::at(width, 16.0, 24.0, 24.0, 24.0),
-        pad_y: bp::at(width, 14.0, 16.0, 16.0, 16.0),
+        pad_y: 11.0,
         title: TextStyle::new(title, 600.0).lh(title * 1.25),
         description: TextStyle::new(body, 400.0).lh(body * 1.45),
         value: TextStyle::new(value, 500.0).lh(value * 1.25),
@@ -92,9 +94,6 @@ pub enum Trailing {
     /// [`Self::Busy`] with a known percentage, also drawn as a bar along the bottom of the row.
     Progress(Cow<'static, str>, u8),
 }
-
-/// Padding above and below a [`Trailing::Action`] label.
-const ACTION_PAD_Y: f32 = space::S2;
 
 /// One focusable row. Build with [`ListRow::new`], finish with [`ListRow::on_press_tx`].
 pub struct ListRow {
@@ -226,17 +225,7 @@ impl ListRow {
                     .wrap(),
             );
         if loading {
-            // A label drawn as a button is taller than plain text; hold its height.
-            let pad = match self.trailing {
-                Some(Trailing::Action(_)) => ACTION_PAD_Y,
-                _ => 0.0,
-            };
-            let height = m.value.line_height + pad * 2.0;
-            line = line.child(
-                el().h(height)
-                    .center()
-                    .child(crate::ui::skeleton_still(96.0, m.value.size)),
-            );
+            line = line.child(crate::ui::skeleton_still(96.0, m.value.size));
         } else if let Some(trailing) = self.trailing {
             line = line.child(trailing_el(trailing, &m));
         }
@@ -322,7 +311,7 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
             el().key("action")
                 .a11y_hidden()
                 .px(space::S5)
-                .py(ACTION_PAD_Y)
+                .py(space::S2)
                 .radius(radius::LG)
                 .fill(c.secondary)
                 .border(border::HAIRLINE, c.border)

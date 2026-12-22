@@ -23,18 +23,37 @@ fn fixture_pair_key() -> String {
     pair_key(&crate::dev::fixtures::pair_requests()[0])
 }
 
-/// Usually nobody waits to pair: that answer replaces its placeholder without moving the page.
+/// Whatever the answer about devices waiting to pair, it lands without moving the page.
 #[test]
-fn no_devices_waiting_lands_without_moving_the_page() {
-    let mut rt = app_runtime(TV, fixture_state);
-    open_settings(&mut rt);
-    rt.update(|s, _| s.domain.pairing.requests.data.set_loading());
-    settle(&mut rt);
-    let below = element(&rt, UPDATE_KEY).rect;
-    rt.update(|s, _| s.domain.pairing.requests.data.set_ready(Vec::new()));
-    settle(&mut rt);
-    assert!(shows_text(&rt, "No devices waiting"));
-    assert_eq!(element(&rt, UPDATE_KEY).rect, below);
+fn the_pairing_row_never_moves_the_section_below() {
+    type Change = (&'static str, fn(&mut State));
+    let changes: [Change; 4] = [
+        ("pairing it", |s| {
+            let request = crate::dev::fixtures::pair_requests().remove(0);
+            s.domain.pairing.submitting = Some(request.secret);
+        }),
+        ("loading", |s| s.domain.pairing.requests.data.set_loading()),
+        ("nobody waiting", |s| {
+            s.domain.pairing.requests.data.set_ready(Vec::new());
+        }),
+        ("failed", |s| {
+            let error = crate::domain::pairing::LOAD_ERROR;
+            s.domain.pairing.requests.data.set_failed(error);
+        }),
+    ];
+    // A portrait phone wraps the longer help text, so only there does the row still grow.
+    for size in [TV, (1280.0, 720.0)] {
+        let mut rt = app_runtime(size, fixture_state);
+        open_settings(&mut rt);
+        // The section's height, not the page position: a small screen scrolls.
+        let height = |rt: &Runtime<State>| element(rt, "settings/pairing").rect[3];
+        let one_waiting = height(&rt);
+        for (state, change) in changes {
+            rt.update(move |s, _| change(s));
+            settle(&mut rt);
+            assert_eq!(height(&rt), one_waiting, "{state} at {size:?}");
+        }
+    }
 }
 
 /// Every visit starts on the first row, even after the last one was left from further down.

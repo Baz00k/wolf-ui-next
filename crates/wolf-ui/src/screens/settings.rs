@@ -30,7 +30,6 @@ pub const DEVICE_RETRY_KEY: &str = "settings/device/retry";
 pub const PAIRING_REFRESH_KEY: &str = "settings/pairing/refresh";
 
 const NEXT_SESSION_NOTE: &str = "Applies the next time you connect";
-const PAIRING_HELP: &str = "In Moonlight on the new device, pick this server to get a PIN.";
 const NOT_STREAMING: &str = "Device settings are available while streaming from Moonlight.";
 
 /// Focus key of a device setting row.
@@ -284,11 +283,7 @@ fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
     let rows = match &s.domain.pairing.requests.data {
         Loadable::NotLoaded | Loadable::Loading => {
             vec![
-                // Usually nobody is waiting: hold that row's height so the section below doesn't
-                // move when the answer lands.
                 ListRow::new("settings/pairing/loading", "Devices waiting to pair", width)
-                    .description(PAIRING_HELP)
-                    .trailing(Trailing::Action("Check again".into()))
                     .loading(),
             ]
         }
@@ -301,7 +296,7 @@ fn pairing_section(s: &State, grant: PairingGrant, width: f32) -> El {
         ],
         Loadable::Ready(requests) if requests.is_empty() => vec![
             ListRow::new(PAIRING_REFRESH_KEY, "No devices waiting", width)
-                .description(PAIRING_HELP)
+                .description("In Moonlight on the new device, pick this server to get a PIN.")
                 .action_label("Check again")
                 .trailing(Trailing::Action("Check again".into()))
                 .on_press_tx(refresh),

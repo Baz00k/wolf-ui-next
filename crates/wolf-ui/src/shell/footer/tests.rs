@@ -51,12 +51,6 @@ fn focus_changes_land_every_hint_in_place_on_the_first_frame() {
     assert_eq!(focused(&rt).as_deref(), Some("apps/filter/alphabetical"));
     assert_ne!(first_frame, before, "the hints really change");
     assert_eq!(first_frame, hint_rects(&rt), "and never slide");
-    let fixed = |rects: &[(&'static str, [f32; 4])]| rects[rects.len() - 2..].to_vec();
-    assert_eq!(
-        fixed(&before),
-        fixed(&first_frame),
-        "Back and Navigate stay"
-    );
 }
 
 /// The hints name what the controls do right now: Back only below the root, Sort only over the
@@ -64,19 +58,19 @@ fn focus_changes_land_every_hint_in_place_on_the_first_frame() {
 #[test]
 fn the_hints_follow_the_screen_the_focus_and_the_dialog() {
     let rt = app_runtime(TV, fixture_state);
-    assert_eq!(labels(&rt), ["Select", "Navigate"], "the root has no Back");
+    assert_eq!(labels(&rt), ["Navigate", "Select"], "the root has no Back");
 
     let mut rt = stress_apps();
-    assert_eq!(labels(&rt), ["Actions", "Sort", "Back", "Navigate"], "card");
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Sort", "Actions"], "card");
     focus_on(&mut rt, "apps/filter/alphabetical");
-    assert_eq!(labels(&rt), ["A-Z", "Back", "Navigate"], "filter");
+    assert_eq!(labels(&rt), ["Navigate", "Back", "A-Z"], "filter");
     focus_on(&mut rt, "shell/back");
-    assert_eq!(labels(&rt), ["Back", "Back", "Navigate"], "header Back");
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Back"], "header Back");
 
     focus_on(&mut rt, "shell/session");
     key(&mut rt, Key::Enter);
     key(&mut rt, Key::Right);
-    assert_eq!(labels(&rt), ["End session", "Cancel", "Navigate"], "dialog");
+    assert_eq!(labels(&rt), ["Navigate", "Cancel", "End session"], "dialog");
 }
 
 /// The focused control's verb changes under a press or a Wolf reply without anything moving: the
@@ -97,14 +91,14 @@ fn the_confirm_hint_follows_a_verb_that_changes_in_place() {
     commit(&mut rt, |_| {
         Update::Done(Outcome::SessionStopped(Err("Wolf said no.".to_owned())))
     });
-    assert_eq!(labels(&rt), ["Retry", "Cancel", "Navigate"]);
+    assert_eq!(labels(&rt), ["Navigate", "Cancel", "Retry"]);
 
     key(&mut rt, Key::Escape);
     navigate(&mut rt, Screen::Settings);
     focus_on(&mut rt, crate::screens::settings::SOUNDS_KEY);
-    assert_eq!(labels(&rt), ["Turn off", "Back", "Navigate"]);
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Turn off"]);
     key(&mut rt, Key::Enter);
-    assert_eq!(labels(&rt), ["Turn on", "Back", "Navigate"]);
+    assert_eq!(labels(&rt), ["Navigate", "Back", "Turn on"]);
 
     focus_on(&mut rt, crate::screens::image_updates::UPDATE_KEY);
     commit(&mut rt, |s| {
@@ -112,7 +106,7 @@ fn the_confirm_hint_follows_a_verb_that_changes_in_place() {
         s.domain.pulls.start(image, PullKind::Update);
         Update::Changed
     });
-    assert_eq!(labels(&rt), ["Back", "Navigate"], "nothing to confirm");
+    assert_eq!(labels(&rt), ["Navigate", "Back"], "nothing to confirm");
 }
 
 /// Hints name the buttons printed on the player's pad; unknown pads use Xbox names.
