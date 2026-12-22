@@ -23,6 +23,20 @@ fn fixture_pair_key() -> String {
     pair_key(&crate::dev::fixtures::pair_requests()[0])
 }
 
+/// Usually nobody waits to pair: that answer replaces its placeholder without moving the page.
+#[test]
+fn no_devices_waiting_lands_without_moving_the_page() {
+    let mut rt = app_runtime(TV, fixture_state);
+    open_settings(&mut rt);
+    rt.update(|s, _| s.domain.pairing.requests.data.set_loading());
+    settle(&mut rt);
+    let below = element(&rt, UPDATE_KEY).rect;
+    rt.update(|s, _| s.domain.pairing.requests.data.set_ready(Vec::new()));
+    settle(&mut rt);
+    assert!(shows_text(&rt, "No devices waiting"));
+    assert_eq!(element(&rt, UPDATE_KEY).rect, below);
+}
+
 /// Every visit starts on the first row, even after the last one was left from further down.
 #[test]
 fn settings_always_open_on_their_first_row() {

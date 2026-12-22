@@ -1,8 +1,8 @@
 //! The bottom action-hint bar: what Navigate / Back / Sort / Confirm do right now, with glyphs
 //! that match the device the user last touched.
 //!
-//! The hints come from [`State`]: the root scope, then an open dialog's scope, then the focused
-//! control's own Confirm verb ([`crate::ui::interactive::Confirm`], captured by [`crate::focus`]).
+//! The hints come from [`State`]: the screen or the open dialog, and the focused control's own
+//! Confirm verb ([`crate::ui::interactive::Confirm`], captured by [`crate::focus`]).
 //! Nothing polls.
 //!
 //! Geometry is fixed design points at every window size, so the global UI scale
@@ -61,10 +61,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .justify_end()
         .px(spacing)
         .gap(if narrow { space::S4 } else { space::S6 })
-        // Right-aligned hints, so a label change re-lays out every hint to its left. Rune
-        // animates layout by default, which slid the whole bar sideways on every focus move;
-        // land this bar's layout at once so hints take their final places on the frame they
-        // change.
+        // Rune animates layout by default, which would slide hints sideways when one before them
+        // comes or goes: land them in their final places on the frame they change.
         .instant_changes()
         // A hairline rule above the card fill.
         .border_sides([1.0, 0.0, 0.0, 0.0], c.border.alpha(0.15 * 0.3))
@@ -83,30 +81,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     bar
 }
 
-/// The hint list in display order: root scope, dialog scope, then the focused control. A hint
-/// keyed by action replaces an earlier one in place (`Cancel` takes the `Back` slot while a
-/// dialog is open), which is why the order below is root → dialog → accept.
+/// The hint list in display order. The bar is right-aligned, so a hint that changes moves only the
+/// ones before it: the focused control's verb, which changes on every focus move, comes first and
+/// the hints that rarely change sit at the fixed end.
 fn hints(s: &State) -> Vec<Hint> {
     let modal = s.dialogs.open.is_some();
     let mut hints = Vec::with_capacity(4);
-
-    hints.push(Hint {
-        key: "shell/footer/navigate",
-        kind: Kind::Navigate,
-        label: "Navigate".to_owned(),
-    });
-    if modal {
-        // An open dialog offers `Cancel "Cancel"`.
+    if let Some(label) = s.focus.current().and_then(|key| s.focus.confirm_of(key)) {
         hints.push(Hint {
-            key: "shell/footer/back",
-            kind: Kind::Cancel,
-            label: "Cancel".to_owned(),
-        });
-    } else if crate::shell::can_go_back(s) {
-        hints.push(Hint {
-            key: "shell/footer/back",
-            kind: Kind::Cancel,
-            label: "Back".to_owned(),
+            key: "shell/footer/select",
+            kind: Kind::Confirm,
+            label: label.to_owned(),
         });
     }
     if !modal && crate::screens::apps::sort_in_scope(s) {
@@ -118,13 +103,18 @@ fn hints(s: &State) -> Vec<Hint> {
             label: "Sort".to_owned(),
         });
     }
-    if let Some(label) = s.focus.current().and_then(|key| s.focus.confirm_of(key)) {
+    if crate::shell::can_go_back(s) {
         hints.push(Hint {
-            key: "shell/footer/select",
-            kind: Kind::Confirm,
-            label: label.to_owned(),
+            key: "shell/footer/back",
+            kind: Kind::Cancel,
+            label: if modal { "Cancel" } else { "Back" }.to_owned(),
         });
     }
+    hints.push(Hint {
+        key: "shell/footer/navigate",
+        kind: Kind::Navigate,
+        label: "Navigate".to_owned(),
+    });
     hints
 }
 

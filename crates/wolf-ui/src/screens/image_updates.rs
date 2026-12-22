@@ -48,13 +48,10 @@ fn update_row(s: &State, grant: UpdateGrant, image: &WolfUiImageState, width: f3
     let row = match s.domain.pulls.kind(&image.source) {
         Some(kind) => {
             let progress = s.domain.pulls.progress(&image.source);
-            row.trailing(Trailing::Busy(
-                format!("{} {progress}%", kind.progress_label()).into(),
-            ))
-            .action_label(format!("{} Wolf UI", kind.progress_label()))
-            // A running update has nothing to confirm.
-            .confirm(Confirm::Nothing)
-            .extra(ui::progress(progress))
+            row.trailing(Trailing::Progress(kind.progress_label().into(), progress))
+                .action_label(format!("{} Wolf UI", kind.progress_label()))
+                // A running update has nothing to confirm.
+                .confirm(Confirm::Nothing)
         }
         None => {
             let state = UpdateState::of(image.installed, s.domain.pulls.outcome(&image.source));
@@ -145,7 +142,8 @@ mod tests {
     use crate::domain::PullKind;
     use crate::state::Screen;
     use crate::test_support::{
-        TV, app_runtime, element, find, fixture_state, focus_on, focused, settle, shows_text,
+        TV, app_runtime, element, find, fixture_state, focus_on, focused, percent_shown, settle,
+        shows_text,
     };
 
     fn settings() -> State {
@@ -174,17 +172,35 @@ mod tests {
     }
 
     #[test]
-    fn a_running_pull_shows_progress_and_keeps_the_row_focused() {
+    fn a_running_pull_counts_up_in_place_and_keeps_the_row_focused() {
         let mut rt = app_runtime(TV, settings);
         focus_on(&mut rt, UPDATE_KEY);
+        let source = crate::dev::fixtures::WOLF_UI_IMAGE;
+        let place = |rt: &rune::Runtime<State>, shown: &str| {
+            let row = element(rt, UPDATE_KEY).path;
+            let found = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.path.starts_with(&row) && e.text.as_deref() == Some(shown))
+                .unwrap_or_else(|| panic!("no {shown:?} in the row"));
+            [found.rect[0], found.rect[1]]
+        };
+        let title = place(&rt, TITLE);
         rt.update(|s, _| {
-            let source = crate::dev::fixtures::WOLF_UI_IMAGE;
             s.domain.pulls.start(source, PullKind::Update);
-            s.domain.pulls.set_progress(source, 63);
         });
         settle(&mut rt);
-        assert!(shows_text(&rt, "Updating 63%"));
         assert!(rt.elements().iter().any(|e| e.role == "progressbar"));
+        let label = place(&rt, "Updating");
+        for (value, shown) in [(5, "5%"), (11, "11%"), (68, "68%"), (100, "100%")] {
+            rt.update(move |s, _| {
+                s.domain.pulls.set_progress(source, value);
+            });
+            settle(&mut rt);
+            assert_eq!(percent_shown(&rt), shown);
+            assert_eq!(place(&rt, "Updating"), label, "nothing moves at {shown}");
+            assert_eq!(place(&rt, TITLE), title, "nor the title at {shown}");
+        }
         assert_eq!(focused(&rt).as_deref(), Some(UPDATE_KEY));
     }
 

@@ -194,11 +194,11 @@ pub(super) fn buttons_for(
     let c = palette();
     let busy = state == Submit::Busy;
     let cancel = cancel_button("dialog-pin-cancel", busy).on_press_tx(super::back_press);
-    let glyph = if busy {
-        crate::ui::spinner(20.0, c.primary_foreground)
-    } else {
-        icon(&icon::CHECK, 20.0, c.primary_foreground)
-    };
+    let glyph = crate::ui::glyph_or_spinner(
+        icon(&icon::CHECK, 20.0, c.primary_foreground),
+        busy,
+        c.primary_foreground,
+    );
     let submit = Button::new(submit_label.to_owned())
         .key("dialog-pin-submit")
         .size(ButtonSize::Xl)

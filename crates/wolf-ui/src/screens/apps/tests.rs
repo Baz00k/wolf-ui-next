@@ -4,8 +4,8 @@ use super::*;
 use crate::dev::{fixtures, scenes};
 use crate::input::Action;
 use crate::test_support::{
-    TV, app_runtime, element, find, focus_on, focused, key, navigate, pad, press, settle,
-    shows_text,
+    TV, app_runtime, element, find, focus_on, focused, key, navigate, pad, percent_shown, press,
+    settle, shows_text,
 };
 
 const HD: (f32, f32) = (1280.0, 720.0);
@@ -180,7 +180,8 @@ fn a_pulling_card_shows_its_progress_on_the_poster() {
         }),
         "the bar {bar:?} sits inside a poster"
     );
-    assert!(shows_text(&rt, "Downloading 42%"));
+    assert!(shows_text(&rt, "Downloading"));
+    assert_eq!(percent_shown(&rt), "42%");
 }
 
 #[test]

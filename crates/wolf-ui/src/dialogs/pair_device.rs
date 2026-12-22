@@ -21,15 +21,7 @@ pub(super) fn view(s: &State, request: &PairRequest, digits: &[i64]) -> El {
     } else {
         Submit::from(digits.len() == PIN_DIGITS)
     };
-    let footer = pin::buttons_for(
-        if state == Submit::Busy {
-            "Pairing…"
-        } else {
-            "Pair"
-        },
-        state,
-        submit,
-    );
+    let footer = pin::buttons_for("Pair", state, submit);
     pin::pin_dialog(
         "Pair device",
         format!("Enter the PIN Moonlight shows on {}.", request.client_ip),

@@ -632,12 +632,15 @@ fn app_poster(s: &State, card: &AppCardData, layout: GridLayout, focused: bool, 
         ));
     }
     if let Some((kind, progress)) = pull {
-        badges = badges.child(badge(
-            BadgeVariant::WarningOverlay,
-            Some(Mark::Dot(c.warning_text)),
-            format!("{} {progress}%", kind.progress_label()),
-            STATUS_BADGE,
-        ));
+        badges = badges.child(
+            badge(
+                BadgeVariant::WarningOverlay,
+                Some(Mark::Dot(c.warning_text)),
+                kind.progress_label(),
+                STATUS_BADGE,
+            )
+            .child(ui::percent(progress, type_::BADGE, c.warning_text)),
+        );
     } else if unavailable {
         badges = badges.child(badge(
             BadgeVariant::Overlay,

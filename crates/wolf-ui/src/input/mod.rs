@@ -200,6 +200,10 @@ impl crate::ui::dialog::PointerHost for State {
     fn play_sound(&mut self, sound: Sound) {
         crate::audio::play(self, sound);
     }
+
+    fn control_pressed(&mut self, tx: &mut Tx) {
+        crate::focus::refresh_verbs(self, tx);
+    }
 }
 
 /// Route an action to focus or `screens` and play its sound when it did something.

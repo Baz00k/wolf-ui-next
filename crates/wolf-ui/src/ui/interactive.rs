@@ -142,6 +142,7 @@ pub fn interactive<S: PointerHost>(
             s.play_sound(sound);
         }
         on_press(s, tx);
+        s.control_pressed(tx);
     })
 }
 

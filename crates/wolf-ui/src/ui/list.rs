@@ -86,9 +86,15 @@ pub enum Trailing {
     /// What pressing the row does, drawn like a secondary button ("Check for updates") so an
     /// action row reads as pressable. Only the row takes focus; this is its label.
     Action(Cow<'static, str>),
-    /// A spinner and a short word: the row's action is running.
+    /// A short word and a spinner: the row's action is running. The spinner takes the chevron's
+    /// place, so a choice that starts saving doesn't move.
     Busy(Cow<'static, str>),
+    /// [`Self::Busy`] with a known percentage, also drawn as a bar along the bottom of the row.
+    Progress(Cow<'static, str>, u8),
 }
+
+/// Padding above and below a [`Trailing::Action`] label.
+const ACTION_PAD_Y: f32 = space::S2;
 
 /// One focusable row. Build with [`ListRow::new`], finish with [`ListRow::on_press_tx`].
 pub struct ListRow {
@@ -99,7 +105,6 @@ pub struct ListRow {
     trailing: Option<Trailing>,
     action_label: String,
     confirm: Confirm,
-    extra: Option<El>,
     width: f32,
 }
 
@@ -115,7 +120,6 @@ impl ListRow {
             description: None,
             note: None,
             trailing: None,
-            extra: None,
             width,
         }
     }
@@ -150,14 +154,11 @@ impl ListRow {
         self
     }
 
-    /// Full-width content under the text (a progress bar).
-    pub fn extra(mut self, extra: El) -> Self {
-        self.extra = Some(extra);
-        self
-    }
-
     pub fn on_press_tx<S: PointerHost>(self, on_press: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-        let busy = matches!(self.trailing, Some(Trailing::Busy(_)));
+        let busy = matches!(
+            self.trailing,
+            Some(Trailing::Busy(_) | Trailing::Progress(..))
+        );
         let toggle = match self.trailing {
             Some(Trailing::Toggle(on)) => Some(on),
             _ => None,
@@ -201,6 +202,10 @@ impl ListRow {
         // Title and value share the first line; description and note run the full width below,
         // so their wrapping never depends on the value's width (a loading row is exactly as
         // tall as the loaded one).
+        let bar = match self.trailing {
+            Some(Trailing::Progress(_, value)) => Some(value),
+            _ => None,
+        };
         let mut line = row()
             .key("line")
             .w_full()
@@ -221,7 +226,17 @@ impl ListRow {
                     .wrap(),
             );
         if loading {
-            line = line.child(crate::ui::skeleton_still(96.0, m.value.size));
+            // A label drawn as a button is taller than plain text; hold its height.
+            let pad = match self.trailing {
+                Some(Trailing::Action(_)) => ACTION_PAD_Y,
+                _ => 0.0,
+            };
+            let height = m.value.line_height + pad * 2.0;
+            line = line.child(
+                el().h(height)
+                    .center()
+                    .child(crate::ui::skeleton_still(96.0, m.value.size)),
+            );
         } else if let Some(trailing) = self.trailing {
             line = line.child(trailing_el(trailing, &m));
         }
@@ -255,8 +270,20 @@ impl ListRow {
             .px(m.pad_x)
             .py(m.pad_y)
             .child(text_col);
-        if let Some(extra) = self.extra {
-            content = content.child(extra);
+        if let Some(value) = bar {
+            // Out of the layout, in the row's bottom padding: the title stays where it was when
+            // the bar comes and goes.
+            content = content.child(
+                col()
+                    .key("bar")
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .justify_end()
+                    .px(m.pad_x)
+                    .pb(space::S3)
+                    .child(crate::ui::progress(value)),
+            );
         }
         content
     }
@@ -295,15 +322,24 @@ fn trailing_el(trailing: Trailing, m: &Metrics) -> El {
             el().key("action")
                 .a11y_hidden()
                 .px(space::S5)
-                .py(space::S2)
+                .py(ACTION_PAD_Y)
                 .radius(radius::LG)
                 .fill(c.secondary)
                 .border(border::HAIRLINE, c.border)
                 .child(value_text(label, c.secondary_foreground)),
         ),
         Trailing::Busy(value) => group
-            .child(crate::ui::spinner(20.0, c.foreground))
-            .child(value_text(value, c.foreground)),
+            .child(value_text(value, c.foreground))
+            .child(crate::ui::spinner(20.0, c.foreground)),
+        Trailing::Progress(value, percent) => group
+            .child(
+                row()
+                    .key("progress")
+                    .gap(space::S1)
+                    .child(value_text(value, c.foreground))
+                    .child(crate::ui::percent(percent, m.value, c.foreground)),
+            )
+            .child(crate::ui::spinner(20.0, c.foreground)),
     }
 }
 

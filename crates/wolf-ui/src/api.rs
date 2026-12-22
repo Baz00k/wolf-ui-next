@@ -57,6 +57,7 @@ pub fn commit(s: &mut State, tx: &mut Tx, update: Update) -> bool {
         // Data landing is not authored motion: snap to it (toasts still animate their entrance).
         tx.instant();
         crate::focus::claim_entry(s, tx);
+        crate::focus::refresh_verbs(s, tx);
     }
     changed
 }

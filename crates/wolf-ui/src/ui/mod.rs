@@ -29,7 +29,7 @@ pub use badge::{BadgeVariant, badge};
 pub use button::{Button, ButtonSize, ButtonVariant};
 pub use card::{card, card_trigger};
 pub use numpad::numpad;
-pub use progress::{progress, pulse, skeleton_still, spinner};
+pub use progress::{glyph_or_spinner, percent, progress, pulse, skeleton_still, spinner};
 pub use status_alert::{StatusAlertVariant, status_alert};
 
 #[cfg(test)]

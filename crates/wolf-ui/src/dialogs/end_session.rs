@@ -2,15 +2,19 @@
 //!
 //! A centred heading in an extra-large card, Cancel focused (the trap's first control) and
 //! disabled while the request is pending, and a failed request keeps the dialog open with an
-//! inline error alert and turns the confirm label into "Retry".
+//! inline error alert and turns the confirm label into "Retry". The alert stays while a retry
+//! runs, so the dialog doesn't shrink and grow again around the button.
 
 use rune::{El, Tx, row, text};
 
 use crate::domain::session::STOP_SESSION_ERROR;
 use crate::state::State;
 use crate::theme::{palette, space, type_};
-use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, WIDTH_XL, cancel_button};
-use crate::ui::{Button, ButtonSize, ButtonVariant, StatusAlertVariant, spinner, status_alert};
+use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, WIDTH_XL, cancel_button, icon_label};
+use crate::ui::icon::{self, icon};
+use crate::ui::{
+    Button, ButtonSize, ButtonVariant, StatusAlertVariant, glyph_or_spinner, status_alert,
+};
 
 use super::Dialog;
 
@@ -33,12 +37,11 @@ pub fn stop_settled(s: &mut State, tx: &mut Tx, ok: bool) {
     }
 }
 
-/// End session (or Retry): a new attempt clears the last failure until it settles.
+/// End session (or Retry).
 fn confirm_press(s: &mut State, tx: &mut Tx) {
     if s.domain.stopping_session {
         return;
     }
-    stop_settled(s, tx, true);
     if let Some(outcome) = crate::domain::stop_current_session(s) {
         crate::state::react(s, tx, outcome);
     }
@@ -47,23 +50,30 @@ fn confirm_press(s: &mut State, tx: &mut Tx) {
 pub(super) fn view(s: &State, failed: bool) -> El {
     let c = palette();
     let pending = s.domain.stopping_session;
-    let confirm_label = if failed { "Retry" } else { "End session" };
+    let (confirm_label, confirm_icon) = if failed {
+        ("Retry", &icon::ARROW_PATH)
+    } else {
+        ("End session", &icon::ARROW_RIGHT_START_ON_RECTANGLE)
+    };
+    let ink = c.destructive_foreground;
 
     let cancel = cancel_button(CANCEL_KEY, pending)
         .autofocus(true)
         .on_press_tx(super::back_press);
 
-    let mut confirm = Button::new(confirm_label)
+    let confirm = Button::new(confirm_label)
         .key(CONFIRM_KEY)
         .action_label(confirm_label)
         .variant(ButtonVariant::Destructive)
         .size(ButtonSize::Xl)
         .grow()
-        .disabled(pending);
-    if pending {
-        confirm = confirm.content(spinner(20.0, c.destructive_foreground));
-    }
-    let confirm = confirm.on_press_tx(confirm_press);
+        .disabled(pending)
+        .content(icon_label(
+            glyph_or_spinner(icon(confirm_icon, 20.0, ink), pending, ink),
+            confirm_label,
+            ink,
+        ))
+        .on_press_tx(confirm_press);
 
     let mut body = rune::col()
         .key("shell/session-body")

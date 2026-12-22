@@ -445,6 +445,15 @@ pub fn refresh_on_layout(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
     refresh(s, tx);
 }
 
+/// A press or Wolf data may have changed what Confirm does on the focused control (a switch turned
+/// off, an update started, End session became Retry). That moves no box, so no layout observer
+/// reports it: read the frame this change commits, and the footer's hint follows.
+pub fn refresh_verbs(s: &mut State, tx: &mut Tx) {
+    if s.focus.current().is_some() {
+        after_commit(s, tx, |s, elements, _tx| s.focus.store(&s.screen, elements));
+    }
+}
+
 fn land(s: &mut State, tx: &mut Tx, key: String) {
     land_at(s, tx, key, true);
 }

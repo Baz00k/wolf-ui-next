@@ -39,6 +39,9 @@ pub trait PointerHost: 'static {
 
     /// A pointer action the dialog performs itself (a scrim dismissal) requests a UI sound here.
     fn play_sound(&mut self, sound: Sound);
+
+    /// A control was pressed and its handler has run.
+    fn control_pressed(&mut self, tx: &mut Tx);
 }
 
 /// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers. Returns whether

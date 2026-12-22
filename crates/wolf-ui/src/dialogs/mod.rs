@@ -435,11 +435,7 @@ fn action_row(
     .gap(space::S3)
     .radius(crate::theme::radius::LG)
     .press_scale(0.985)
-    .child(if loading {
-        crate::ui::spinner(20.0, c.foreground)
-    } else {
-        icon
-    })
+    .child(crate::ui::glyph_or_spinner(icon, loading, c.foreground))
     .child(
         rune::text(label.to_owned())
             .key("text")

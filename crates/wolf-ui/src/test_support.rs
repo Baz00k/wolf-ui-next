@@ -90,6 +90,16 @@ pub fn element(rt: &Runtime<State>, key: &str) -> ElementInfo {
     find(rt, key).unwrap_or_else(|| panic!("{key} is on screen"))
 }
 
+/// What the one [`crate::ui::percent`] on screen reads.
+pub fn percent_shown(rt: &Runtime<State>) -> String {
+    let path = element(rt, "percent").path;
+    rt.elements()
+        .into_iter()
+        .filter(|e| e.path.starts_with(&path))
+        .filter_map(|e| e.text)
+        .collect()
+}
+
 /// Whether any element on screen draws exactly `text`.
 pub fn shows_text(rt: &Runtime<State>, text: &str) -> bool {
     rt.elements()

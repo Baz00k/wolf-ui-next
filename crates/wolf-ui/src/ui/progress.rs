@@ -3,7 +3,7 @@
 //! The spinner and skeleton animate on Rune's shared render clock (a repeating keyframe sequence,
 //! display-rate paced, reduced-motion aware); nothing polls while the screen is idle.
 
-use rune::{Beat, Color, Easing, El, Sequence, Shape, el};
+use rune::{Beat, Color, Easing, El, Sequence, Shape, TextStyle, el, row, text};
 
 use crate::theme::{motion, palette, radius};
 
@@ -27,6 +27,28 @@ pub fn progress(value: u8) -> El {
                 .fill(c.warning_text)
                 .motion(motion::STATE),
         )
+}
+
+/// A whole percentage whose width never changes, so nothing beside it moves while it counts: a
+/// cell per digit, then "%". The bundled font has no tabular figures, so a cell is as wide as the
+/// widest digit it can hold (only ever a 1 in the hundreds).
+pub fn percent(value: u8, font: TextStyle, color: Color) -> El {
+    let value = value.min(100);
+    let glyph = |c: char| text(c.to_string()).font(font).color(color);
+    let cell = |key: &'static str, em: f32, digit: Option<u8>| {
+        let cell = el().key(key).w(font.size * em + font.tracking).center();
+        match digit {
+            Some(digit) => cell.child(glyph(char::from(b'0' + digit))),
+            None => cell,
+        }
+    };
+    row()
+        .key("percent")
+        .a11y_hidden()
+        .child(cell("hundreds", 0.4, (value == 100).then_some(1)))
+        .child(cell("tens", 0.68, (value >= 10).then_some(value / 10 % 10)))
+        .child(cell("ones", 0.68, Some(value % 10)))
+        .child(glyph('%'))
 }
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -67,6 +89,12 @@ pub fn spinner(size: f32, color: Color) -> El {
         .a11y_hidden()
         .sequence(Sequence::new(SPIN).repeating())
         .child(el().size(size, size).shape(shape))
+}
+
+/// The glyph slot before a control's label: its `icon`, or the spinner in the same box while its
+/// action runs. The label stays, so the control looks the same size and nothing in it moves.
+pub fn glyph_or_spinner(icon: El, busy: bool, color: Color) -> El {
+    if busy { spinner(20.0, color) } else { icon }
 }
 
 const PULSE: &[Beat] = &[
