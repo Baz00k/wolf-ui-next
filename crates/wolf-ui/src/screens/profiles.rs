@@ -516,7 +516,7 @@ fn body_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
         if std::mem::take(&mut s.profiles.retried) {
             crate::focus::focus_key(s, tx, key);
         } else {
-            crate::focus::entry_ready(s, tx, key);
+            crate::focus::claim_entry(s, tx);
         }
     }
     crate::focus::refresh_on_layout(s, rect, tx);

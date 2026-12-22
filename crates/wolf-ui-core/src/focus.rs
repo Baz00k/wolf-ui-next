@@ -16,7 +16,7 @@ mod search;
 mod state;
 
 pub use activation::ActivationEcho;
-pub use screen::{OwedEntry, StandIn};
+pub use screen::StandIn;
 pub use scroll::ScrollTarget;
 pub use search::Area;
 pub use state::{Activation, Control, Focus, Navigation, Pointer, PointerFocus, Viewport};

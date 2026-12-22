@@ -6,9 +6,7 @@
 //! commit since the last read may have changed the focusable set. Nothing runs per frame.
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, ScrollGlide, Tx};
-use wolf_ui_core::focus::{
-    Activation, ActivationEcho, Focus, Navigation, OwedEntry, Pointer, PointerFocus,
-};
+use wolf_ui_core::focus::{Activation, ActivationEcho, Focus, Navigation, Pointer, PointerFocus};
 
 use crate::state::{Screen, State};
 use crate::theme::motion;
@@ -258,53 +256,42 @@ fn focus_under(s: &mut State, tx: &mut Tx, x: f32, y: f32, why: Pointer) {
 ///
 /// With a control remembered on this screen (Back), focus returns to it right now, so a burst of
 /// keys continues from where the user came from even while the grid is still loading. With
-/// nothing remembered the screen owes its entry focus, placed by [`resolve_entry`].
+/// nothing remembered the screen's entry control takes focus ([`claim_entry`]).
 pub fn screen_entered(s: &mut State, tx: &mut Tx) {
-    if let Some(key) = s.focus.core.enter(&s.screen) {
-        tx.focus_when_shown(key, true);
+    match s.focus.core.enter(&s.screen) {
+        Some(key) => tx.focus_when_shown(key, true),
+        None => claim_entry(s, tx),
     }
 }
 
-/// Place the current screen's entry focus if it is still owed: a scene's seed, else the screen's
-/// entry control (`entry_key`), else its first candidate standing in until [`entry_ready`]. The
-/// screen's first laid-out frame calls this: navigation happens before new elements have rects.
-pub fn resolve_entry(s: &mut State, tx: &mut Tx, entry_key: fn(&State) -> Option<String>) {
-    match s.focus.core.owed_entry() {
-        None => {}
-        Some(OwedEntry::Seeded(key)) => {
-            s.focus.core.entry_placed();
-            focus_key(s, tx, key);
-        }
-        Some(OwedEntry::Screen) => match s.focus.core.place_entry(entry_key(s)) {
-            // The data can land between the first frame and its layout report: the control is
-            // known but not drawn yet, so wait for it rather than settle for the first candidate.
-            Some(key) => request_when_shown(s, tx, key),
-            None => refocus_screen(s, tx),
-        },
-    }
+/// Focus a scene's seed, once. Returns whether there was one.
+pub fn place_seed(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(key) = s.focus.core.take_seed() else {
+        return false;
+    };
+    focus_key(s, tx, key);
+    true
 }
 
-/// The current screen's entry control `key` has just laid out (its data landed after the first
-/// frame): it takes over from the first candidate that stood in for it. Focus the user or a
-/// scene already placed is left alone.
-pub fn entry_ready(s: &mut State, tx: &mut Tx, key: String) {
-    if s.focus.core.entry_shown() {
-        focus_key(s, tx, key);
-    }
-}
-
-/// Wolf data landed (`api::commit`): while the screen's first candidate is standing in for an
-/// entry control that was still loading, the entry control takes over as soon as this data builds
-/// it (`entry`: the screen's [`crate::screens::entry_focus`]). Every screen gets this from the one
-/// place data lands, so a screen whose sections load into placeholder rows of the same size
-/// (Settings) needs no layout change to hand focus over.
-pub fn data_landed(s: &mut State, tx: &mut Tx, entry: fn(&State) -> Option<String>) {
-    if !s.focus.core.standing_in() {
+/// Focus the screen's entry control if it is still owed and its data exists, whether or not it
+/// has been drawn yet. Called whenever that can become true: the screen was entered, Wolf data
+/// landed (`api::commit`), the screen laid out. While the data loads nothing is focused; a screen
+/// that loaded without an entry control focuses its first candidate.
+pub fn claim_entry(s: &mut State, tx: &mut Tx) {
+    if !s.focus.core.awaiting_entry() {
         return;
     }
-    if let Some(key) = entry(s) {
-        s.focus.core.entry_placed();
-        request_when_shown(s, tx, key);
+    match crate::screens::entry_focus(s) {
+        Some(key) => {
+            s.focus.core.entry_placed();
+            request_when_shown(s, tx, key);
+        }
+        None if crate::screens::entry_loading(s) => {}
+        None => {
+            if s.focus.core.stand_in_for_entry() {
+                refocus_screen(s, tx);
+            }
+        }
     }
 }
 

@@ -17,6 +17,11 @@ impl<T> Loadable<T> {
         matches!(self, Self::NotLoaded)
     }
 
+    /// Nothing to show yet: not asked for, or still on its way.
+    pub fn is_pending(&self) -> bool {
+        matches!(self, Self::NotLoaded | Self::Loading)
+    }
+
     pub fn is_loading(&self) -> bool {
         matches!(self, Self::Loading)
     }

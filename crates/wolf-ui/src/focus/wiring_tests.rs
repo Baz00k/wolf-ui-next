@@ -182,17 +182,13 @@ fn settings_entry_moves_to_its_entry_row_when_the_section_loads() {
         s
     });
     navigate(&mut rt, Screen::Settings);
-    let standing_in = focused(&rt);
-    assert!(
-        standing_in.is_some(),
-        "something stands in while every section loads"
-    );
+    assert_eq!(focused(&rt), None, "nothing is focused while it all loads");
 
     land_settings_sections(&mut rt);
     assert_focus(
         &rt,
         &device_key(crate::domain::device::DeviceSetting::Controller),
-        "the entry row takes over from the stand-in when it loads",
+        "the entry row takes focus when it loads",
     );
 }
 

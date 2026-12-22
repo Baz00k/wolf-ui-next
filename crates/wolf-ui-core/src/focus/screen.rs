@@ -1,6 +1,7 @@
 //! Where focus goes when a screen is shown, one policy for every screen: back to the control the
-//! user left there, else the screen's entry control once the screen has laid out. While that
-//! control is still loading the screen's first candidate stands in for it.
+//! user left there, else the screen's entry control as soon as its data exists. While that data
+//! loads nothing is focused: a press must not reach the header chrome around the placeholder. A
+//! screen that loaded without an entry control (an empty library) focuses its first candidate.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -9,13 +10,13 @@ use super::state::Focus;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 enum Entry {
-    /// Placed on the screen's first laid-out frame. The app starts here.
+    /// Waiting for the screen's entry control. The app starts here.
     #[default]
     Owed,
     /// A scene starts with this key focused: placed on the first laid-out frame instead of the
     /// screen's own entry control.
     Seeded(String),
-    /// The first candidate stands in while the entry control is loading.
+    /// The first candidate stands in: the screen loaded without an entry control.
     Fallback,
     /// Remembered focus was restored, or the entry control (or a dialog) took focus.
     Placed,
@@ -38,15 +39,6 @@ impl<S> Default for Screens<S> {
     }
 }
 
-/// Where the entry focus a screen owes comes from.
-#[derive(Debug, PartialEq, Eq)]
-pub enum OwedEntry {
-    /// A scene's seed ([`Focus::seed`]).
-    Seeded(String),
-    /// The screen's own entry control.
-    Screen,
-}
-
 /// Whether the first candidate may stand in for the screen's focus, decided as a read arrives
 /// and before it is stored: storing it may settle the very ask the stand-in must not replace.
 #[must_use]
@@ -58,7 +50,7 @@ pub struct StandIn {
 impl<S: Eq + Hash + Clone> Focus<S> {
     /// `screen` is shown. Returns the control remembered there, asked for until it shows (a burst
     /// of keys continues from it even while the screen is still loading). With none remembered,
-    /// the screen owes its entry focus.
+    /// the screen owes its entry focus and nothing is focused until it is placed.
     pub fn enter(&mut self, screen: &S) -> Option<String> {
         self.invalidate();
         match self.screens.remembered.get(screen).cloned() {
@@ -69,6 +61,7 @@ impl<S: Eq + Hash + Clone> Focus<S> {
             }
             None => {
                 self.screens.entry = Entry::Owed;
+                self.blur();
                 None
             }
         }
@@ -113,43 +106,31 @@ impl<S> Focus<S> {
         self.screens.entry = Entry::Seeded(key);
     }
 
-    /// The entry focus the screen still owes, placed by its first laid-out frame with
-    /// [`Focus::place_entry`]. `None` once placed.
-    pub fn owed_entry(&self) -> Option<OwedEntry> {
-        match &self.screens.entry {
-            Entry::Fallback | Entry::Placed => None,
-            Entry::Seeded(key) => Some(OwedEntry::Seeded(key.clone())),
-            Entry::Owed => Some(OwedEntry::Screen),
-        }
-    }
-
-    /// Place the owed entry focus on `key`, the seed or the screen's entry control. Returns the
-    /// key to focus; `None` when the entry control is not there yet, and the screen's
-    /// remembered control or first candidate stands in ([`Focus::restore`]) until
-    /// [`Focus::entry_shown`] or [`Focus::standing_in`] hands over.
-    pub fn place_entry(&mut self, key: Option<String>) -> Option<String> {
-        self.screens.entry = if key.is_some() {
-            Entry::Placed
-        } else {
-            Entry::Fallback
+    /// The seed the screen's first laid-out frame focuses, once.
+    pub fn take_seed(&mut self) -> Option<String> {
+        let Entry::Seeded(key) = &self.screens.entry else {
+            return None;
         };
-        key
+        let key = key.clone();
+        self.screens.entry = Entry::Placed;
+        Some(key)
     }
 
-    /// The screen's entry control showed after its first frame: whether it takes focus. It does
-    /// while focus is owed or a stand-in holds it, not once the user or a scene placed it.
-    pub fn entry_shown(&mut self) -> bool {
-        let takes = matches!(self.screens.entry, Entry::Owed | Entry::Fallback);
-        if takes {
-            self.screens.entry = Entry::Placed;
+    /// Whether the screen's entry control takes focus once it exists. Not once the user or a
+    /// scene placed it.
+    pub fn awaiting_entry(&self) -> bool {
+        matches!(self.screens.entry, Entry::Owed | Entry::Fallback)
+    }
+
+    /// The screen loaded without an entry control: whether its first candidate should stand in
+    /// ([`Focus::restore`]). Once per visit, so a later layout leaves focus where the user moved
+    /// it.
+    pub fn stand_in_for_entry(&mut self) -> bool {
+        let owed = self.screens.entry == Entry::Owed;
+        if owed {
+            self.screens.entry = Entry::Fallback;
         }
-        takes
-    }
-
-    /// Whether the first candidate stands in for an entry control still loading. Once the
-    /// control exists it takes over: [`Focus::entry_placed`], then ask for it until it shows.
-    pub fn standing_in(&self) -> bool {
-        self.screens.entry == Entry::Fallback
+        owed
     }
 
     /// Something placed the screen's focus on purpose (a library landing, a dialog opening), so

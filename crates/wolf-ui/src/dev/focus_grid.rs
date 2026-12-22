@@ -3,7 +3,9 @@
 
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
 
-use crate::focus::{NavDirection, move_focus, refresh_snapshot, resolve_entry, set_scroll_margin};
+use crate::focus::{
+    NavDirection, move_focus, place_seed, refocus_screen, refresh_snapshot, set_scroll_margin,
+};
 use crate::state::State;
 
 #[derive(Default)]
@@ -65,7 +67,9 @@ fn boot(s: &mut State, _rect: [f32; 4], tx: &mut Tx) {
     // The card grid's 24 pt scroll padding at this window size.
     set_scroll_margin(s, "demo/scroll", 24.0);
     // A scene may seed the key it wants on screen; otherwise the first focusable.
-    resolve_entry(s, tx, |_| None);
+    if !place_seed(s, tx) {
+        refocus_screen(s, tx);
+    }
 }
 
 fn demo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {

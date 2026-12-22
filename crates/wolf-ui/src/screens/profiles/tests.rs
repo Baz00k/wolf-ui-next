@@ -32,37 +32,6 @@ fn elem(rt: &Runtime<State>, key: &str) -> ElementInfo {
 }
 
 #[test]
-fn late_profiles_take_initial_focus_from_the_header_chrome() {
-    // Live-data first frame: no profiles yet, so only the header's End session button can take
-    // focus. When the fetch lands, the first profile card must take over.
-    fn app_view(s: &State, cx: &mut Cx<State>) -> El {
-        crate::root_view(s, cx)
-    }
-
-    let mut rt = Runtime::new(
-        State::default(),
-        app_view,
-        (1280.0, 720.0),
-        Env::new(true, 1.0),
-    );
-    settle(&mut rt);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("shell/session"),
-        "while loading, header chrome is the only focusable"
-    );
-
-    rt.update(|s, _tx| crate::dev::fixtures::fill_profiles(s));
-    settle(&mut rt);
-
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("profiles/card/alice"),
-        "profiles arriving after the first layout focus the first card"
-    );
-}
-
-#[test]
 fn profiles_landing_before_the_first_layout_report_take_the_entry_focus() {
     // Wolf can answer between the first frame (a skeleton) and that frame's layout report.
     let mut rt = Runtime::new(
@@ -77,7 +46,7 @@ fn profiles_landing_before_the_first_layout_report_take_the_entry_focus() {
         crate::focus::forget_screen(s);
         crate::focus::screen_entered(s, tx);
         crate::dev::fixtures::fill_profiles(s);
-        crate::focus::resolve_entry(s, tx, crate::screens::entry_focus);
+        crate::focus::claim_entry(s, tx);
     });
     settle(&mut rt);
 

@@ -577,3 +577,81 @@ fn a_reconnected_event_stream_resyncs_pair_requests_on_settings() {
         wolf.log()
     );
 }
+
+fn press(rt: &mut Runtime<State>, key: rune::Key) {
+    rt.key(rune::KeyEvent {
+        key,
+        mods: rune::Mods::default(),
+    });
+    settle(rt);
+}
+
+/// While a grid loads, nothing around the placeholder takes focus, so Confirm cannot end the
+/// session or go back by accident. The first card has focus once the data is in, however many
+/// frames that took.
+#[test]
+fn a_loading_grid_focuses_nothing_until_its_first_card_lands() {
+    for frames in [0, 1, 2, 5] {
+        let wolf = MockWolf::start();
+        wolf.hold();
+        let mut rt = boot(&wolf);
+        for _ in 0..frames {
+            rt.frame(1.0 / 60.0);
+        }
+        if frames == 5 {
+            assert_eq!(focused(&rt), None, "End session is not focused");
+            press(&mut rt, rune::Key::Enter);
+            assert_eq!(rt.state.dialogs.open, None, "Confirm does nothing yet");
+        }
+        wolf.release();
+        assert!(pump(&mut rt, |s| s.domain.profiles_ready().is_some()));
+        settle(&mut rt);
+        let alice = format!("profiles/card/{ALICE}");
+        assert_eq!(focused(&rt).as_deref(), Some(alice.as_str()), "{frames}");
+
+        wolf.hold();
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: rune::Mods::default(),
+        });
+        for _ in 0..frames {
+            rt.frame(1.0 / 60.0);
+        }
+        if frames == 5 {
+            assert_eq!(focused(&rt), None, "the header's Back is not focused");
+            press(&mut rt, rune::Key::Enter);
+            assert_eq!(rt.state.screen, alices_apps(), "Confirm does not go back");
+        }
+        wolf.release();
+        assert!(pump(&mut rt, apps_ready));
+        settle(&mut rt);
+        let first = crate::screens::entry_focus(&rt.state);
+        assert!(first.is_some());
+        assert_eq!(focused(&rt), first, "{frames}");
+
+        // Back and straight in again, before a frame shows either screen: the loaded library
+        // draws its first card focused.
+        navigate(&mut rt, Screen::Profiles);
+        navigate(&mut rt, alices_apps());
+        settle(&mut rt);
+        assert_eq!(focused(&rt), first, "{frames}");
+        assert_eq!(rt.state.focus.current(), first.as_deref(), "{frames}");
+    }
+}
+
+#[test]
+fn a_loading_library_can_still_be_left() {
+    let wolf = MockWolf::start();
+    let mut rt = app(&wolf);
+    wolf.hold();
+    navigate(&mut rt, alices_apps());
+    settle(&mut rt);
+    press(&mut rt, rune::Key::Up);
+    assert!(focused(&rt).is_some(), "an arrow reaches the header");
+    press(&mut rt, rune::Key::Escape);
+    assert_eq!(
+        rt.state.screen,
+        Screen::Profiles,
+        "Back works while loading"
+    );
+}

@@ -80,6 +80,14 @@ pub fn entry_key(s: &State) -> Option<String> {
     None
 }
 
+/// Whether a granted section that could hold the entry row is still loading.
+pub fn entry_loading(s: &State) -> bool {
+    let permissions = s.domain.permissions;
+    (permissions.device.is_some() && s.domain.device.data.is_pending())
+        || (permissions.pairing.is_some() && s.domain.pairing.requests.data.is_pending())
+        || (permissions.update.is_some() && s.domain.wolf_ui_image.data.is_pending())
+}
+
 /// Entering settings (from `screens::navigate`): load what the granted sections show, keeping
 /// rows that are already on screen. Every visit opens on its entry row ([`entry_key`]), never on
 /// the row of the previous visit.

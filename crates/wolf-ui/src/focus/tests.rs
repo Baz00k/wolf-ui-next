@@ -6,7 +6,7 @@ use rune::{ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
 use crate::state::{Screen, State};
 use crate::test_support::focused;
 
-use super::{focus_key, resolve_entry, screen_entered};
+use super::{focus_key, refocus_screen, screen_entered};
 
 /// The demo inside the production root's input tracker, so pointer presses and hover reach focus
 /// the way they do in the app.
@@ -206,7 +206,7 @@ fn screen_change_restores_the_remembered_card() {
     rt.update(|s, tx| {
         s.screen = Screen::Settings;
         screen_entered(s, tx);
-        resolve_entry(s, tx, |_| None);
+        refocus_screen(s, tx);
     });
     settle(&mut rt);
     assert_eq!(
@@ -218,7 +218,7 @@ fn screen_change_restores_the_remembered_card() {
     rt.update(|s, tx| {
         s.screen = Screen::Profiles;
         screen_entered(s, tx);
-        resolve_entry(s, tx, |_| None);
+        refocus_screen(s, tx);
     });
     settle(&mut rt);
     assert_eq!(

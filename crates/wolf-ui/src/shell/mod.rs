@@ -49,7 +49,9 @@ pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
             if content_key(&s.screen) != route_key {
                 return;
             }
-            crate::focus::resolve_entry(s, tx, crate::screens::entry_focus);
+            if !crate::focus::place_seed(s, tx) {
+                crate::focus::claim_entry(s, tx);
+            }
             // The new screen's geometry is laid out now: keep the snapshot equal to it so the
             // next arrow press moves instead of refreshing lazily and coming back empty.
             crate::focus::refresh_on_layout(s, rect, tx);

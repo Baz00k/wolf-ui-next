@@ -6,6 +6,7 @@ pub mod settings;
 
 use rune::{Cx, El, col};
 
+use crate::domain::Loadable;
 use crate::state::{Screen, State};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -126,22 +127,31 @@ pub fn navigate(s: &mut State, tx: &mut rune::Tx, to: Screen) {
         Screen::Settings => settings::on_enter(s),
     }
 
-    // A remembered control is restored right here: that needs no geometry, so the next key in a
-    // gamepad burst already continues from it and the first frame after Back shows its ring.
-    // Otherwise the entry focus is owed to the shell's first-layout hook: at this point the new
-    // elements exist but have no rects.
+    // A remembered control, or the entry control of data that is already loaded, is asked for
+    // right here: that needs no geometry, so the next key in a gamepad burst already continues
+    // from it and the screen's first frame shows its ring.
     crate::focus::screen_entered(s, tx);
 }
 
 /// The control a screen focuses when it is entered with nothing remembered: the first persona
-/// card, the library's first card (or its Retry), the settings entry row. `None` while that
-/// control does not exist yet: the screen's first candidate stands in until it lands
-/// (`focus::entry_ready`).
+/// card, the library's first card (or its Retry), the settings entry row. `None` while its data
+/// loads ([`entry_loading`]) or when the screen has no such control (an empty library).
 pub fn entry_focus(s: &State) -> Option<String> {
     match &s.screen {
         Screen::Profiles => profiles::entry_key(s),
         Screen::ProfileApps { profile_id } => apps::entry_key(s, profile_id),
         Screen::Settings => settings::entry_key(s),
+    }
+}
+
+/// Whether the data [`entry_focus`] comes from is still on its way.
+pub fn entry_loading(s: &State) -> bool {
+    match &s.screen {
+        Screen::Profiles => s.domain.profiles.data.is_pending(),
+        Screen::ProfileApps { profile_id } => {
+            s.domain.apps(profile_id).is_none_or(Loadable::is_pending)
+        }
+        Screen::Settings => settings::entry_loading(s),
     }
 }
 
