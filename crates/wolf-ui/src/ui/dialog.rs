@@ -1,0 +1,278 @@
+//! Modal dialog shell, its header parts and the close affordance.
+//!
+//! Rune owns the modal stack: mounting the layer traps focus, makes the background inert, and
+//! returns focus to the opener on unmount. The panel swallows presses so clicking inside never
+//! closes it by accident; the footer Cancel button and Escape are the dismissals, and the mouse
+//! back button behaves like Escape.
+
+use std::rc::Rc;
+
+use rune::{El, KeyEvent, PointerButton, Tx, col, el, row, text};
+
+use crate::audio::Sound;
+use crate::theme::{blur, border, palette, radius, space, type_};
+
+use super::button::{Button, ButtonSize, ButtonVariant};
+use super::icon::{self, icon};
+
+/// The PIN keypad dialog width.
+pub const WIDTH_MD: f32 = 448.0;
+/// Action menus and confirmations.
+const WIDTH_LG: f32 = 512.0;
+/// The End session confirmation.
+pub const WIDTH_XL: f32 = 576.0;
+
+/// Body padding `[x, y]`.
+const BODY_PAD: [f32; 2] = [space::S4, space::S4];
+/// The roomier body padding of a question or confirmation.
+pub const BODY_PAD_WIDE: [f32; 2] = [space::S8, space::S6];
+
+/// Pointer moves and presses over a dialog, forwarded to the app state.
+///
+/// An open modal owns the pointer inside it, so the window-wide handlers on the root
+/// (`input::track_root`) never hear a move or press over a dialog. Every dialog panel forwards
+/// them here instead; the app's state routes them to the same paths as the root. Without this,
+/// hovering a dialog's controls leaves focus where it was.
+pub trait PointerHost: 'static {
+    fn pointer_moved(&mut self, p: rune::PointerEvent, tx: &mut Tx);
+    fn pointer_pressed(&mut self, button: PointerButton, p: rune::PointerEvent, tx: &mut Tx);
+
+    /// A pointer action the dialog performs itself (a scrim dismissal) requests a UI sound here.
+    fn play_sound(&mut self, sound: Sound);
+
+    /// A control was pressed and its handler has run.
+    fn control_pressed(&mut self, tx: &mut Tx);
+}
+
+/// A dialog's way back out, shared by its scrim, mouse Back and Escape handlers. Returns whether
+/// it went back (a dialog waiting on a request refuses).
+type Back<S> = dyn Fn(&mut S, &mut Tx) -> bool;
+
+/// One dialog card: heading, body and an optional pinned footer. [`DialogShell::modal`] puts it
+/// on a scrim as a modal layer.
+pub struct DialogShell<S> {
+    key: String,
+    title: String,
+    description: Option<String>,
+    width: f32,
+    body_pad: [f32; 2],
+    center_heading: bool,
+    on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    body: El,
+    footer: Option<El>,
+}
+
+impl<S: PointerHost> DialogShell<S> {
+    /// A card keyed `key` (the scrim) / `<key>-panel` (the card).
+    pub fn new(key: impl Into<String>, title: impl Into<String>, body: El) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            description: None,
+            width: WIDTH_LG,
+            body_pad: BODY_PAD,
+            center_heading: false,
+            on_key: None,
+            body,
+            footer: None,
+        }
+    }
+
+    /// The muted uppercase line under the title.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Max width (`WIDTH_MD` … `WIDTH_XL`).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Body padding `[x, y]`.
+    pub fn body_pad(mut self, body_pad: [f32; 2]) -> Self {
+        self.body_pad = body_pad;
+        self
+    }
+
+    /// Centre the title and description (the End session confirmation).
+    pub fn center_heading(mut self) -> Self {
+        self.center_heading = true;
+        self
+    }
+
+    /// A key handler on the modal panel itself. `El::on_key` handlers live on the focused element
+    /// or its ancestors, and Rune's modal membership stops at the panel, so this is the one place
+    /// a dialog-wide key (a PIN digit) can be heard.
+    pub fn on_key(mut self, on_key: fn(&mut S, &KeyEvent, &mut Tx) -> bool) -> Self {
+        self.on_key = Some(on_key);
+        self
+    }
+
+    /// The pinned action row.
+    pub fn footer(mut self, footer: El) -> Self {
+        self.footer = Some(footer);
+        self
+    }
+
+    /// The card as a modal over a scrim. `back` is every way out that is not a footer button:
+    /// Escape when it reaches the modal, a scrim press, and the mouse's back side button anywhere
+    /// in the window; it returns whether the dialog went back. Pointer dismissals that went back
+    /// play the Back blip; Escape is consumed by `input::dispatch` before the modal sees it, so
+    /// it never plays a second one here.
+    pub fn modal(self, back: impl Fn(&mut S, &mut Tx) -> bool + 'static) -> El {
+        let c = palette();
+        let key = self.key.clone();
+        let pointer_back: Rc<Back<S>> = Rc::new(move |s: &mut S, tx: &mut Tx| {
+            let went = back(s, tx);
+            if went {
+                s.play_sound(Sound::Back);
+            }
+            went
+        });
+        // An open modal owns the presses inside it, so the root's Back handler never hears the
+        // back button over the panel: the panel takes it. Outside the panel Rune drops every
+        // non-primary button before any `on_button` runs, but passive press observers still see
+        // it, so the panel's observer takes the back button over the scrim.
+        let inside = {
+            let pointer_back = pointer_back.clone();
+            move |s: &mut S, button: PointerButton, tx: &mut Tx| {
+                if button != PointerButton::Back {
+                    return false;
+                }
+                pointer_back(s, tx);
+                true
+            }
+        };
+        let panel = self
+            .card(pointer_back.clone())
+            .modal_tx(true, move |s: &mut S, tx: &mut Tx| {
+                pointer_back(s, tx);
+            })
+            .on_button(inside);
+        el().key(key)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .center()
+            .padding(space::S5)
+            .backdrop_blur(blur::DIALOG_SCRIM)
+            .fill(c.scrim)
+            .child(panel)
+    }
+
+    /// The card. `back_outside` runs for the mouse's back button pressed off the card.
+    fn card(self, back_outside: Rc<Back<S>>) -> El {
+        let c = palette();
+        let dialog_label = self.title.clone();
+
+        let mut title = text(self.title)
+            .key("dialog-title")
+            .font(type_::DIALOG_TITLE)
+            .color(c.card_foreground)
+            .truncate();
+        if self.center_heading {
+            title = title.align(rune::Align::Center);
+        }
+        let mut header = col()
+            .key("dialog-heading")
+            .w_full()
+            .min_w(0.0)
+            .gap(space::S1)
+            .px(space::S8)
+            .py(space::S6)
+            // The rule uses the pre-multiplied soft border: `Color::alpha` replaces alpha
+            // instead of multiplying, so applying 70 % to the raw border would draw a near-white
+            // rule.
+            .border_sides([0.0, 0.0, 2.0, 0.0], c.border_soft)
+            .child(title);
+        if let Some(description) = self.description {
+            let mut description = text(description)
+                .key("dialog-description")
+                .font(type_::LABEL)
+                .color(c.muted_foreground)
+                .text_case(rune::TextCase::Uppercase)
+                .wrap();
+            if self.center_heading {
+                description = description.align(rune::Align::Center);
+            }
+            header = header.child(description);
+        }
+
+        let body = col()
+            .key("dialog-body")
+            .w_full()
+            .px(self.body_pad[0])
+            .py(self.body_pad[1])
+            .child(self.body);
+
+        let mut panel = col()
+            .key(format!("{}-panel", self.key))
+            .on_pointer_move_local(|s: &mut S, p, tx| s.pointer_moved(p, tx))
+            .on_any_press(move |s: &mut S, button, p: rune::PointerEvent, tx| {
+                s.pointer_pressed(button, p, tx);
+                let off_card = p.x < 0.0 || p.y < 0.0 || p.x > p.w || p.y > p.h;
+                if button == PointerButton::Back && off_card {
+                    back_outside(s, tx);
+                }
+            })
+            .role("dialog")
+            .label(dialog_label)
+            .w_full()
+            .max_w(self.width)
+            .radius(radius::XL)
+            .border(border::THICK, c.border)
+            .fill(c.card)
+            .child(header)
+            .child(body);
+        if let Some(on_key) = self.on_key {
+            panel = panel.on_key(on_key);
+        }
+        if let Some(footer) = self.footer {
+            panel = panel.child(
+                el().key("dialog-footer")
+                    .w_full()
+                    .px(space::S4)
+                    .py(space::S4)
+                    .border_sides([border::THICK, 0.0, 0.0, 0.0], c.border_soft)
+                    .child(footer),
+            );
+        }
+        panel
+    }
+}
+
+/// A footer button's content: a 20 pt glyph and its `BUTTON_XL` label, both in `color`.
+pub fn icon_label(glyph: El, label: &str, color: rune::Color) -> El {
+    row()
+        .key("content")
+        .items_center()
+        .gap(space::S3)
+        .child(glyph)
+        .child(
+            text(label.to_owned())
+                .key("label")
+                .font(type_::BUTTON_XL)
+                .color(color)
+                .a11y_hidden(),
+        )
+}
+
+/// A Ghost/Xl Cancel that grows, with the muted X glyph. Cancel is a pointer "back", so it
+/// plays the Back blip, not Select. Finish it with `on_press_tx`.
+pub fn cancel_button(key: impl Into<String>, disabled: bool) -> Button {
+    let muted = palette().muted_foreground;
+    Button::new("Cancel")
+        .key(key)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Xl)
+        .grow()
+        .disabled(disabled)
+        .sound(Sound::Back)
+        .content(icon_label(
+            icon(&icon::X_MARK, 20.0, muted),
+            "Cancel",
+            muted,
+        ))
+}

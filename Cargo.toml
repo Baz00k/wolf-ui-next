@@ -24,21 +24,19 @@ needless_collect = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 
-[profile.desktop-release]
-inherits = "release"
-strip = false
-
 [workspace.dependencies]
-base64 = "0.23"
-dioxus = { version = "0.7.9", features = ["router"] }
-dioxus-free-icons = { version = "0.10", features = ["hero-icons-solid"] }
 futures-util = "0.3"
 gilrs = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["time"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tw_merge = "0.1.21"
 
 wolf-api = { path = "crates/wolf-api" }
+wolf-ui-core = { path = "crates/wolf-ui-core" }
+
+# Keep debug builds small and fast to link (full debuginfo made an ~850 MB binary).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

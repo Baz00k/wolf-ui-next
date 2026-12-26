@@ -1,0 +1,15 @@
+[package]
+name = "wolf-ui-core"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Wolf UI's framework-independent behaviour: no UI framework dependency, so the view layer can
+# be replaced without rewriting the rules.
+[dependencies]
+gilrs.workspace = true
+tracing.workspace = true
+
+# Not on [workspace.lints] yet: tracked in #46.
+[lints]

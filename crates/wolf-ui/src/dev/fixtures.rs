@@ -1,0 +1,261 @@
+//! Fixture data for scenes and tests (no network).
+//!
+//! `dev/wolf/profiles.json` is a captured `GET /api/v1/profiles` response decoded through
+//! `wolf_api::types`, so fixture shapes stay real (`mise run update-fixtures` recaptures it);
+//! lobbies, sessions and pairing requests are synthesized on top because the capture has no
+//! active stream.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use wolf_api::types::{
+    App, AppCmd, AppCmdType, AppDocker, AppDockerType, AppListResponse, Lobby, ProfileListResponse,
+    Runner,
+};
+
+use crate::domain::Loadable;
+use crate::domain::apps::AppsData;
+#[cfg(test)]
+use crate::domain::apps::{AppCardData, AppFilter, sorted_apps};
+use crate::domain::image_pulls::{ImagePullsState, PullKind, PullOutcome};
+use crate::domain::profiles::{ProfilesData, multi_user_lobbies};
+use crate::domain::settings::WolfUiImageState;
+use crate::state::State;
+
+pub const PROFILES_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../dev/wolf/profiles.json"
+));
+
+/// Profile protected by a PIN (`[1, 2, 3, 4]` in the dev Wolf config).
+pub const PIN_PROFILE_ID: &str = "bob";
+/// Profile with many apps, used for grid/layout scenes.
+pub const STRESS_PROFILE_ID: &str = "stress";
+/// Profile with no apps at all.
+pub const EMPTY_PROFILE_ID: &str = "empty";
+/// Profile mixing Docker and process runners.
+pub const ALICE_PROFILE_ID: &str = "alice";
+
+const STEAM_IMAGE: &str = "ghcr.io/games-on-whales/steam:edge";
+pub const MISSING_IMAGE: &str = "example.invalid/wolf-ui/missing:latest";
+pub const WOLF_UI_IMAGE: &str = "wolf-ui-next:dev";
+
+/// The live `GET /api/v1/profiles` response.
+pub fn profiles() -> ProfileListResponse {
+    serde_json::from_str(PROFILES_JSON).expect("captured profiles fixture is valid")
+}
+
+/// One profile's apps, straight from the captured profile list.
+fn apps_for(profile_id: &str) -> AppListResponse {
+    let profiles = profiles();
+    let success = profiles.success;
+    let apps = profiles
+        .profiles
+        .into_iter()
+        .find(|profile| profile.id == profile_id)
+        .map(|profile| profile.apps)
+        .unwrap_or_default();
+    AppListResponse { success, apps }
+}
+
+/// Lobbies the capture does not contain: one running multi-user lobby with a PIN and two
+/// connected sessions, plus a single-user lobby for the stress profile's "Arcade 02".
+pub fn lobbies() -> Vec<Lobby> {
+    let stress_lobby_runner = apps_for(STRESS_PROFILE_ID)
+        .apps
+        .into_iter()
+        .find(|app| app.title == "Arcade 02")
+        .map(|app| app.runner)
+        .unwrap_or(Runner::Cmd(AppCmd {
+            run_cmd: String::new(),
+            type_: AppCmdType::Process,
+        }));
+
+    vec![
+        Lobby {
+            connected_sessions: vec![
+                "fixture-session-1".to_string(),
+                "fixture-session-2".to_string(),
+            ],
+            icon_png_path: Some("icons/blue.png".to_string()),
+            id: "fixture-lobby-coop".to_string(),
+            multi_user: true,
+            name: "Alice's lobby".to_string(),
+            pin_required: true,
+            runner: docker_runner("WolfSteam", STEAM_IMAGE),
+            started_by_profile_id: ALICE_PROFILE_ID.to_string(),
+            stop_when_everyone_leaves: false,
+        },
+        Lobby {
+            connected_sessions: vec!["fixture-session-1".to_string()],
+            icon_png_path: None,
+            id: "fixture-lobby-arcade".to_string(),
+            multi_user: false,
+            name: "Arcade 02".to_string(),
+            pin_required: false,
+            runner: stress_lobby_runner,
+            started_by_profile_id: STRESS_PROFILE_ID.to_string(),
+            stop_when_everyone_leaves: false,
+        },
+    ]
+}
+
+/// Ready apps data for a profile, with image availability and lobbies pre-filled.
+///
+/// The stress profile is trimmed to 12 apps and three of them get Docker runners so scenes show
+/// process apps, a present image, a missing image and a playing game at once.
+pub fn apps_data(profile_id: &str) -> AppsData {
+    let mut apps = apps_for(profile_id).apps;
+
+    if profile_id == STRESS_PROFILE_ID && apps.len() > 12 {
+        apps.truncate(12);
+        replace_runner(
+            &mut apps,
+            "Arcade 08",
+            docker_runner("WolfSteam", STEAM_IMAGE),
+        );
+        replace_runner(
+            &mut apps,
+            "Arcade 09",
+            docker_runner("WolfDevBrokenPull", MISSING_IMAGE),
+        );
+        replace_runner(
+            &mut apps,
+            "Arcade 05",
+            docker_runner("WolfUINextDev", WOLF_UI_IMAGE),
+        );
+    }
+
+    // The images referenced by these apps; the broken-pull image is the one known to be missing.
+    let mut images = HashMap::new();
+    for app in &apps {
+        if let Runner::Docker(runner) = &app.runner {
+            images.insert(runner.image.clone(), runner.image != MISSING_IMAGE);
+        }
+    }
+
+    let lobbies = lobbies()
+        .into_iter()
+        .filter(|lobby| lobby.started_by_profile_id == profile_id)
+        .collect();
+
+    AppsData {
+        apps,
+        lobbies,
+        images,
+    }
+}
+
+/// The Wolf UI image state the update screen shows.
+pub fn wolf_ui_image() -> WolfUiImageState {
+    WolfUiImageState {
+        source: WOLF_UI_IMAGE.to_string(),
+        installed: true,
+    }
+}
+
+pub fn device() -> crate::domain::device::DeviceState {
+    use crate::domain::device::{
+        ControllerSetting, ControllerType, DeviceValues, Speed, SpeedPreset,
+    };
+    let defaults = DeviceValues {
+        controller: ControllerSetting::Uniform(ControllerType::Automatic),
+        mouse: Speed::Preset(SpeedPreset::Default),
+        scroll: Speed::Preset(SpeedPreset::Default),
+    };
+    crate::domain::device::DeviceState {
+        client_id: "fixture-session-1".to_string(),
+        saved: defaults,
+        active: defaults,
+        saving: None,
+    }
+}
+
+/// Fill the whole domain: fixtures for the profiles screen, their app libraries, a lobby, an
+/// image pull in progress and the update screen data.
+pub fn fill(s: &mut State) {
+    fill_profiles(s);
+    for profile_id in [STRESS_PROFILE_ID, PIN_PROFILE_ID, ALICE_PROFILE_ID] {
+        fill_apps(s, profile_id);
+    }
+    fill_pull(s);
+    s.domain.wolf_ui_image.data.set_ready(wolf_ui_image());
+    s.domain
+        .device
+        .data
+        .set_ready(crate::domain::device::Device::Streaming(device()));
+    s.domain.session_id = Ok("fixture-session-1".to_string());
+    s.domain.pairing.requests.data.set_ready(pair_requests());
+    s.domain.permissions = crate::permissions::Permissions::all();
+}
+
+pub fn pair_requests() -> Vec<crate::domain::pairing::PairRequest> {
+    vec![crate::domain::pairing::PairRequest {
+        secret: "fixture-pair-secret".to_string(),
+        client_ip: "192.168.1.42".to_string(),
+    }]
+}
+
+pub fn fill_profiles(s: &mut State) {
+    s.domain.profiles.data.set_ready(ProfilesData {
+        profiles: profiles().profiles,
+    });
+    s.domain.lobbies = multi_user_lobbies(lobbies());
+}
+
+pub fn fill_apps(s: &mut State, profile_id: &str) {
+    s.domain.profile_apps.insert(
+        profile_id.to_string(),
+        Loadable::Ready(apps_data(profile_id)).into(),
+    );
+}
+
+pub fn fill_pull(s: &mut State) {
+    let mut pulls = ImagePullsState::default();
+    pulls.start(STEAM_IMAGE, PullKind::Download);
+    pulls.set_progress(STEAM_IMAGE, 42);
+    pulls.finish(WOLF_UI_IMAGE, PullOutcome::UpToDate);
+    s.domain.pulls = pulls;
+}
+
+fn replace_runner(apps: &mut [App], title: &str, runner: Runner) {
+    if let Some(app) = apps.iter_mut().find(|app| app.title == title) {
+        app.runner = runner;
+    }
+}
+
+fn docker_runner(name: &str, image: &str) -> Runner {
+    Runner::Docker(AppDocker {
+        base_create_json: None,
+        devices: Vec::new(),
+        env: Vec::new(),
+        image: image.to_string(),
+        mounts: Vec::new(),
+        name: name.to_string(),
+        ports: Vec::new(),
+        type_: AppDockerType::Docker,
+    })
+}
+
+/// Cards for a ready apps dataset, sorted by `filter`, as the apps screen builds them.
+#[cfg(test)]
+pub fn app_cards(data: &AppsData, profile_id: &str, filter: AppFilter) -> Vec<AppCardData> {
+    sorted_apps(
+        profile_id,
+        data.apps.clone(),
+        &data.lobbies,
+        &data.images,
+        filter,
+    )
+}
+
+/// `dev/wolf/icons/`, addressed through the manifest dir so tests work from any directory.
+pub fn image_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev/wolf/icons")
+}
+
+/// The fixture image drawn for an icon path: `dev/wolf/icons/<file name of the path>`.
+pub fn image_file(path: &str) -> Option<PathBuf> {
+    let file = image_dir().join(crate::images::icon_file_name(path)?);
+    file.is_file().then_some(file)
+}

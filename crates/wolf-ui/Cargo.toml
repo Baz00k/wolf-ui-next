@@ -6,22 +6,44 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64.workspace = true
-dioxus.workspace = true
-dioxus-free-icons.workspace = true
+# Rune without its desktop defaults (D-Bus, a11y, spellcheck, devtools; issue #45). Every build uses
+# these same features, so dev draws what release draws; see docs/development.md, "Updating Rune".
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "audio-decode",
+    "autohint",
+    "bmp",
+    "cpu-boot",
+    "gif",
+    "icc",
+    "ico",
+    "icons",
+    "jpeg",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "tt-hinting",
+    "uber-shaders",
+    "webp",
+    "x11",
+] }
+wolf-api.workspace = true
+wolf-ui-core.workspace = true
 futures-util.workspace = true
-gilrs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
-tw_merge.workspace = true
-wolf-api.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
+# Content hash for the persistent image cache (`src/image_cache.rs`). Already in Rune's graph.
+blake3 = "1.8"
+icondata_hi = "0.2"
 
 [features]
-default = ["desktop"]
-desktop = ["dioxus/desktop"]
+# Headless scenes (`--scene <name>`), fixtures and showcase screens for snapshots and local runs
+# (`mise run scene`). Off in the release image; tests always compile them. Rune's `tooling`
+# feature parses `--scene`/`--snap`.
+dev-scenes = ["rune/tooling"]
 
-[dev-dependencies]
-dioxus-ssr = "0.7.9"
+# Not on [workspace.lints] yet: tracked in #46.
+[lints]

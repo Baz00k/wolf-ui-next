@@ -1,0 +1,540 @@
+//! Profiles screen body: the profile cards, followed by the live multi-user lobby cards. The
+//! shell draws the page header, footer and back chrome around it.
+//!
+//! One [`Loadable`] picks the state: skeletons while loading, an error alert with Retry on
+//! failure, an info alert when there is nothing to show, otherwise the card grid.
+//!
+//! Every card is one keyed focusable (`profiles/card/<id>`, `profiles/lobby/<id>`), so the
+//! shared geometric focus system handles D-pad, pointer and keyboard without navigation code
+//! here. A profile enters its apps or opens its PIN dialog; a lobby opens its actions dialog.
+
+use rune::{Cx, El, ScrollSpec, Tx, col, el, row, text};
+use wolf_api::types::{Lobby, Profile};
+
+use crate::dialogs::Dialog;
+use crate::domain::{Loadable, ProfilesData};
+use crate::state::{Screen, State};
+use crate::theme::{bp, palette, radius, space, type_};
+use crate::ui::badge::{COMPACT, Mark};
+use crate::ui::card_grid::CardGrid;
+use crate::ui::icon::{self, icon};
+use crate::ui::interactive::Confirm;
+use crate::ui::{
+    BadgeVariant, Button, ButtonSize, ButtonVariant, StatusAlertVariant, badge, card_trigger,
+    pulse, skeleton_still, status_alert,
+};
+
+/// Per-screen state owned by this view.
+#[derive(Default)]
+pub struct ProfilesState {
+    /// Scroll viewport height, measured on layout: the grid wrapper's minimum, so a short list
+    /// centers vertically in it and a long list still scrolls. `0.0` before the first layout.
+    pub body_height: f32,
+    /// Retry was pressed: the button unmounted while the list reloads, so whatever replaces it
+    /// (the first card, or Retry again) takes focus when it lays out.
+    retried: bool,
+}
+
+/// The grid never draws more than five 352 pt tracks; narrow windows fit fewer.
+const COLUMNS: usize = 5;
+
+/// At the 16 pt root: `352 * 5 + 32 * 4` points, the widest the grid gets even on ultra-wides.
+const GRID_MAX_WIDTH: f32 = 352.0 * COLUMNS as f32 + 32.0 * (COLUMNS as f32 - 1.0);
+
+/// Focus key of the error-state retry button.
+pub(crate) const RETRY_KEY: &str = "profiles/retry";
+
+pub(crate) fn profile_key(id: &str) -> String {
+    format!("profiles/card/{id}")
+}
+
+pub(crate) fn lobby_key(id: &str) -> String {
+    format!("profiles/lobby/{id}")
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Until the first layout reports the real body height, assume the screen is the body (no
+    // shell chrome): close enough that a centered short list does not visibly jump.
+    let min_height = if s.profiles.body_height > 0.0 {
+        s.profiles.body_height
+    } else {
+        cx.window_size().1
+    };
+    let window_width = cx.window_size().0;
+    let page_pad = if window_width >= 1280.0 {
+        space::S16
+    } else {
+        space::S6
+    };
+    let grid = CardGrid::at(window_width);
+    // The track count comes from the grid container's content box: the window minus the page
+    // padding, capped at the grid's max width, minus the grid's own padding. The scroll viewport
+    // hides its scrollbar, so no gutter is reserved.
+    let grid_box = (window_width - 2.0 * page_pad).min(GRID_MAX_WIDTH);
+    let grid_width = (grid_box - 2.0 * grid.pad).max(160.0);
+    let body = match &s.domain.profiles.data {
+        Loadable::Ready(data) => ready_body(
+            s,
+            data,
+            window_width,
+            min_height,
+            page_pad,
+            grid,
+            grid_width,
+        ),
+        Loadable::Failed(message) => alert_body(
+            status_alert(
+                Some("Profiles unavailable".to_owned()),
+                message.clone(),
+                StatusAlertVariant::Error,
+                Some(retry_button()),
+            )
+            // The failure lands after the shell's first layout, so Retry takes over from the
+            // header chrome. On the alert, not the body: the body keeps the loading body's key
+            // and rect, so it never reports a new layout.
+            .on_layout_tx(body_ready),
+        ),
+        // The first frame before services start: the same skeletons as a loading fetch.
+        Loadable::NotLoaded | Loadable::Loading => {
+            loading_body(window_width, min_height, page_pad, grid, grid_width)
+        }
+    };
+
+    col()
+        .key("profiles-screen")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .on_layout_tx(layout_screen)
+        .child(body)
+}
+
+fn ready_body(
+    s: &State,
+    data: &ProfilesData,
+    window_width: f32,
+    min_height: f32,
+    page_pad: f32,
+    grid: CardGrid,
+    grid_width: f32,
+) -> El {
+    let profiles = &data.profiles;
+    let lobbies = &s.domain.lobbies;
+    if profiles.is_empty() && lobbies.is_empty() {
+        return alert_body(status_alert(
+            Some("No profiles found".to_owned()),
+            "Create a Wolf profile before launching a Moonlight session.",
+            StatusAlertVariant::Info,
+            None,
+        ));
+    }
+
+    let mut cards: Vec<El> = Vec::with_capacity(profiles.len() + lobbies.len());
+    for profile in profiles {
+        cards.push(profile_card(s, profile, window_width));
+    }
+    for lobby in lobbies {
+        cards.push(lobby_card(s, lobby, profiles, window_width));
+    }
+
+    scroll_body(
+        min_height,
+        page_pad,
+        true,
+        persona_grid(grid_width, grid, cards),
+    )
+}
+
+fn loading_body(
+    window_width: f32,
+    min_height: f32,
+    page_pad: f32,
+    grid: CardGrid,
+    grid_width: f32,
+) -> El {
+    let skeletons =
+        (0..grid.capacity(grid_width, COLUMNS)).map(|index| skeleton_card(index, window_width));
+    scroll_body(
+        min_height,
+        page_pad,
+        false,
+        persona_grid(grid_width, grid, skeletons),
+    )
+}
+
+fn scroll_body(min_height: f32, page_pad: f32, ready: bool, grid: El) -> El {
+    let wrap = col()
+        .key("profiles-grid-wrap")
+        .w_full()
+        .min_h(min_height)
+        .justify_center()
+        .px(page_pad)
+        .py(space::S10);
+    // The laid-out grid is the entry focus arriving: with live data the profiles mount after
+    // the shell's first layout, so the first card takes over now.
+    let wrap = if ready {
+        wrap.on_layout_tx(body_ready)
+    } else {
+        wrap
+    };
+    col()
+        .key("profiles-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .on_layout_tx(measure_body)
+        .child(wrap.child(grid))
+}
+
+/// The persona card grid, centered with its columns collapsed to the cards present.
+///
+/// [`CardGrid::capacity`] counts columns at the 352 pt maximum track; tracks no card occupies
+/// collapse, and [`CardGrid::track_width`] sizes the occupied columns. The whole track block is
+/// centered, and every card keeps its column, so a short last row is left-aligned inside that
+/// block rather than centered under it. Building explicit rows around one centered block keeps
+/// both behaviours.
+fn persona_grid(grid_width: f32, grid: CardGrid, cards: impl IntoIterator<Item = El>) -> El {
+    let cards: Vec<El> = cards.into_iter().collect();
+    let columns = grid.capacity(grid_width, COLUMNS);
+    let occupied = cards.len().clamp(1, columns);
+    let column = grid.track_width(grid_width, occupied);
+    let block_width = grid.span(column, occupied);
+
+    let mut rows: Vec<El> = Vec::new();
+    let mut current: Vec<El> = Vec::new();
+    for (index, card) in cards.into_iter().enumerate() {
+        current.push(
+            col()
+                .key(format!("persona-cell/{index}"))
+                .w(column)
+                .child(card),
+        );
+        if current.len() == columns {
+            rows.push(row().gap(grid.gap).children(std::mem::take(&mut current)));
+        }
+    }
+    if !current.is_empty() {
+        rows.push(row().gap(grid.gap).children(current));
+    }
+
+    col()
+        .key("card-grid")
+        .w_full()
+        .items_center()
+        .padding(grid.pad)
+        // A lobby (or profile) landing later adds cards and grows this grid, while the wrapper
+        // above keeps its min-height and does not re-report. Refresh the focus snapshot here so
+        // the new card is a target for the next arrow press.
+        .on_layout_tx(crate::focus::refresh_on_layout)
+        .child(
+            col()
+                .key("card-grid-tracks")
+                .w(block_width)
+                .gap(grid.gap)
+                .items_start()
+                .children(rows),
+        )
+}
+
+fn alert_body(alert: El) -> El {
+    col()
+        .key("profiles-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .center()
+        .padding(space::S8)
+        .child(alert)
+}
+
+fn retry_button() -> El {
+    Button::new("Retry")
+        .key(RETRY_KEY)
+        // Retry keeps `Button`'s default `action_label`.
+        .confirm(Confirm::Verb("Select"))
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Lg)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            crate::domain::load_profiles(s);
+            s.profiles.retried = s.domain.profiles.in_flight();
+            tx.instant();
+        })
+}
+
+fn profile_card(s: &State, profile: &Profile, window_width: f32) -> El {
+    let c = palette();
+    let key = profile_key(&profile.id);
+    let pin = crate::domain::profiles::profile_pin(profile).is_some();
+    let label = if pin {
+        format!("Unlock {}", profile.name)
+    } else {
+        format!("Play as {}", profile.name)
+    };
+    let icon = profile.icon_png_path.trim();
+    let icon = (!icon.is_empty()).then_some(icon);
+    let profile_id = profile.id.clone();
+
+    let mut content = col().key("persona").w_full().h_full().items_center();
+    content = content.child(persona_media(
+        window_width,
+        match icon {
+            Some(path) => {
+                crate::images::avatar(s, Some(path), crate::images::AVATAR, &profile.name)
+            }
+            // Fallback: a person silhouette on a muted circle.
+            None => fallback_avatar(&icon::USER),
+        },
+    ));
+    content = content.child(persona_label(
+        window_width,
+        text(profile.name.clone())
+            .key("name")
+            .w_full()
+            .truncate()
+            .align(rune::Align::Center)
+            .font(type_::PERSONA_NAME)
+            .color(c.card_foreground),
+    ));
+    if pin {
+        content = content.child(
+            el().key("pin-badge")
+                .pin(None, Some(space::S5), Some(space::S5), None)
+                .child(pin_badge()),
+        );
+    }
+
+    let lift = crate::focus::focus_lift(s, &key);
+    card_trigger(
+        key,
+        label,
+        move |s: &mut State, tx: &mut Tx| {
+            if pin {
+                crate::dialogs::open(s, tx, Dialog::profile_pin(profile_id.clone()));
+            } else {
+                crate::screens::navigate(
+                    s,
+                    tx,
+                    Screen::ProfileApps {
+                        profile_id: profile_id.clone(),
+                    },
+                );
+            }
+        },
+        content,
+    )
+    .offset(0.0, lift)
+}
+
+fn lobby_card(s: &State, lobby: &Lobby, profiles: &[Profile], window_width: f32) -> El {
+    let c = palette();
+    let key = lobby_key(&lobby.id);
+    let name = lobby_name(lobby, profiles);
+    let connected = lobby.connected_sessions.len();
+    let label = format!("Join {name}");
+    let lobby_id = lobby.id.clone();
+    let pin = lobby.pin_required;
+
+    let mut content = col().key("persona").w_full().h_full().items_center();
+    content = content.child(persona_media(
+        window_width,
+        fallback_avatar(&icon::USER_GROUP),
+    ));
+    content = content.child(persona_label(
+        window_width,
+        text(name)
+            .key("name")
+            .w_full()
+            .truncate()
+            .align(rune::Align::Center)
+            .font(type_::PERSONA_NAME)
+            .color(c.card_foreground),
+    ));
+    content = content.child(
+        el().key("players-badge")
+            .pin(Some(space::S5), Some(space::S5), None, None)
+            .child(badge(
+                BadgeVariant::Success,
+                Some(Mark::Icon(&icon::USER_GROUP)),
+                format!(
+                    "{connected} player{}",
+                    if connected == 1 { "" } else { "s" }
+                ),
+                COMPACT,
+            )),
+    );
+    if pin {
+        content = content.child(
+            el().key("pin-badge")
+                .pin(None, Some(space::S5), Some(space::S5), None)
+                .child(pin_badge()),
+        );
+    }
+
+    let lift = crate::focus::focus_lift(s, &key);
+    card_trigger(
+        key,
+        label,
+        move |s: &mut State, tx: &mut Tx| {
+            crate::dialogs::open(s, tx, Dialog::lobby_actions(lobby_id.clone()));
+        },
+        content,
+    )
+    .offset(0.0, lift)
+}
+
+/// The default avatar: the glyph on the muted 176 pt circle, 96 pt wide and raised 4 pt.
+fn fallback_avatar(glyph: &'static rune::Icon) -> El {
+    let c = palette();
+    avatar(icon(glyph, 96.0, c.muted_foreground))
+}
+
+fn pin_badge() -> El {
+    badge(
+        BadgeVariant::Neutral,
+        Some(Mark::Icon(&icon::LOCK_CLOSED)),
+        "PIN",
+        COMPACT,
+    )
+}
+
+/// The creator's name in the possessive, else the lobby's own name.
+fn lobby_name(lobby: &Lobby, profiles: &[Profile]) -> String {
+    let creator = profiles
+        .iter()
+        .find(|profile| profile.id == lobby.started_by_profile_id)
+        .map(|profile| profile.name.as_str());
+    match creator {
+        Some(creator) if creator.ends_with('s') => format!("{creator}' lobby"),
+        Some(creator) => format!("{creator}'s lobby"),
+        None => lobby.name.clone(),
+    }
+}
+
+/// The avatar area above the name, growing to fill the card. The bottom padding lifts the circle
+/// 12 pt off the name row.
+fn persona_media(window_width: f32, content: El) -> El {
+    col()
+        .key("persona-media")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .pt(bp::at(window_width, 32.0, 48.0, 64.0, 64.0))
+        .pb(space::S6)
+        .child(content)
+}
+
+fn persona_label(window_width: f32, content: El) -> El {
+    col()
+        .key("persona-label")
+        .w_full()
+        .items_center()
+        .px(bp::at(window_width, 24.0, 32.0, 32.0, 32.0))
+        .pb(space::S12)
+        .child(content)
+}
+
+/// A placeholder card standing in for one profile while the list loads. Its avatar and name
+/// blocks sit at the boxes the loaded card uses, so nothing jumps when the profiles arrive. One
+/// pulse runs on the whole card: the surface fades as one, avoiding the nested-opacity flicker a
+/// per-piece pulse would add.
+fn skeleton_card(index: usize, window_width: f32) -> El {
+    let c = palette();
+    pulse(
+        el().key(format!("persona-skeleton/{index}"))
+            .w_full()
+            .aspect_ratio(0.75)
+            .radius(radius::XL)
+            .border(2.0, c.border)
+            .fill(c.card)
+            .child(
+                col()
+                    .key("persona")
+                    .w_full()
+                    .h_full()
+                    .items_center()
+                    .child(persona_media(
+                        window_width,
+                        skeleton_still(crate::images::AVATAR, crate::images::AVATAR)
+                            .radius(radius::FULL),
+                    ))
+                    .child(persona_label(window_width, skeleton_still(160.0, 40.0))),
+            ),
+    )
+}
+
+/// The 176 pt muted circle behind a fallback icon; its 8 pt bottom padding raises the glyph 4 pt.
+fn avatar(content: El) -> El {
+    col()
+        .size(crate::images::AVATAR, crate::images::AVATAR)
+        .radius(radius::FULL)
+        .fill(palette().muted)
+        .center()
+        .pb(8.0)
+        .a11y_hidden()
+        .child(content)
+}
+
+/// Remember the scroll viewport height so the next commit can center a short grid in it. Only
+/// commits when the height actually changed, so an idle screen stays at zero frames.
+fn measure_body(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.screen != Screen::Profiles {
+        return;
+    }
+    let height = rect[3];
+    if height > 0.0 && (s.profiles.body_height - height).abs() > 0.5 {
+        s.profiles.body_height = height;
+        tx.instant();
+    }
+}
+
+/// The screen's box moved or resized: its scroll padding follows the breakpoint.
+fn layout_screen(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    // A layout report can arrive after this route was left (a screen switch commits first).
+    if s.screen != Screen::Profiles {
+        return;
+    }
+    let margin = if rect[2] >= 1280.0 {
+        space::S12
+    } else {
+        space::S8
+    };
+    crate::focus::set_scroll_margin(s, "profiles-body", margin);
+    crate::focus::refresh_on_layout(s, rect, tx);
+}
+
+/// The ready grid or the error alert laid out: the control that stood in for entry focus
+/// (header chrome, or the error state's Retry) takes over now. Focus already placed by a back
+/// restore or a scene seed is left alone, unless Retry handed it on.
+fn body_ready(s: &mut State, rect: [f32; 4], tx: &mut Tx) {
+    if s.screen != Screen::Profiles {
+        return;
+    }
+    if let Some(key) = entry_key(s) {
+        if std::mem::take(&mut s.profiles.retried) {
+            crate::focus::focus_key(s, tx, key);
+        } else {
+            crate::focus::claim_entry(s, tx);
+        }
+    }
+    crate::focus::refresh_on_layout(s, rect, tx);
+}
+
+/// The control entering Profiles focuses: the first profile, or the first lobby when no profile
+/// exists, or the error state's Retry. `None` while the profiles load.
+pub fn entry_key(s: &State) -> Option<String> {
+    match &s.domain.profiles.data {
+        Loadable::Ready(data) => data
+            .profiles
+            .first()
+            .map(|profile| profile_key(&profile.id))
+            .or_else(|| s.domain.lobbies.first().map(|lobby| lobby_key(&lobby.id))),
+        Loadable::Failed(_) => Some(RETRY_KEY.to_owned()),
+        Loadable::NotLoaded | Loadable::Loading => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

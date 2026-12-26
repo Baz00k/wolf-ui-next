@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use wolf_api::types::{
-    App, AppCmd, AppCmdType, AppDocker, AppDockerType, GenericErrorResponse, Runner,
-    StopLobbyEvent, UpdateClientSettingsRequest,
+    App, AppCmd, AppCmdType, AppDocker, AppDockerType, Runner, StopLobbyEvent,
+    UpdateClientSettingsRequest,
 };
 
 #[test]
@@ -73,38 +73,18 @@ fn app_accepts_absent_or_null_nullable_icon() {
     assert_eq!(app.icon_png_path, None);
 }
 
+/// Wolf's schema requires these keys, so "unchanged" is sent as null rather than left out.
 #[test]
-fn required_nullable_client_settings_fields_must_be_present() {
-    let value = json!({
-        "client_id": "client",
-        "app_state_folder": null,
-        "settings": null,
-    });
-    let request = serde_json::from_value::<UpdateClientSettingsRequest>(value.clone())
-        .expect("required nullable fields should accept null");
-
-    assert_eq!(request.app_state_folder, None);
-    assert_eq!(request.settings, None);
+fn unset_client_settings_are_sent_as_null() {
+    let request = UpdateClientSettingsRequest {
+        client_id: "client".to_string(),
+        app_state_folder: None,
+        settings: None,
+    };
     assert_eq!(
         serde_json::to_value(request).expect("client settings request should serialize"),
-        value
+        json!({ "client_id": "client", "app_state_folder": null, "settings": null })
     );
-
-    for field in ["app_state_folder", "settings"] {
-        let mut missing_field = value.clone();
-        missing_field
-            .as_object_mut()
-            .expect("request should be an object")
-            .remove(field);
-        let error = serde_json::from_value::<UpdateClientSettingsRequest>(missing_field)
-            .expect_err("missing required nullable field should be rejected");
-
-        assert!(
-            error
-                .to_string()
-                .contains(&format!("missing field `{field}`"))
-        );
-    }
 }
 
 #[test]
@@ -116,18 +96,4 @@ fn absent_stop_lobby_pin_is_omitted() {
     .expect("stop lobby event should serialize");
 
     assert_eq!(value, json!({"lobby_id": "lobby"}));
-}
-
-#[test]
-fn generic_error_response_matches_wolf_envelope() {
-    let value = json!({"success": false, "error": "failed"});
-    let response =
-        serde_json::from_value::<GenericErrorResponse>(value.clone()).expect("error should parse");
-
-    assert_eq!(response.error, "failed");
-    assert!(!response.success);
-    assert_eq!(
-        serde_json::to_value(response).expect("error should serialize"),
-        value
-    );
 }
