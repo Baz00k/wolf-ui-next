@@ -8,7 +8,7 @@ publish.workspace = true
 [dependencies]
 # Rune without its desktop defaults (D-Bus, a11y, spellcheck, devtools; issue #45). Every build uses
 # these same features, so dev draws what release draws; see docs/development.md, "Updating Rune".
-rune = { git = "https://github.com/anomalyco/rune", rev = "45b360cafadc85dfea7727e9eb6ed7bcc23b887c", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "audio-decode",
     "autohint",
     "bmp",
