@@ -84,11 +84,13 @@ pub fn spinner(size: f32, color: Color) -> El {
     let shape = Shape::new()
         .stroke_with(ring, true, width, rune::LineCap::Butt, color.alpha(0.3))
         .stroke_with(arc, false, width, rune::LineCap::Butt, color);
+    // The shape sits on the turning element itself: Rune turns a childless shape directly, but
+    // draws one with children through an offscreen layer that its CPU painter can't paint.
     el().key("spinner")
         .size(size, size)
         .a11y_hidden()
         .sequence(Sequence::new(SPIN).repeating())
-        .child(el().size(size, size).shape(shape))
+        .shape(shape)
 }
 
 /// The glyph slot before a control's label: its `icon`, or the spinner in the same box while its
