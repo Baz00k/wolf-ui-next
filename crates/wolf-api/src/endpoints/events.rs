@@ -10,6 +10,8 @@ pub enum WolfEvent {
     LobbyJoined(types::JoinLobbyEvent),
     LobbyLeft(types::LeaveLobbyEvent),
     LobbyStopped(String),
+    /// A Moonlight client asked to pair and is waiting for a PIN. Carries the client's IP.
+    PairRequested(String),
     Other(String),
 }
 
@@ -25,6 +27,13 @@ struct CreateLobbyEvent {
     runner: types::Runner,
 }
 
+/// `wolf::core::events::PairSignal` as Wolf serialises it (its PIN promise is not sent).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct PairSignal {
+    #[serde(default)]
+    client_ip: String,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Events<'api> {
     api: &'api WolfApi,
@@ -35,13 +44,19 @@ impl<'api> Events<'api> {
         Self { api }
     }
 
-    pub async fn listen<F>(&self, mut on_event: F) -> Result<(), ApiError>
+    /// Listen to Wolf's event stream, calling `on_open` once the stream is connected and before
+    /// any event arrives, then `on_event` for each event until the stream ends. Wolf does not
+    /// replay events: whatever happened while a previous stream was down has to be fetched from
+    /// that moment on, not heard.
+    pub async fn listen<O, F>(&self, on_open: O, mut on_event: F) -> Result<(), ApiError>
     where
+        O: FnOnce(),
         F: FnMut(WolfEvent),
     {
         let path = "/api/v1/events";
         let context = self.api.request_context("GET", path);
         let response = self.api.get_stream_response(path).await?;
+        on_open();
         let mut stream = response.bytes_stream();
         let mut parser = EventStreamParser::default();
         let mut buffer = String::new();
@@ -110,6 +125,9 @@ fn parse_event(event: String, data: String) -> Result<WolfEvent, ApiError> {
         "wolf::core::events::LeaveLobbyEvent" => parse_json(&data).map(WolfEvent::LobbyLeft),
         "wolf::core::events::StopLobbyEvent" => parse_json::<types::StopLobbyEvent>(&data)
             .map(|event| WolfEvent::LobbyStopped(event.lobby_id)),
+        "wolf::core::events::PairSignal" => {
+            parse_json::<PairSignal>(&data).map(|event| WolfEvent::PairRequested(event.client_ip))
+        }
         _ => Ok(WolfEvent::Other(event)),
     }
 }
@@ -134,7 +152,7 @@ fn parse_json<T>(data: &str) -> Result<T, ApiError>
 where
     T: DeserializeOwned,
 {
-    serde_json::from_str(data).map_err(ApiError::from_serde_json)
+    serde_json::from_str(data).map_err(ApiError::EventDecode)
 }
 
 #[cfg(test)]
@@ -177,6 +195,17 @@ mod tests {
             .expect_err("malformed known event should fail");
 
         assert!(matches!(error, ApiError::EventDecode(_)));
+    }
+
+    #[test]
+    fn parser_maps_pair_signals_to_pair_requests() {
+        let event = parse_event(
+            "wolf::core::events::PairSignal".to_string(),
+            r#"{"client_ip":"192.168.1.42","host_ip":"192.168.1.2"}"#.to_string(),
+        )
+        .expect("pair signal should parse");
+
+        assert_eq!(event, WolfEvent::PairRequested("192.168.1.42".to_string()));
     }
 
     #[test]

@@ -1,0 +1,53 @@
+//! Profile PIN gate: the keypad shown before entering a PIN-protected profile.
+//!
+//! A right PIN navigates into the profile; a wrong one closes the prompt and shows an error
+//! toast, because the keypad has no inline error slot.
+
+use rune::{El, Tx};
+
+use crate::state::{Screen, State};
+
+use super::{Dialog, close, pin};
+
+pub(super) fn view(s: &State, profile_id: &str, digits: &[i64]) -> El {
+    let description = s
+        .domain
+        .profiles_ready()
+        .and_then(|data| data.find(profile_id))
+        .map(|profile| format!("Enter the PIN for {}", profile.name))
+        .unwrap_or_else(|| "Enter the profile PIN".to_string());
+
+    let footer = pin::buttons(digits, "Unlock", submit);
+    pin::pin_dialog(
+        "Profile PIN required",
+        description,
+        pin::body(digits.len()),
+        footer,
+    )
+}
+
+/// Unlock: a right PIN enters the profile, a wrong one closes the gate with an error toast.
+fn submit(s: &mut State, tx: &mut Tx) {
+    let Some(Dialog::ProfilePin { profile_id, pin }) = &s.dialogs.open else {
+        return;
+    };
+    if pin.is_empty() {
+        return;
+    }
+    let profile_id = profile_id.clone();
+    let matches = crate::domain::app_actions::profile_pin_matches(
+        s.domain.profile_pin(&profile_id).as_ref(),
+        pin,
+    );
+    close(s, tx);
+    if matches {
+        crate::screens::navigate(s, tx, Screen::ProfileApps { profile_id });
+    } else {
+        s.toasts.push(
+            tx,
+            crate::ui::toast::ToastKind::Error,
+            crate::domain::app_actions::INCORRECT_PIN_MESSAGE,
+            None,
+        );
+    }
+}

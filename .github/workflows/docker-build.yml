@@ -22,15 +22,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - variant: ubuntu
-            base_image: ghcr.io/games-on-whales/base-app:edge
-            tag_suffix: ""
-          - variant: fedora
-            base_image: ghcr.io/games-on-whales/base-app:edge-fedora
-            tag_suffix: -fedora
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -46,6 +37,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The base image comes from the Dockerfile default. The -fedora tags are
+      # aliases so admins already pulling them keep getting updates.
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@v6
@@ -57,13 +50,15 @@ jobs:
             type=semver,pattern={{major}}
             type=edge,branch=main
             type=sha
+            type=semver,pattern={{version}},suffix=-fedora
+            type=semver,pattern={{major}}.{{minor}},suffix=-fedora
+            type=semver,pattern={{major}},suffix=-fedora
+            type=edge,branch=main,suffix=-fedora
+            type=sha,suffix=-fedora
           flavor: |
             latest=false
-            suffix=${{ matrix.tag_suffix }}
           labels: |
-            io.gamesonwhales.wolf-ui.runtime=${{ matrix.variant }}
-            org.opencontainers.image.base.name=${{ matrix.base_image }}
-            org.opencontainers.image.description=Wolf UI Next (${{ matrix.variant }} runtime)
+            org.opencontainers.image.description=Wolf UI Next
 
       - name: Build and publish image
         uses: docker/build-push-action@v7
@@ -75,9 +70,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            BASE_APP_IMAGE=${{ matrix.base_image }}
             IMAGE_SOURCE=${{ github.server_url }}/${{ github.repository }}
             IMAGE_REVISION=${{ github.sha }}
             IMAGE_VERSION=${{ steps.meta.outputs.version }}
-          cache-from: type=gha,scope=wolf-ui-next-linux-amd64-${{ matrix.variant }}
-          cache-to: type=gha,scope=wolf-ui-next-linux-amd64-${{ matrix.variant }},mode=max
+          cache-from: type=gha,scope=wolf-ui-next-linux-amd64
+          cache-to: type=gha,scope=wolf-ui-next-linux-amd64,mode=max

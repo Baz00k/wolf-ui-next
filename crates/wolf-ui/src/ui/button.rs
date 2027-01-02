@@ -1,0 +1,240 @@
+//! Button: the single interactive text/icon action used by every screen.
+//!
+//! Every button is focusable, has a button role and label, activates on pointer/touch, Space and
+//! Enter, and shows the shared focus ring. Hovering focuses it, so there is no separate hover
+//! look.
+//!
+//! ```
+//! ui::Button::new("Play").key("play").on_press(|s: &mut State| s.launch());
+//! ui::Button::new("Delete").variant(ui::ButtonVariant::Destructive)
+//!     .on_press_tx(|s: &mut State, tx| { ... });
+//! ```
+
+use rune::{El, Tx, text};
+
+use super::dialog::PointerHost;
+use super::interactive::{Confirm, Control, Look, Ring, interactive};
+use crate::audio::Sound;
+use crate::theme::{palette, radius, space, type_};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonVariant {
+    /// Solid primary action.
+    #[default]
+    Default,
+    Secondary,
+    Outline,
+    Destructive,
+    Ghost,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonSize {
+    /// 56 pt tall with 24 pt padding and base text.
+    #[default]
+    Default,
+    /// 48 pt tall with 16 pt padding.
+    Sm,
+    /// 64 pt tall with 32 pt padding and large text.
+    Lg,
+    /// 64 pt tall with 32 pt padding and extra-large text.
+    Xl,
+    /// A square 64 pt icon button.
+    IconLg,
+}
+
+/// Height, horizontal padding and type style for one size.
+fn metrics(size: ButtonSize) -> (f32, f32, rune::TextStyle) {
+    match size {
+        ButtonSize::Default => (56.0, space::S6, type_::BUTTON),
+        ButtonSize::Sm => (48.0, space::S4, type_::BUTTON),
+        ButtonSize::Lg => (64.0, space::S8, type_::BUTTON_LG),
+        ButtonSize::Xl => (64.0, space::S8, type_::BUTTON_XL),
+        ButtonSize::IconLg => (64.0, 0.0, type_::BUTTON_LG),
+    }
+}
+
+/// A button under construction. `on_press` / `on_press_tx` finishes it.
+pub struct Button {
+    key: String,
+    label: String,
+    action_label: Option<String>,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    autofocus: bool,
+    content: Option<El>,
+    font: Option<rune::TextStyle>,
+    grow: bool,
+    sound: Sound,
+    confirm: Confirm,
+}
+
+impl Button {
+    /// `label` is both the visible text and the accessible name unless [`Self::content`] or
+    /// [`Self::action_label`] replaces one of them.
+    pub fn new(label: impl Into<String>) -> Self {
+        Button {
+            key: String::new(),
+            label: label.into(),
+            action_label: None,
+            variant: ButtonVariant::Default,
+            size: ButtonSize::Default,
+            disabled: false,
+            autofocus: false,
+            content: None,
+            font: None,
+            grow: false,
+            sound: Sound::Select,
+            confirm: Confirm::Name,
+        }
+    }
+
+    /// A stable key. Required in practice: focus, tests and scenes target buttons by key.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    /// The blip a pointer/touch activation plays. Defaults to [`Sound::Select`]; a control whose
+    /// meaning is "go back / close" asks for [`Sound::Back`] instead. Keyboard and gamepad
+    /// activation keep their sounds from `input::dispatch`, so this never doubles them.
+    pub fn sound(mut self, sound: Sound) -> Self {
+        self.sound = sound;
+        self
+    }
+
+    /// What the footer promises Confirm does while this button has focus. Defaults to its
+    /// accessible name ("Start", "Back"); a button whose name is not a verb declares one.
+    pub fn confirm(mut self, confirm: Confirm) -> Self {
+        self.confirm = confirm;
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn autofocus(mut self, autofocus: bool) -> Self {
+        self.autofocus = autofocus;
+        self
+    }
+
+    /// Accessible name when the visible content is an icon.
+    pub fn action_label(mut self, label: impl Into<String>) -> Self {
+        self.action_label = Some(label.into());
+        self
+    }
+
+    /// Replace the label with custom content (an icon drawn from elements). The accessible name
+    /// still comes from [`Self::new`] / [`Self::action_label`].
+    pub fn content(mut self, content: El) -> Self {
+        self.content = Some(content);
+        self
+    }
+
+    /// Override the size's type style (numpad digits, keycaps).
+    pub fn font(mut self, font: rune::TextStyle) -> Self {
+        self.font = Some(font);
+        self
+    }
+
+    /// Fill the free space of a row (equal-width keypad cells).
+    pub fn grow(mut self) -> Self {
+        self.grow = true;
+        self
+    }
+
+    /// Finish with a plain handler (`&mut State`).
+    pub fn on_press<S: PointerHost>(self, f: impl Fn(&mut S) + 'static) -> El {
+        self.on_press_tx(move |s: &mut S, _tx: &mut Tx| f(s))
+    }
+
+    /// Finish with a handler that also gets [`Tx`] (toasts, focus moves, instant commits).
+    pub fn on_press_tx<S: PointerHost>(self, f: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+        let c = palette();
+        let (height, pad, size_font) = metrics(self.size);
+        let icon_only = self.size == ButtonSize::IconLg;
+        let font = self.font.unwrap_or(size_font);
+        let look = match self.variant {
+            ButtonVariant::Default => Look::Solid {
+                fill: c.primary,
+                wash: 0.10,
+            },
+            ButtonVariant::Secondary => Look::Solid {
+                fill: c.secondary,
+                wash: 0.20,
+            },
+            ButtonVariant::Outline => Look::Outline,
+            ButtonVariant::Destructive => Look::Solid {
+                fill: c.destructive,
+                wash: 0.10,
+            },
+            ButtonVariant::Ghost => Look::Ghost,
+        };
+        let key = if self.key.is_empty() {
+            self.label.clone()
+        } else {
+            self.key
+        };
+        let label = self
+            .action_label
+            .clone()
+            .unwrap_or_else(|| self.label.clone());
+
+        let mut b = interactive(
+            Control::new(key, label, look, Ring::Control)
+                .confirm(self.confirm)
+                .disabled(self.disabled)
+                .sound(self.sound),
+            f,
+        )
+        .h(height)
+        .center()
+        .gap(space::S3)
+        .radius(radius::LG)
+        .press_scale(0.97);
+
+        b = if icon_only {
+            b.w(height)
+        } else if self.grow {
+            // Equal shares whatever the labels measure: a keypad's Delete / 0 / Clear row lines
+            // up with the digit columns above it, so Down from 8 lands on 0.
+            b.grow(1.0).min_w(0.0)
+        } else {
+            b.px(pad).w_fit().min_w(height)
+        };
+
+        let color = match self.variant {
+            ButtonVariant::Default => c.primary_foreground,
+            ButtonVariant::Destructive => c.destructive_foreground,
+            _ => c.foreground,
+        };
+
+        if self.autofocus {
+            b = b.autofocus();
+        }
+
+        match self.content {
+            Some(content) => b.child(content),
+            None => b.child(
+                text(self.label)
+                    .key("label")
+                    .font(font)
+                    .color(color)
+                    .a11y_hidden(),
+            ),
+        }
+    }
+}

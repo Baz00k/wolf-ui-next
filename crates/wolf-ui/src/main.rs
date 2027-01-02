@@ -1,89 +1,138 @@
-use dioxus::prelude::*;
+//! Wolf UI: the launcher shown in a Moonlight session, built on Rune.
 
 mod api;
-mod components;
+mod audio;
+#[cfg(test)]
+mod background_tests;
+#[cfg(any(test, feature = "dev-scenes"))]
+mod dev;
+mod dialogs;
 mod domain;
+mod env;
+mod focus;
+mod image_cache;
+mod images;
 mod input;
-mod route;
-mod views;
+#[cfg(test)]
+mod integration_tests;
+#[cfg(test)]
+mod mock_wolf;
+mod permissions;
+mod preferences;
+mod screens;
+mod shell;
+mod state;
+#[cfg(test)]
+mod test_support;
+mod theme;
+mod ui;
 
-use api::ApiContext;
-use components::StartupAutoUpdate;
-use components::primitives::ToastViewport;
-use route::Route;
-
-const STYLES_CSS: Asset = asset!("/assets/dist/styles.css");
-const SCROLL_ANIMATION_JS: Asset = asset!("/assets/scroll-animation.js");
-const FOCUS_NAVIGATION_JS: Asset = asset!("/assets/focus-navigation.js");
-const UI_SOUNDS_JS: Asset = asset!("/assets/ui-sounds.js");
-const NAVIGATION_SOUND: Asset = asset!("/assets/audio/navigation.ogg");
-const SELECT_SOUND: Asset = asset!("/assets/audio/select.ogg");
-const BACK_SOUND: Asset = asset!("/assets/audio/back.ogg");
-const FONT_REGULAR: Asset = asset!("/assets/fonts/bai-jamjuree-regular.woff2");
-const FONT_MEDIUM: Asset = asset!("/assets/fonts/bai-jamjuree-medium.woff2");
-const FONT_SEMIBOLD: Asset = asset!("/assets/fonts/bai-jamjuree-semibold.woff2");
-const FONT_BOLD: Asset = asset!("/assets/fonts/bai-jamjuree-bold.woff2");
+use rune::{App, AppSpec, BlurPolicy};
+use state::State;
 
 fn main() {
     init_logging();
+    // Wayland app_id, so compositor window rules can find us.
+    rune::set_app_id("wolf-ui");
 
-    let mut window = dioxus::desktop::WindowBuilder::new().with_title("Wolf UI");
+    let app = app(AppSpec {
+        fonts: theme::FONTS,
+        // Image cache waker: decode workers wake the window when an icon is ready.
+        setup: Some(images::setup),
+        families: (theme::FAMILY, theme::MONO_FALLBACK),
+        ..spec(session_size(), State::default)
+    });
+    let handle = app.handle();
+    let services = handle.clone();
 
-    if !cfg!(debug_assertions) {
-        window = window.with_decorations(false);
-    }
+    // Wolf UI only ever runs inside Wolf's own Wayland compositor: always full screen, no
+    // decorations. Headless snapshots/tests still use their own `--size`.
+    let mut window = rune::WindowOptions::default();
+    window.borderless = true;
+    let app = app
+        .window_options(window)
+        // On Wayland Rune sends xdg_toplevel.set_fullscreen before the first commit, which is
+        // what Wolf's compositor needs to show the window (it only shows fullscreen toplevels).
+        .full_screen(true);
 
-    let mut config = dioxus::desktop::Config::new()
-        .with_window(window)
-        .with_background_color((0, 0, 0, 255));
+    app.init(move || state::initial_state(handle))
+        // Network, gamepad and audio start after the first frame; headless runs skip this.
+        .on_ready(state::on_ready(services))
+        .run();
+}
 
-    if !cfg!(debug_assertions) {
-        config = config.with_on_window(|window, _| {
-            window.set_fullscreen(Some(dioxus::desktop::tao::window::Fullscreen::Borderless(
-                None,
-            )));
-        });
-    }
+/// The routed app's spec: the root view and the one poll hook. Dev builds add the scenes
+/// (`--scene <name>`).
+pub(crate) fn spec(size: (f32, f32), init: fn() -> State) -> AppSpec<State> {
+    let spec = AppSpec {
+        poll: Some(state::poll),
+        ..AppSpec::new("Wolf UI", size, init, root_view)
+    };
+    #[cfg(any(test, feature = "dev-scenes"))]
+    let spec = AppSpec {
+        scenes: dev::SCENES,
+        ..spec
+    };
+    spec
+}
 
-    dioxus::LaunchBuilder::desktop()
-        .with_cfg(config)
-        .launch(App);
+/// `spec` as an app, with the key capture hooks every keyboard, remote and gamepad press goes
+/// through. `main` adds the window and services on top; headless tests drive exactly this.
+pub(crate) fn app(spec: AppSpec<State>) -> App<State> {
+    App::new(spec)
+        // Blur the dialog backdrop on hardware GPUs; software renderers (lavapipe, CPU) skip the
+        // blur passes and draw only the scrim tint. Set here so production, scenes and app tests
+        // all share the same policy.
+        .blur_policy(BlurPolicy::Auto)
+        .on_key_capture(input::on_key_capture)
+        .on_key_up_capture(input::on_key_up_capture)
+}
+
+/// The production root: the routed screens inside the root input tracker (pointer presses, hover
+/// focus, the mouse Back button). Headless tests drive this exact view.
+pub(crate) fn root_view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
+    input::track_root(screens::view(s, cx))
+}
+
+/// The Moonlight session's resolution, which Wolf exports to every app it starts. Wolf's
+/// compositor answers our fullscreen request with a 0x0 configure ("client decides"), and Rune
+/// then keeps its initial size, so start at the session size.
+fn session_size() -> (f32, f32) {
+    let dim = |name: &str, fallback: f32| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| *v > 0.0)
+            .unwrap_or(fallback)
+    };
+    (
+        dim("GAMESCOPE_WIDTH", 1920.0),
+        dim("GAMESCOPE_HEIGHT", 1080.0),
+    )
 }
 
 fn init_logging() {
     use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
-
     let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("wolf_ui=info,wolf_api=info"));
-
+        .unwrap_or_else(|_| EnvFilter::new("wolf_ui=info,wolf_ui_core=info,wolf_api=info"));
     tracing_subscriber::registry()
         .with(env_filter)
         .with(fmt::layer().with_target(true))
         .init();
+    rune::on_diagnostic(log_rune_diagnostic);
 }
 
-#[component]
-fn App() -> Element {
-    ApiContext::provide();
-    components::primitives::use_toast_provider();
-    domain::image_pulls::use_image_pulls_provider();
-
-    rsx! {
-        document::Stylesheet { href: STYLES_CSS }
-        document::Style {
-            "@font-face {{ font-family: 'Bai Jamjuree'; font-weight: 400; font-display: block; src: url('{FONT_REGULAR}') format('woff2'); }}
-            @font-face {{ font-family: 'Bai Jamjuree'; font-weight: 500; font-display: block; src: url('{FONT_MEDIUM}') format('woff2'); }}
-            @font-face {{ font-family: 'Bai Jamjuree'; font-weight: 600; font-display: block; src: url('{FONT_SEMIBOLD}') format('woff2'); }}
-            @font-face {{ font-family: 'Bai Jamjuree'; font-weight: 700; font-display: block; src: url('{FONT_BOLD}') format('woff2'); }}"
+/// Rune's runtime diagnostics in our log: a degraded renderer (software adapter, a shader path a
+/// missing feature compiled out) is a warning admins can see, not a line on bare stderr. Rune
+/// calls this on the emitting thread and deduplicates repeats, so logging here is cheap.
+fn log_rune_diagnostic(d: &rune::Diagnostic) {
+    let (subsystem, code, message) = (d.subsystem(), d.code(), d.message());
+    match d.severity() {
+        rune::DiagnosticSeverity::Degraded => {
+            tracing::warn!(target: "wolf_ui::rune", %subsystem, %code, "{message}");
         }
-        script {
-            "window.__wolfUiSoundUrls = {{ navigate: '{NAVIGATION_SOUND}', select: '{SELECT_SOUND}', back: '{BACK_SOUND}' }};"
+        _ => {
+            tracing::error!(target: "wolf_ui::rune", %subsystem, %code, severity = %d.severity(), "{message}")
         }
-        script { src: UI_SOUNDS_JS }
-        script { src: SCROLL_ANIMATION_JS }
-        script { src: FOCUS_NAVIGATION_JS }
-        input::InputProvider { Router::<Route> {} }
-        ToastViewport {}
-        StartupAutoUpdate {}
     }
 }

@@ -1,0 +1,123 @@
+//! Proof scenes for the dialogs (`--scene dialog-*`): each opens its dialog over the real route
+//! with fixtures loaded, so the snapshot shows the same pixels the user gets. `screens::view`
+//! draws `dialogs::view` above every route, so there is no scene-only screen variant.
+
+use crate::dev::fixtures;
+use crate::dialogs::{AppStep, Dialog, LobbyStep, pin};
+use crate::domain::LobbyAction;
+use crate::state::{Screen, State};
+
+const ALICE_STEAM: &str = "254488297";
+const ARCADE_02: &str = "2038674283";
+const BROKEN_PULL: &str = "1001756093";
+const COOP_LOBBY: &str = "fixture-lobby-coop";
+
+/// The app actions menu over Alice's grid.
+pub fn app(s: &mut State) {
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
+    rune::scene_focus("dialog/app/start", true);
+}
+
+/// The co-op branch: the "Protect lobby?" question.
+pub fn app_protect(s: &mut State) {
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
+    s.dialogs.set_app_step(AppStep::ProtectCoop);
+    s.focus.seed("dialog/protect/no");
+    rune::scene_focus("dialog/protect/no", true);
+}
+
+/// The co-op branch: "Choose lobby PIN" with two digits entered.
+pub fn app_coop_pin(s: &mut State) {
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
+    s.dialogs.set_app_step(AppStep::CoopPin(vec![1, 2]));
+    s.focus.seed(pin::digit_key(3));
+    rune::scene_focus(pin::digit_key(3), true);
+}
+
+pub fn app_playing(s: &mut State) {
+    app_menu(s, fixtures::STRESS_PROFILE_ID, ARCADE_02);
+    rune::scene_focus("dialog/app/connect", true);
+}
+
+/// The not-installed case: only Download is offered.
+pub fn app_missing(s: &mut State) {
+    app_menu(s, fixtures::ALICE_PROFILE_ID, BROKEN_PULL);
+    rune::scene_focus("dialog/app/download", true);
+}
+
+pub fn app_busy(s: &mut State) {
+    app_menu(s, fixtures::ALICE_PROFILE_ID, ALICE_STEAM);
+    s.domain.pending_app_action = Some(crate::domain::PendingAppAction {
+        profile_id: fixtures::ALICE_PROFILE_ID.to_string(),
+        app_id: ALICE_STEAM.to_string(),
+        action: crate::domain::AppAction::Start,
+    });
+    rune::scene_focus("dialog/app/coop", true);
+}
+
+/// The lobby action menu (Join / Stop) over the profiles screen.
+pub fn lobby(s: &mut State) {
+    profiles_base(s);
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
+    rune::scene_focus("dialog/lobby/join", true);
+}
+
+/// A lobby action in flight: Join's row spins and every row is disabled.
+pub fn lobby_busy(s: &mut State) {
+    profiles_base(s);
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
+    s.domain.pending_lobby_action = Some(crate::domain::PendingLobbyAction {
+        lobby_id: COOP_LOBBY.to_string(),
+        action: LobbyAction::Join,
+    });
+    s.focus.seed("dialog/lobby/stop");
+    rune::scene_focus("dialog/lobby/stop", true);
+}
+
+/// A PIN-protected lobby in its join-PIN step with two digits entered.
+pub fn lobby_pin(s: &mut State) {
+    profiles_base(s);
+    open(s, Dialog::lobby_actions(COOP_LOBBY.to_string()));
+    if let Some(Dialog::LobbyActions { step, .. }) = &mut s.dialogs.open {
+        *step = LobbyStep::LobbyPin {
+            action: LobbyAction::Join,
+            pin: vec![1, 2],
+        };
+    }
+    // The dialog's first layout focuses this control (a scene names the one it wants in proof).
+    s.focus.seed(pin::digit_key(3));
+    rune::scene_focus(pin::digit_key(3), true);
+}
+
+/// The profile PIN gate over the profiles screen with two digits entered.
+pub fn profile_pin(s: &mut State) {
+    profiles_base(s);
+    open(s, Dialog::profile_pin(fixtures::PIN_PROFILE_ID.to_string()));
+    if let Some(Dialog::ProfilePin { pin, .. }) = &mut s.dialogs.open {
+        *pin = vec![1, 2];
+    }
+    s.focus.seed(pin::digit_key(3));
+    rune::scene_focus(pin::digit_key(3), true);
+}
+
+fn profiles_base(s: &mut State) {
+    fixtures::fill(s);
+    s.images.fixtures = true;
+    s.screen = Screen::Profiles;
+}
+
+/// An app's action menu over its profile's grid.
+fn app_menu(s: &mut State, profile_id: &str, app_id: &str) {
+    fixtures::fill(s);
+    s.images.fixtures = true;
+    // Drop the fixture pull, so the menu shows a clean "check for update" row.
+    s.domain.pulls = Default::default();
+    s.screen = Screen::ProfileApps {
+        profile_id: profile_id.to_string(),
+    };
+    open(s, Dialog::app_actions(profile_id, app_id));
+}
+
+fn open(s: &mut State, dialog: Dialog) {
+    crate::dialogs::open(s, &mut rune::Tx::default(), dialog);
+}

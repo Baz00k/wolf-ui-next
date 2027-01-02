@@ -1,0 +1,112 @@
+//! The app frame every screen lives in: header (back / title / settings / end session), the
+//! bottom action-hint footer and safe-area padding.
+//!
+//! # Layout order (and focus order)
+//!
+//! The header is painted as an absolute layer **after** the body in tree order. Visually it is
+//! the top bar; for spatial focus it comes after the screen content, so the first focusable on a
+//! freshly opened screen is its first card/button rather than the header chrome. Arrow-Up from
+//! the first row still reaches the header.
+
+pub mod footer;
+pub mod header;
+
+use rune::{Cx, El, col, el};
+
+use crate::state::{Screen, State};
+
+/// Whether Back / Escape / gamepad B would do something on this screen.
+pub fn can_go_back(s: &State) -> bool {
+    s.dialogs.open.is_some() || matches!(s.screen, Screen::ProfileApps { .. } | Screen::Settings)
+}
+
+/// The app frame around a routed screen body: black background, safe-area insets, header and
+/// footer. `overlays` (the open dialog) stack above the body and header, and under the footer's
+/// paint order.
+pub fn frame(s: &State, body: El, cx: &mut Cx<State>, overlays: Vec<El>) -> El {
+    // Every routed view commit is built through here.
+    s.focus.committing();
+    let palette = crate::theme::palette();
+    let safe = cx.safe_area();
+    let width = cx.window_size().0;
+    let header_height = header::height(&s.screen, width);
+
+    let route_key = content_key(&s.screen);
+    let content = col()
+        .key(route_key.clone())
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        // The header is an absolute layer, so the body reserves its height here.
+        .pt(header_height)
+        // A keyed node per screen: switching screens mounts a new content node, and its first
+        // layout is where the screen's entry focus can be placed. Navigation happens before the
+        // new elements have rects, so this is the only hook that runs late enough.
+        .on_layout_tx(move |s: &mut State, rect: [f32; 4], tx: &mut rune::Tx| {
+            // A report can arrive after this route was left (the next screen's commit ran
+            // first). Resolving focus for a node that is no longer the route would hand it back
+            // to the screen the user just left.
+            if content_key(&s.screen) != route_key {
+                return;
+            }
+            if !crate::focus::place_seed(s, tx) {
+                crate::focus::claim_entry(s, tx);
+            }
+            // The new screen's geometry is laid out now: keep the snapshot equal to it so the
+            // next arrow press moves instead of refreshing lazily and coming back empty.
+            crate::focus::refresh_on_layout(s, rect, tx);
+        })
+        .child(body);
+
+    let mut inner = col()
+        .key("shell/inner")
+        .w_full()
+        .h_full()
+        .pt(safe[0])
+        .pr(safe[1])
+        .pb(safe[2])
+        .pl(safe[3])
+        .child(content);
+
+    // Painted above the body, after it in tree/focus order, but below dialogs so a scrim dims it
+    // too.
+    let header = header::view(s, cx)
+        .key(HEADER_KEY)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h(header_height)
+        .fill(palette.background);
+    inner = inner.child(header);
+
+    // Absolute overlays do not affect the column's layout; they paint after the body and header
+    // and before the footer.
+    for overlay in overlays {
+        inner = inner.child(overlay);
+    }
+
+    inner = inner.child(footer::view(s, cx));
+
+    el().key("shell/root")
+        .w_full()
+        .h_full()
+        .fill(rune::Color::BLACK)
+        .child(inner)
+}
+
+/// Key of the header layer. The focus system keeps arrows inside it, as one area, before they
+/// cross into the body.
+pub(crate) const HEADER_KEY: &str = "shell/header";
+
+/// Key prefix of a route's content wrapper. The focus system also uses it to tell which screen a
+/// layout read belongs to (a read can land one change after the screen changed).
+pub(crate) const CONTENT_PREFIX: &str = "shell/content/";
+
+/// The content wrapper's key. Must change with the screen so the per-screen first-layout focus
+/// hook fires exactly once on arrival.
+pub(crate) fn content_key(screen: &Screen) -> String {
+    match screen {
+        Screen::Profiles => "shell/content/profiles".to_owned(),
+        Screen::ProfileApps { profile_id } => format!("shell/content/apps/{profile_id}"),
+        Screen::Settings => "shell/content/settings".to_owned(),
+    }
+}

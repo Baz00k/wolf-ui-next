@@ -5,6 +5,9 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 state_dir="${repo_root}/dev/.state"
 socket_path="/tmp/sockets/wolf.sock"
 compose=(docker compose -f "${repo_root}/dev/compose.yml")
+if [[ "${WOLF_UP_PROD:-}" == 1 ]]; then
+  compose+=(-f "${repo_root}/dev/compose.prod.yml")
+fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is unavailable. Start Docker, then rerun 'mise run wolf-up'." >&2
@@ -16,10 +19,7 @@ chmod 700 "${state_dir}" "${state_dir}/cfg" "${state_dir}/icons"
 
 if [[ ! -e "${state_dir}/cfg/config.toml" ]]; then
   cp "${repo_root}/dev/wolf/config.toml" "${state_dir}/cfg/config.toml"
-  for source in "${repo_root}"/dev/wolf/icons/*.png.b64; do
-    destination="${state_dir}/icons/$(basename "${source%.b64}")"
-    base64 --decode "${source}" > "${destination}"
-  done
+  cp "${repo_root}"/dev/wolf/icons/*.png "${state_dir}/icons/"
   echo "Seeded Wolf state in dev/.state."
 fi
 

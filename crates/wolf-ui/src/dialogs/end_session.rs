@@ -1,0 +1,116 @@
+//! The "End session?" confirmation behind the header's End session control.
+//!
+//! A centred heading in an extra-large card, Cancel focused (the trap's first control) and
+//! disabled while the request is pending, and a failed request keeps the dialog open with an
+//! inline error alert and turns the confirm label into "Retry". The alert stays while a retry
+//! runs, so the dialog doesn't shrink and grow again around the button.
+
+use rune::{El, Tx, row, text};
+
+use crate::domain::session::STOP_SESSION_ERROR;
+use crate::state::State;
+use crate::theme::{palette, space, type_};
+use crate::ui::dialog::{BODY_PAD_WIDE, DialogShell, WIDTH_XL, cancel_button, icon_label};
+use crate::ui::icon::{self, icon};
+use crate::ui::{
+    Button, ButtonSize, ButtonVariant, StatusAlertVariant, glyph_or_spinner, status_alert,
+};
+
+use super::Dialog;
+
+/// Focus key of the confirmation's dismissal. The focus trap takes the first control, and a
+/// later autofocus on the confirm keeps the already-focused control, so the dialog starts on
+/// Cancel: ending the session takes a deliberate move right.
+pub const CANCEL_KEY: &str = "shell/session/cancel";
+pub const CONFIRM_KEY: &str = "shell/session/confirm";
+
+/// The End session request settled. A failure keeps the confirmation open with its inline alert
+/// and Retry, focused: the confirm the player pressed was disabled while the request ran, and
+/// focus goes back to it. Success leaves the dialog as it is while Wolf tears the stream down.
+pub fn stop_settled(s: &mut State, tx: &mut Tx, ok: bool) {
+    let Some(Dialog::EndSession { failed }) = &mut s.dialogs.open else {
+        return;
+    };
+    *failed = !ok;
+    if !ok {
+        crate::focus::request(s, tx, CONFIRM_KEY);
+    }
+}
+
+/// End session (or Retry).
+fn confirm_press(s: &mut State, tx: &mut Tx) {
+    if s.domain.stopping_session {
+        return;
+    }
+    if let Some(outcome) = crate::domain::stop_current_session(s) {
+        crate::state::react(s, tx, outcome);
+    }
+}
+
+pub(super) fn view(s: &State, failed: bool) -> El {
+    let c = palette();
+    let pending = s.domain.stopping_session;
+    let (confirm_label, confirm_icon) = if failed {
+        ("Retry", &icon::ARROW_PATH)
+    } else {
+        ("End session", &icon::ARROW_RIGHT_START_ON_RECTANGLE)
+    };
+    let ink = c.destructive_foreground;
+
+    let cancel = cancel_button(CANCEL_KEY, pending)
+        .autofocus(true)
+        .on_press_tx(super::back_press);
+
+    let confirm = Button::new(confirm_label)
+        .key(CONFIRM_KEY)
+        .action_label(confirm_label)
+        .variant(ButtonVariant::Destructive)
+        .size(ButtonSize::Xl)
+        .grow()
+        .disabled(pending)
+        .content(icon_label(
+            glyph_or_spinner(icon(confirm_icon, 20.0, ink), pending, ink),
+            confirm_label,
+            ink,
+        ))
+        .on_press_tx(confirm_press);
+
+    let mut body = rune::col()
+        .key("shell/session-body")
+        .w_full()
+        .items_center()
+        .gap(space::S4)
+        // The body is 192 pt tall including the 24 pt top and bottom padding. Rune draws that
+        // padding on the wrapper, so the inner column carries the remaining 144 pt.
+        .min_h(144.0)
+        .child(
+            text("Are you sure you want to end this session? This will disconnect your stream.")
+                .key("shell/session/body")
+                .font(type_::LG_RELAXED)
+                .color(c.muted_foreground)
+                .align(rune::Align::Center)
+                .wrap(),
+        );
+    if failed {
+        body = body.child(status_alert(
+            None,
+            STOP_SESSION_ERROR,
+            StatusAlertVariant::Error,
+            None,
+        ));
+    }
+
+    DialogShell::new("shell/session-dialog", "End session?", body)
+        .width(WIDTH_XL)
+        .body_pad(BODY_PAD_WIDE)
+        .center_heading()
+        .footer(
+            row()
+                .key("shell/session-footer")
+                .w_full()
+                .gap(space::S3)
+                .child(cancel)
+                .child(confirm),
+        )
+        .modal(super::back)
+}

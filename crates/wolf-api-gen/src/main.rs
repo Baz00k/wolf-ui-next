@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -274,9 +272,7 @@ fn rewrite_schema_ref(
     let new_name = renames
         .get(old_name)
         .ok_or_else(|| invalid_data(format!("reference points to unknown schema {old_name}")))?;
-    *object
-        .get_mut("$ref")
-        .expect("$ref was read from this object") = Value::String(definition_ref(new_name));
+    object.insert("$ref".to_owned(), Value::String(definition_ref(new_name)));
     Ok(())
 }
 
@@ -484,6 +480,7 @@ fn invalid_data(message: impl Into<String>) -> io::Error {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 
